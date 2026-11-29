@@ -50,6 +50,33 @@ test('vulling telt mensen en materieel uit de behoefte', () => {
   assert.equal(m.vulling(k2).open, 1);
 });
 
+test('klusvenster rekent vertrek vóór middernacht op de vorige datum', () => {
+  assert.deepEqual(plain(m.vensterTijden({
+    datum: '2026-11-30', aanwezig: 0.5, reisHeen: 60, reisTerug: 30, werk: 8
+  })), {
+    datum: '2026-11-29', vertrek: 23.5, start: 23.5, duur: 9.5
+  });
+});
+
+test('bezetting vult een behoefte alleen met een passend resource en telt niemand dubbel', () => {
+  const result = m.bezettingPerBehoefte([
+    { soort: 'mens', aantal: 2, rol: 'Grondwerker', skill: 'VCA' },
+    { soort: 'materieel', aantal: 1, materieelGroepId: 'groep-a' }
+  ], [
+    { soort: 'mens', id: 'm1', functie: 'Grondwerker', skills: ['VCA'] },
+    { soort: 'mens', id: 'm2', functie: 'Kraanmachinist', skills: [] },
+    { soort: 'materieel', id: 'x1', materieelGroepId: 'groep-a' }
+  ]);
+  assert.deepEqual(plain(result.map(item => ({
+    soort: item.soort, gevuld: item.gevuld.map(resource => [resource.id, resource.pastNiet]),
+    open: item.open
+  }))), [
+    { soort: 'mens', gevuld: [['m1', false]], open: 1 },
+    { soort: 'materieel', gevuld: [['x1', false]], open: 0 }
+  ]);
+  assert.equal(result.flatMap(item => item.gevuld).filter(resource => resource.id === 'm2').length, 0);
+});
+
 test('lanes zetten overlappende klussen onder elkaar', () => {
   const r = m.lanes([{ id: 'a', start: 7, duur: 4 }, { id: 'b', start: 8, duur: 2 }, { id: 'c', start: 12, duur: 1 }]);
   assert.equal(r.n, 2);
@@ -61,6 +88,67 @@ test('conflict: dezelfde medewerker op twee overlappende klussen', () => {
   m.data.klussen = m.maakKlussen([dubbel]);
   const c = m.conflicten('2026-12-01');
   assert.ok(c.mwC.has('k1') && c.mwC.has('k3'));
+});
+
+test('dagcheck toont open bezetting, conflicten en materieel zonder bediener voor de gekozen dag', () => {
+  const other = { ...order, id: 'w2', nummer: 'WO-2', klussen: [{
+    id: 'k3', datum: '2026-12-01', startTijd: '10:00:00', eindTijd: '12:00:00', benodigdeMedewerkers: 2,
+    inzetten: [{ datum: '2026-12-01', medewerkerId: 'm1' }],
+    materieelInzetten: [{ datum: '2026-12-01', materieelId: 'x1' }]
+  }] };
+  m.data.klussen = m.maakKlussen([order, other]);
+  const check = m.dagcheck('2026-12-01');
+  assert.equal(check.klussen, 2);
+  assert.deepEqual(plain(check.groepen.map(g => [g.key, g.items.length])), [
+    ['bezetting', 1], ['conflicten', 2], ['bediener', 1], ['werkbonnen', 3]
+  ]);
+  assert.equal(check.groepen[0].items[0].werkId, 'w2');
+  assert.equal(m.dagcheck('2026-12-03').klussen, 0);
+});
+
+test('dagcheck herkent nachtoverlap en controleert werkbonstatus zonder opties als definitief te behandelen', () => {
+  const other = { ...order, id: 'w2', isOptie: true, klussen: [{
+    id: 'k3', datum: '2026-12-03', startTijd: '02:00:00', eindTijd: '04:00:00', benodigdeMedewerkers: 1,
+    inzetten: [{ datum: '2026-12-03', medewerkerId: 'm1' }]
+  }] };
+  const night = { ...order, klussen: [{ ...order.klussen[1], inzetten: [{
+    datum: '2026-12-02', medewerkerId: 'm1', werkbon: { status: 'uitgereikt', gewijzigdNaUitgifte: true }
+  }] }] };
+  m.data.klussen = m.maakKlussen([night, other]);
+  const check = m.dagcheck('2026-12-03');
+  assert.equal(check.groepen.find(g => g.key === 'conflicten').items.length, 2);
+  assert.equal(check.groepen.find(g => g.key === 'werkbonnen').items.length, 0);
+  assert.equal(m.dagcheck('2026-12-02').groepen.find(g => g.key === 'werkbonnen').items.length, 1);
+});
+
+test('dagcheck ziet conflicten door afwijkende medewerkerstijden', () => {
+  const jobs = [
+    { id: 'a', datum: '2026-12-01', startTijd: '07:00', eindTijd: '10:00', inzetten: [{ medewerkerId: 'm1', startTijd: '07:00', eindTijd: '11:00' }] },
+    { id: 'b', datum: '2026-12-01', startTijd: '10:00', eindTijd: '12:00', inzetten: [{ medewerkerId: 'm1' }] }
+  ];
+  m.data.klussen = m.maakKlussen([{ ...order, klussen: jobs }]);
+  assert.equal(m.dagcheck('2026-12-01').groepen.find(g => g.key === 'conflicten').items.length, 2);
+});
+
+test('dagcheck neemt afwijkende nachttijden mee, maar geen overlap vóór de gekozen dag', () => {
+  const jobs = [
+    { id: 'a', datum: '2026-12-01', startTijd: '20:00', eindTijd: '23:00', inzetten: [{ medewerkerId: 'm1', startTijd: '20:00', eindTijd: '02:00' }] },
+    { id: 'b', datum: '2026-12-02', startTijd: '01:00', eindTijd: '03:00', inzetten: [{ medewerkerId: 'm1' }] },
+    { id: 'c', datum: '2026-12-01', startTijd: '21:00', eindTijd: '01:00', inzetten: [{ medewerkerId: 'm2', startTijd: '21:00', eindTijd: '23:00' }] },
+    { id: 'd', datum: '2026-12-01', startTijd: '22:00', eindTijd: '02:00', inzetten: [{ medewerkerId: 'm2', startTijd: '22:00', eindTijd: '23:30' }] }
+  ];
+  m.data.klussen = m.maakKlussen([{ ...order, klussen: jobs }]);
+  const conflicts = m.dagcheck('2026-12-02').groepen.find(g => g.key === 'conflicten').items;
+  assert.equal(conflicts.length, 2);
+});
+
+test('dagcheck toont beperkingen en ontsmet gegevens in de weergave', () => {
+  m.data.klussen = m.maakKlussen([{ ...order, klant: '<script>', klussen: [order.klussen[1]] }]);
+  const html = m.dagcheckHTML('2026-12-02');
+  assert.match(html, /Niet gecontroleerd: afwezigheid, certificaten/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /data-act="dagcheck-werk"/);
 });
 
 test('tijdnotatie voor de API', () => {

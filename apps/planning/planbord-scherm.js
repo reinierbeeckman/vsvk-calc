@@ -57,10 +57,10 @@
   const ui = {
     datum: vandaag(), nacht: false, week: false, compact: !!lees('vsvk-pb-compact', false), zoom: lees('vsvk-pb-zoom', 56),
     toon: 'alle', dicht: {}, max: null, uitleg: false, pool: lees('vsvk-pb-pool', 'medewerkers'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
-    plEdit: null, plDel: null
+    plEdit: null, plDel: null, dagcheckOpen: false, drawer: null
   };
   const data = { klussen: [], orders: new Map(), mw: [], mat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '' };
-  let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null;
+  let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null, recalcTimer = null;
 
   const PBA = () => ui.nacht ? 12 : 0, PBE = () => ui.nacht ? 36 : 30, PBN = () => PBE() - PBA();
   const HW = () => ui.zoom, LN = () => ui.compact ? 34 : 46, MLN = () => ui.compact ? 24 : 32;
@@ -117,8 +117,12 @@
     const p = addDays(d, -1);
     return [...dagKlussen(d), ...data.klussen.filter(k => k.datum === p && k.start + k.duur > 24 + 1e-9).map(k => ({ ...k, start: k.start - 24, _vervolg: true, _base: k }))].sort((a, b) => a.start - b.start);
   };
+  const conflictStukken = d => [...dagStukken(d), ...data.klussen
+    .filter(k => k.datum === addDays(d, -1) && k.start + k.duur <= 24 + 1e-9 && Object.values(k.tijden).some(t => t.start + t.duur > 24 + 1e-9))
+    .map(k => ({ ...k, start: k.start - 24, _vervolg: true, _base: k }))];
   const kVoor = (k, m) => { const o = (k.tijden || {})[m]; if (!o) return k; const sh = k._vervolg ? -24 : 0; return { ...k, start: o.start + sh, duur: o.duur, _eigen: true }; };
   const overlap = (a, b) => a.start < b.start + b.duur - 1e-9 && b.start < a.start + a.duur - 1e-9;
+  const overlapOpDag = (a, b) => Math.max(a.start, b.start, 0) < Math.min(a.start + a.duur, b.start + b.duur, 24) - 1e-9;
   function lanes(items) {
     const s = items.slice().sort((a, b) => a.start - b.start || b.duur - a.duur), ends = [], map = new Map();
     for (const j of s) { let i = ends.findIndex(e => e <= j.start + 1e-9); if (i < 0) { i = ends.length; ends.push(0); } ends[i] = j.start + j.duur; map.set(j.id, i); }
@@ -128,14 +132,87 @@
     const nodig = k.nodig, ingezet = k.medewerkers.length + k.inhuur.length;
     return { nodig, open: Math.max(0, nodig - ingezet), nodigMat: k.nodigMat, openMat: Math.max(0, k.nodigMat - k.materieel.length) };
   }
-  function conflicten(d) {
-    const ks = dagStukken(d), mwC = new Set(), matC = new Set(), matPair = new Set();
+  function vensterTijden({ datum, aanwezig, reisHeen, reisTerug, werk }) {
+    const heen = Math.max(0, +reisHeen || 0) / 60, terug = Math.max(0, +reisTerug || 0) / 60;
+    const vertrek = (+aanwezig || 0) - heen;
+    const vorigeDag = vertrek < 0;
+    const start = vorigeDag ? vertrek + 24 : vertrek;
+    return {
+      datum: vorigeDag ? addDays(datum, -1) : datum,
+      vertrek: start,
+      start,
+      duur: Math.min(30, heen + Math.max(.25, +werk || 0) + terug)
+    };
+  }
+  function bezettingPerBehoefte(behoeften, resources) {
+    const regels = (behoeften || []).map(behoefte => ({
+      soort: behoefte.soort === 'materieel' || behoefte.soort === 'mat' ? 'materieel' : 'mens',
+      behoefte, gevuld: [], open: Math.max(0, +behoefte.aantal || 0)
+    }));
+    const gebruikt = new Set();
+    const past = (regel, resource) => {
+      const soort = resource.soort === 'materieel' || resource.soort === 'mat' ? 'materieel' : 'mens';
+      if (soort !== regel.soort) return false;
+      if (soort === 'mens') {
+        return (!regel.behoefte.rol || regel.behoefte.rol.toLocaleLowerCase() === String(resource.functie || '').toLocaleLowerCase())
+          && (!regel.behoefte.skill || (resource.skills || []).some(skill =>
+            String(skill).toLocaleLowerCase() === String(regel.behoefte.skill).toLocaleLowerCase()));
+      }
+      return (!regel.behoefte.materieelId || regel.behoefte.materieelId === resource.id)
+        && (!regel.behoefte.materieelGroepId || regel.behoefte.materieelGroepId === resource.materieelGroepId);
+    };
+    for (const resource of resources || []) {
+      const key = (resource.soort || '') + ':' + resource.id;
+      if (!resource.id || gebruikt.has(key)) continue;
+      const regel = regels.find(item => item.open > 0 && past(item, resource));
+      if (!regel) continue;
+      regel.gevuld.push({ id: resource.id, naam: resource.naam || '', pastNiet: false });
+      regel.open--;
+      gebruikt.add(key);
+    }
+    return regels;
+  }
+  function conflicten(d, alleenDag = false) {
+    const ks = conflictStukken(d), mwC = new Set(), matC = new Set(), matPair = new Set();
+    const raakt = alleenDag ? overlapOpDag : overlap;
     for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) {
-      const a = ks[i], b = ks[j]; if (!overlap(a, b)) continue;
-      if (a.medewerkers.some(m => b.medewerkers.includes(m) && overlap(kVoor(a, m), kVoor(b, m)))) { mwC.add(a.id); mwC.add(b.id); }
-      for (const x of a.materieel) if (b.materieel.some(y => y.id === x.id)) { matC.add(a.id); matC.add(b.id); matPair.add(x.id); }
+      const a = ks[i], b = ks[j];
+      if (a.medewerkers.some(m => b.medewerkers.includes(m) && raakt(kVoor(a, m), kVoor(b, m)))) { mwC.add(a.id); mwC.add(b.id); }
+      if (raakt(a, b)) for (const x of a.materieel) if (b.materieel.some(y => y.id === x.id)) { matC.add(a.id); matC.add(b.id); matPair.add(x.id); }
     }
     return { mwC, matC, matPair };
+  }
+  function dagcheck(d) {
+    const klussen = dagKlussen(d), stukken = conflictStukken(d), conflicts = conflicten(d, true);
+    const groepen = [
+      { key: 'bezetting', titel: 'Open plekken', items: [] },
+      { key: 'conflicten', titel: 'Dubbele boekingen', items: [] },
+      { key: 'bediener', titel: 'Materieel zonder gekoppelde medewerker', items: [] },
+      { key: 'werkbonnen', titel: 'Werkbonnen om te controleren', items: [] }
+    ];
+    const add = (groep, k, tekst) => groep.items.push({ werkId: k.werkId, tekst, opdracht: [k.order.nummer, k.klant].filter(Boolean).join(' · ') });
+    for (const k of klussen) {
+      const v = vulling(k);
+      if (v.open || v.openMat) add(groepen[0], k, [v.open ? v.open + ' mensen open' : '', v.openMat ? v.openMat + ' materieel open' : ''].filter(Boolean).join(' · '));
+      for (const mat of k.materieel.filter(item => !item.mw || !k.medewerkers.includes(item.mw)))
+        add(groepen[2], k, mat.naam + ' heeft geen gekoppelde ingeplande medewerker');
+      if (!isOptie(k)) for (const inzet of k.job.inzetten || []) {
+        if (inzet.datum && inzet.datum !== d) continue;
+        if (!inzet.medewerkerId && !inzet.inhuurmedewerkerId) continue;
+        const bon = inzet.werkbon;
+        const probleem = !bon ? 'Werkbon ontbreekt'
+          : bon.gewijzigdNaUitgifte ? 'Werkbon gewijzigd na uitgifte'
+          : ['niet_geprint', 'aangemaakt'].includes(bon.status) ? 'Werkbon nog niet uitgereikt'
+          : bon.status === 'vervallen' ? 'Werkbon vervallen'
+          : !['uitgereikt', 'retour', 'binnen', 'verwerkt'].includes(bon.status) ? 'Werkbonstatus onbekend' : '';
+        if (probleem) add(groepen[3], k, probleem + ' · ' + (inzet.medewerker || inzet.inhuurmedewerker || 'ingeplande medewerker'));
+      }
+    }
+    for (const k of stukken) {
+      const problemen = [conflicts.mwC.has(k.id) ? 'Medewerker dubbel geboekt' : '', conflicts.matC.has(k.id) ? 'Materieel dubbel geboekt' : ''].filter(Boolean);
+      if (problemen.length) add(groepen[1], k, problemen.join(' · '));
+    }
+    return { klussen: klussen.length, groepen };
   }
   function klusStatus(k) {
     const st = absMs(k.datum, k.start), e = st + (+k.duur || 0) * 36e5, n = Date.now();
@@ -174,8 +251,9 @@
   async function laad() {
     const seq = ++loadSeq, eind = window.VsvkLoading?.begin?.() || (() => {});
     ui.loading = true; ui.fout = '';
+    render();
     try {
-      const van = ui.week ? maandag(ui.datum) : addDays(ui.datum, -1), tot = ui.week ? addDays(maandag(ui.datum), 6) : addDays(ui.datum, 1);
+      const van = ui.week ? addDays(maandag(ui.datum), -1) : addDays(ui.datum, -1), tot = ui.week ? addDays(maandag(ui.datum), 6) : addDays(ui.datum, 1);
       const [orders, ploegen] = await Promise.all([
         ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot),
         ctx.request('/api/planning/ploegen').catch(() => null),
@@ -553,6 +631,20 @@
     <p class="hint wkhint">Klik op een dag voor de dagweergave · sleep mensen of materieel uit de lijst op een klus</p>`;
   }
 
+  function dagcheckHTML(d) {
+    const check = dagcheck(d);
+    return `<section class="dagcheck" aria-label="Dagcheck">
+      <div class="dagcheck-head"><h2>✓ Dagcheck · ${esc(langeDatum(d))}</h2><button class="btn sm" data-act="dagcheck" aria-label="Dagcheck sluiten">Sluiten</button></div>
+      <p class="hint">Controle van de geselecteerde dag op basis van de geladen planning. Opties tellen mee voor bezetting en conflicten; werkbonnen worden alleen voor definitieve opdrachten gecontroleerd.</p>
+      ${check.klussen ? '' : '<p>Geen klussen met deze startdatum.</p>'}
+      ${check.groepen.map(g => `<section class="dagcheck-groep"><h3>${esc(g.titel)} <span>${g.items.length}</span></h3>
+        ${g.items.length ? `<ul>${g.items.map(item => `<li><span><b>${esc(item.tekst)}</b><br>${esc(item.opdracht)}</span><button class="btn sm" data-act="dagcheck-werk" data-id="${esc(item.werkId)}">Werkopdracht openen</button></li>`).join('')}</ul>` : '<p>Geen aandachtspunten gevonden.</p>'}
+      </section>`).join('')}
+      <p class="hint">Niet gecontroleerd: afwezigheid, certificaten en keuringen, werkadres, inhuur en inkoop, memo’s en automatisch aanvullen. Controleer deze apart.</p>
+      <button class="btn sm" data-act="toonwb">Naar werkbonnen</button>
+    </section>`;
+  }
+
   /* ---------- pagina ---------- */
   function paginaHTML() {
     const d = ui.datum, dag = ui.week ? null : dagHTML(), isToday = d === vandaag();
@@ -585,11 +677,12 @@
           <button type="button" class="pstat-wb" data-act="toonwb" title="Naar de werkbonnen van deze dag"><b>${stats.nWb}</b>werkbon${stats.nWb === 1 ? '' : 'nen'}</button>
         </div><div class="pacties">
           <button type="button" class="memoknop" disabled title="Memo's zijn nog niet beschikbaar">📝 Memo <b>0</b></button>
-          <button class="ocknop leeg" disabled title="De dagcheck is nog niet beschikbaar">✓ Dagcheck <b>–</b></button>
+          <button class="ocknop" data-act="dagcheck" aria-expanded="${ui.dagcheckOpen}" ${ui.loading || ui.fout ? 'disabled' : ''} title="Controleer de geselecteerde dag">✓ Dagcheck <b>${dagcheck(d).groepen.reduce((n, g) => n + g.items.length, 0)}</b></button>
           <button class="btn vaknop" disabled title="Automatisch invullen is nog niet beschikbaar">⚡ Vul aan</button>
         </div></div>
       </div>
       ${ui.fout ? `<p class="foutmelding" role="alert">${esc(ui.fout)}</p>` : ''}
+      ${ui.dagcheckOpen && !ui.loading && !ui.fout ? dagcheckHTML(d) : ''}
       ${ui.week ? weekHTML() : dag.html}
       <div class="pfoot"><button class="btn link" data-act="uitleg" aria-expanded="${!!ui.uitleg}">${ui.uitleg ? 'Uitleg verbergen' : '? Hoe werkt het planbord'}</button></div>
       ${ui.uitleg ? `<div class="uitleg">
@@ -653,6 +746,251 @@
   }
   function sluitSnel() { ui.pick = null; ui.snelMw = null; const sk = ctx && ctx.container.querySelector('#snelkaart'); ui.snel = null; ui.sel = null; if (sk) { sk.hidden = true; sk.innerHTML = ''; } ctx && ctx.container.querySelectorAll('.blok.sel').forEach(b => b.classList.remove('sel')); }
 
+  function vensterConcept(windowData) {
+    const job = windowData.klus, order = windowData.werkopdracht;
+    return {
+      date: windowData.datumOpLocatie,
+      klantId: order.klantId,
+      start: job.startTijd || order.startOpLocatie || '07:00',
+      end: job.eindTijd || order.eindOpLocatie || '16:00',
+      travelOut: Math.round(ts(job.reisHeen) * 60) || 0,
+      travelBack: Math.round(ts(job.reisTerug) * 60) || 0,
+      pause: job.pauzeMinuten ?? order.pauzeMinuten ?? 30,
+      shortDescription: order.korteWerkomschrijving || job.omschrijving || '',
+      description: order.werkInhoud || '',
+      instructions: order.instructies || '',
+      address: order.werkadres || '',
+      postcode: order.werkPostcode || '',
+      city: order.werkPlaats || '',
+      maps: order.gpsLocatie || '',
+      contactName: order.contactLocatieNaam || '',
+      contactPhone: order.contactLocatieTelefoon || '',
+      color: order.kleur || '#ff4e02',
+      people: (job.inzetten || []).map(item => ({
+        id: item.id, medewerkerId: item.medewerkerId || null,
+        inhuurmedewerkerId: item.inhuurmedewerkerId || null,
+        startTijd: item.startTijd || null, eindTijd: item.eindTijd || null
+      })),
+      equipment: (job.materieelInzetten || []).map(item => ({
+        id: item.id, materieelId: item.materieelId, medewerkerId: item.medewerkerId || null
+      })),
+      materials: (job.materialen || []).map(item => ({
+        id: item.id, aantal: item.aantal, artikelId: item.artikelId || null,
+        omschrijving: item.omschrijving || null, eenheid: item.eenheid || null
+      })),
+      hire: (job.inhuurRegels || []).map(item => ({ ...item })),
+      orderNumbers: order.ordernummers || [],
+      rate: job.tarief ? {
+        standaardTariefId: job.tarief.standaardTariefId || null,
+        klantTariefId: job.tarief.klantTariefId || null
+      } : null
+    };
+  }
+  const drawerDirty = drawer => JSON.stringify(drawer.draft) !== drawer.initial;
+  const drawerEsc = esc;
+  const drawerField = (label, key, value, type = 'text', attrs = '') =>
+    `<label class="kw-field">${drawerEsc(label)}<input data-kw-field="${key}" type="${type}" value="${drawerEsc(value ?? '')}" ${attrs}></label>`;
+  function drawerHTML(drawer) {
+    const windowData = drawer.data, draft = drawer.draft, job = windowData.klus, order = windowData.werkopdracht;
+    const status = windowData.status;
+    const locked = !ctx.canEdit || status === 'voorbij';
+    const started = status === 'bezig';
+    const needs = (windowData.behoefte || []).map(need => `
+      <article class="kw-need ${need.gevuld >= need.aantal ? 'ok' : 'open'}">
+        <div class="kw-between"><b>${need.aantal} × ${drawerEsc(need.label)}</b><span>${need.gevuld}/${need.aantal}</span></div>
+        <div>${(need.resources || []).map(resource => `<span class="kw-chip ${resource.pastNiet ? 'mismatch' : ''}">${drawerEsc(resource.naam)}${resource.pastNiet ? ' · past niet precies' : ''}</span>`).join('') || '<span class="kw-muted">Nog niemand gekoppeld</span>'}</div>
+        <div class="kw-suggestions">${(need.suggesties || []).slice(0, 8).map(item =>
+          `<button type="button" class="kw-sug ${item.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(item.id)}" data-kw-kind="${need.soort}" ${locked ? 'disabled' : ''}>+ ${drawerEsc(item.naam)}${item.status ? ' · ' + drawerEsc(item.status) : ''}</button>`).join('') || (need.gevuld < need.aantal ? '<span class="kw-muted">Geen passende suggesties</span>' : '')}</div>
+      </article>`).join('');
+    const people = draft.people.map((person, index) => {
+      const employee = data.mw.find(item => item.id === person.medewerkerId);
+      const name = employee?.naam || (order.klussen || []).flatMap(item => item.inzetten || [])
+        .find(item => item.id === person.id)?.inhuurmedewerker || 'Inhuurmedewerker';
+      return `<div class="kw-row"><span class="kw-chip">${person.inhuurmedewerkerId ? '<b>INH</b> ' : ''}${drawerEsc(name)}</span>
+        ${drawerField('Eigen starttijd', `person-start-${index}`, person.startTijd || '', 'time', locked ? 'disabled' : '')}
+        ${drawerField('Eigen eindtijd', `person-end-${index}`, person.eindTijd || '', 'time', locked ? 'disabled' : '')}
+        <button type="button" class="btn sm danger" data-kw-remove-person="${index}" ${locked ? 'disabled' : ''}>✕</button></div>`;
+    }).join('');
+    const equipment = draft.equipment.map((item, index) => {
+      const resource = data.mat.find(candidate => candidate.id === item.materieelId);
+      const label = resource ? `${resource.code || ''} ${resource.naam}`.trim() : item.materieelId;
+      return `<div class="kw-row"><span class="kw-chip">${drawerEsc(label)}</span>
+        <label class="kw-field">Bediener<select data-kw-operator="${index}" ${locked ? 'disabled' : ''}>
+          <option value="">Geen bediener</option>${draft.people.map(person => {
+            const employee = data.mw.find(candidate => candidate.id === person.medewerkerId);
+            return employee ? `<option value="${drawerEsc(employee.id)}" ${item.medewerkerId === employee.id ? 'selected' : ''}>${drawerEsc(employee.naam)}</option>` : '';
+          }).join('')}</select></label>
+        <button type="button" class="btn sm danger" data-kw-remove-equipment="${index}" ${locked ? 'disabled' : ''}>✕</button></div>`;
+    }).join('');
+    const warningHTML = (windowData.waarschuwingen || []).map(warning =>
+      `<div class="kw-warning ${warning.soort === 'afwezig' || warning.soort.startsWith('dubbel') ? 'danger' : ''}">${drawerEsc(warning.tekst)}</div>`).join('');
+    const peopleOptions = data.mw.filter(person => person.id && !draft.people.some(item => item.medewerkerId === person.id))
+      .map(person => `<option value="${drawerEsc(person.id)}">${drawerEsc(person.naam)} · ${drawerEsc(person.functie)}</option>`).join('');
+    const equipmentOptions = data.mat.filter(item => !draft.equipment.some(existing => existing.materieelId === item.id))
+      .map(item => `<option value="${drawerEsc(item.id)}">${drawerEsc(item.code || '')} · ${drawerEsc(item.naam)}</option>`).join('');
+    const customers = (windowData.opties?.klanten || []).map(item =>
+      `<option value="${item.id}" ${String(draft.klantId) === String(item.id) ? 'selected' : ''}>${drawerEsc(item.naam)}</option>`).join('');
+    return `<div class="kw-scrim" data-kw-close></div><aside class="kw-drawer" role="dialog" aria-modal="true" aria-label="Klus bewerken">
+      <header class="kw-head"><div><h2>${drawerEsc(order.klant || 'Klus')}</h2><small>${drawerEsc(langeDatum(windowData.datumOpLocatie))} · ${drawerEsc(draft.start)}–${drawerEsc(draft.end)} · ${drawerEsc(order.nummer || '')}</small></div>
+        <button type="button" class="btn ghost" data-kw-close aria-label="Sluiten">✕</button></header>
+      <div class="kw-body" tabindex="0">
+        ${status === 'bezig' ? '<div class="kw-warning">Deze klus is al begonnen · Datum, starttijd en reistijd heen liggen vast.</div>' : ''}
+        ${status === 'voorbij' ? '<div class="kw-warning">Deze klus is voorbij · De planning kan niet meer gewijzigd worden.</div>' : ''}
+        ${warningHTML}
+        ${needs ? `<section class="kw-section"><div class="kw-between"><h3>Behoefte van de klant</h3>${windowData.klusVol ? '<span class="kw-chip">Volledig gepland</span>' : ''}</div>${needs}</section>` : ''}
+        <section class="kw-section"><div class="kw-between"><h3>Medewerkers op deze klus</h3><span>${draft.people.length}</span></div>
+          ${people || '<p class="kw-muted">Nog niemand op deze klus.</p>'}
+          <div class="kw-row"><select data-kw-add-person aria-label="Medewerker toevoegen" ${locked || started ? 'disabled' : ''}><option value="">+ Medewerker toevoegen…</option>${peopleOptions}</select></div>
+        </section>
+        <section class="kw-section"><div class="kw-between"><h3>Koppel medewerker aan materieel</h3>
+          <button type="button" class="btn sm" data-kw-add-equipment ${locked ? 'disabled' : ''}>+ Materieel</button></div>
+          ${equipment || '<p class="kw-muted">Nog geen materieel op deze klus.</p>'}
+          <div class="kw-row"><select data-kw-equipment-choice aria-label="Materieel toevoegen" ${locked ? 'disabled' : ''}><option value="">Kies materieel…</option>${equipmentOptions}</select></div>
+        </section>
+        <section class="kw-section"><h3>Werkopdracht &amp; tijden</h3>
+          <label class="kw-field">Klant<select data-kw-field="klantId" ${locked ? 'disabled' : ''}>${customers}</select></label>
+          ${drawerField('Korte werkomschrijving', 'shortDescription', draft.shortDescription, 'text', locked ? 'disabled' : '')}
+          <div class="kw-row">${drawerField('Datum op locatie', 'date', draft.date, 'date', locked || started ? 'disabled' : '')}
+            ${drawerField('Starttijd op locatie', 'start', draft.start, 'time', locked || started ? 'disabled' : '')}
+            ${drawerField('Eindtijd op locatie', 'end', draft.end, 'time', locked ? 'disabled' : '')}</div>
+          <div class="kw-row">${drawerField('Reis heen (min)', 'travelOut', draft.travelOut, 'number', `min="0" max="600" step="5" ${locked || started ? 'disabled' : ''}`)}
+            ${drawerField('Reis terug (min)', 'travelBack', draft.travelBack, 'number', `min="0" max="600" step="5" ${locked ? 'disabled' : ''}`)}
+            ${drawerField('Pauze (min)', 'pause', draft.pause, 'number', `min="0" max="720" step="5" ${locked ? 'disabled' : ''}`)}</div>
+          ${drawerField('Werkadres (als anders)', 'address', draft.address, 'text', locked ? 'disabled' : '')}
+          ${drawerField('Postcode', 'postcode', draft.postcode, 'text', locked ? 'disabled' : '')}
+          ${drawerField('Plaats', 'city', draft.city, 'text', locked ? 'disabled' : '')}
+          <label class="kw-field">Werkomschrijving<textarea data-kw-field="description" rows="3" ${locked ? 'disabled' : ''}>${drawerEsc(draft.description)}</textarea></label>
+          <label class="kw-field">Instructies voor de ploeg<textarea data-kw-field="instructions" rows="2" ${locked ? 'disabled' : ''}>${drawerEsc(draft.instructions)}</textarea></label>
+        </section>
+        <section class="kw-section"><div class="kw-between"><h3>Materialen / artikelen</h3><button type="button" class="btn sm" data-kw-add-material ${locked ? 'disabled' : ''}>+ Artikel</button></div>
+          ${draft.materials.map((item, index) => `<div class="kw-row"><span>${drawerEsc(item.omschrijving || data.artikelen.find(article => article.id === item.artikelId)?.naam || 'Artikel')}</span>
+            ${drawerField('Aantal', `material-count-${index}`, item.aantal, 'number', `min="0.01" step="0.01" ${locked ? 'disabled' : ''}`)}
+            <button type="button" class="btn sm danger" data-kw-remove-material="${index}" ${locked ? 'disabled' : ''}>✕</button></div>`).join('') || '<p class="kw-muted">Geen materialen gepland.</p>'}</section>
+      </div>
+      <footer class="kw-foot">${!locked && !started ? `<button type="button" class="btn danger" data-kw-delete ${drawer.saving ? 'disabled' : ''}>${drawer.confirmDelete ? 'Zeker?' : 'Deze dag verwijderen'}</button>` : ''}
+        <button type="button" class="btn primary" data-kw-save ${locked || drawer.saving ? 'disabled' : ''}>${drawer.saving ? 'Opslaan…' : 'Opslaan'}</button>
+        <button type="button" class="btn" data-kw-workorder ${locked ? 'disabled' : ''}>Werkopdracht bewerken</button>
+        <span class="kw-muted">${drawerDirty(drawer) ? 'Niet opgeslagen' : 'Alle wijzigingen opgeslagen'}</span></footer>
+    </aside>`;
+  }
+  function renderDrawer() {
+    if (!ctx || !ui.drawer) return;
+    const body = ctx.container.querySelector('.kw-body');
+    const scrollTop = body?.scrollTop || 0;
+    const overlay = ctx.container.querySelector('.kw-overlay');
+    if (overlay) overlay.innerHTML = drawerHTML(ui.drawer);
+    const nextBody = ctx.container.querySelector('.kw-body');
+    if (nextBody) nextBody.scrollTop = scrollTop;
+  }
+  async function openEditor(jobId) {
+    sluitSnel();
+    try {
+      const windowData = await ctx.request(`/api/planning/planbord/klussen/${encodeURIComponent(jobId)}/venster`);
+      const draft = vensterConcept(windowData);
+      ui.drawer = { data: windowData, draft, initial: JSON.stringify(draft), warnings: windowData.waarschuwingen || [], saving: false };
+      render();
+      const dialog = ctx.container.querySelector('.kw-drawer');
+      dialog?.querySelector('[data-kw-close]')?.focus();
+    } catch (error) {
+      toast('Klusvenster openen mislukt: ' + error.message, true);
+    }
+  }
+  function closeEditor(force = false) {
+    if (!ui.drawer) return;
+    if (!force && drawerDirty(ui.drawer) &&
+        !window.confirm('Wijzigingen niet opgeslagen. Sluiten zonder opslaan?')) return;
+    ui.drawer = null;
+    render();
+  }
+  function windowWrite(drawer) {
+    const draft = drawer.draft, original = drawer.data;
+    return {
+      datum: draft.date, startOpLocatie: draft.start || null, eindOpLocatie: draft.end || null,
+      reisHeenMinuten: +draft.travelOut || 0, reisTerugMinuten: +draft.travelBack || 0,
+      pauzeMinuten: +draft.pause || 0, klantId: +draft.klantId,
+      omschrijving: draft.shortDescription, korteWerkomschrijving: draft.shortDescription,
+      werkInhoud: draft.description || null, instructies: draft.instructions || null,
+      werkadres: draft.address || null, werkPostcode: draft.postcode || null, werkPlaats: draft.city || null,
+      gpsLocatie: draft.maps || null, contactLocatieNaam: draft.contactName || null,
+      contactLocatieTelefoon: draft.contactPhone || null, kleur: draft.color,
+      medewerkers: draft.people, materieel: draft.equipment, materialen: draft.materials,
+      inhuurRegels: draft.hire, ordernummers: draft.orderNumbers, tarief: draft.rate,
+      werkopdrachtId: original.werkopdrachtId
+    };
+  }
+  async function saveEditor() {
+    const drawer = ui.drawer;
+    if (!drawer || drawer.saving || !ctx.canEdit) return;
+    drawer.saving = true; renderDrawer();
+    try {
+      const saved = await ctx.request(`/api/planning/planbord/klussen/${encodeURIComponent(drawer.data.klusId)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': drawer.data.eTag },
+        body: JSON.stringify(windowWrite(drawer))
+      });
+      ui.drawer = null;
+      toast('Klus opgeslagen');
+      ui.datum = saved.datumOpLocatie || drawer.draft.date;
+      await laad();
+    } catch (error) {
+      drawer.saving = false;
+      if (error.status === 412) {
+        toast('De werkopdracht is intussen gewijzigd. Je concept is bewaard; sluit en open de klus opnieuw om te vergelijken.', true);
+      } else toast('Opslaan mislukt: ' + error.message, true);
+      renderDrawer();
+    }
+  }
+  async function deleteEditor() {
+    const drawer = ui.drawer;
+    if (!drawer || drawer.saving || !ctx.canEdit) return;
+    if (!drawer.confirmDelete) {
+      drawer.confirmDelete = true;
+      renderDrawer();
+      return;
+    }
+    drawer.saving = true; renderDrawer();
+    try {
+      const result = await ctx.request(`/api/planning/planbord/klussen/${encodeURIComponent(drawer.data.klusId)}`, {
+        method: 'DELETE', headers: { 'If-Match': drawer.data.eTag }
+      });
+      ui.drawer = null;
+      toast(`Dag uit werkopdracht verwijderd · ${result.werkbonnenVervallen} werkbonnen op Vervallen.`);
+      await laad();
+      if (result.werkopdrachtLeeg &&
+          window.confirm('De werkopdracht bevat nu geen klussen meer. Wil je de werkopdracht bewerken?'))
+        ctx.navigate('Werkopdrachten', { edit: drawer.data.werkopdrachtId });
+    } catch (error) {
+      drawer.saving = false;
+      if (error.status === 412) {
+        toast('De werkopdracht is intussen gewijzigd. Vernieuw de planning voordat je deze klus verwijdert.', true);
+      } else toast('Klus verwijderen mislukt: ' + error.message, true);
+      renderDrawer();
+    }
+  }
+  function scheduleRecalculate() {
+    clearTimeout(recalcTimer);
+    recalcTimer = setTimeout(async () => {
+      const drawer = ui.drawer;
+      if (!drawer || !ctx.canEdit) return;
+      try {
+        const warnings = await ctx.request(`/api/planning/planbord/klussen/${encodeURIComponent(drawer.data.klusId)}/venster/herbereken`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            datum: drawer.draft.date, startOpLocatie: drawer.draft.start || null,
+            eindOpLocatie: drawer.draft.end || null, reisHeenMinuten: +drawer.draft.travelOut || 0,
+            reisTerugMinuten: +drawer.draft.travelBack || 0, medewerkers: drawer.draft.people,
+            materieel: drawer.draft.equipment
+          })
+        });
+        if (ui.drawer === drawer) {
+          drawer.data.waarschuwingen = warnings;
+          renderDrawer();
+        }
+      } catch (error) {
+        toast('Waarschuwingen herberekenen mislukt: ' + error.message, true);
+      }
+    }, 150);
+  }
+
   /* ---------- tekenen ---------- */
   function render() {
     if (!ctx) return;
@@ -660,12 +998,13 @@
     const gs = ctx.container.querySelector('#gridscroll'), sl = gs ? gs.scrollLeft : null, st = gs ? gs.scrollTop : null;
     const poolList = ctx.container.querySelector('.pool-list'), pst = poolList ? poolList.scrollTop : 0;
     ctx.container.style.setProperty('--hw', HW() + 'px'); ctx.container.style.setProperty('--lane', LN() + 'px'); ctx.container.style.setProperty('--mlane', MLN() + 'px');
-    ctx.container.innerHTML = `<div class="${ui.compact ? 'compact' : ''}">${paginaHTML()}<div id="hkaart" role="tooltip" hidden></div><div id="snelkaart" role="dialog" aria-label="Klus snel koppelen" hidden></div></div>`;
+    ctx.container.innerHTML = `<div class="${ui.compact ? 'compact' : ''}">${paginaHTML()}<div id="hkaart" role="tooltip" hidden></div><div id="snelkaart" role="dialog" aria-label="Klus snel koppelen" hidden></div><div class="kw-overlay"></div></div>`;
     const g2 = ctx.container.querySelector('#gridscroll');
     if (g2) { g2.scrollLeft = sl != null ? sl : (ui.week ? 0 : Math.max(0, (6 - PBA()) * HW() - 10)); if (st != null) g2.scrollTop = st; }
     const p2 = ctx.container.querySelector('.pool-list'); if (p2) p2.scrollTop = pst;
     if (id) { const n = document.getElementById(id); if (n) { n.focus({ preventScroll: true }); try { if (n.setSelectionRange) n.setSelectionRange(n.value.length, n.value.length); } catch { /* geen selectie */ } } }
     if (ui.snel) openSnel(ui.snel, null);
+    if (ui.drawer) renderDrawer();
   }
 
   /* ---------- slepen ---------- */
@@ -765,10 +1104,61 @@
   function zetDatum(d, herlaad = true) { ui.datum = d; sluitSnel(); if (herlaad) laad(); else render(); }
   function klik(b) {
     const d = b.dataset, a = d.act;
+    if (d.kwClose != null) { closeEditor(); return true; }
+    if (d.kwDelete != null) { deleteEditor(); return true; }
+    if (d.kwSave != null) { saveEditor(); return true; }
+    if (d.kwWorkorder != null) {
+      const workOrderId = ui.drawer?.data.werkopdrachtId;
+      closeEditor(true);
+      if (workOrderId) ctx.navigate('Werkopdrachten', { edit: workOrderId });
+      return true;
+    }
+    if (d.kwAddEquipment != null) {
+      const drawer = ui.drawer;
+      const item = data.mat.find(candidate => !drawer.draft.equipment.some(existing => existing.materieelId === candidate.id));
+      if (!item) return toast('Er is geen ander materieel beschikbaar.', true);
+      drawer.draft.equipment.push({ id: null, materieelId: item.id, medewerkerId: drawer.draft.people[0]?.medewerkerId || null });
+      renderDrawer(); scheduleRecalculate(); return true;
+    }
+    if (d.kwRemovePerson != null) {
+      const drawer = ui.drawer, removed = drawer?.draft.people.splice(+d.kwRemovePerson, 1)[0];
+      if (removed) {
+        drawer.draft.equipment.forEach(item => { if (item.medewerkerId === removed.medewerkerId) item.medewerkerId = null; });
+        renderDrawer(); scheduleRecalculate();
+      }
+      return true;
+    }
+    if (d.kwRemoveEquipment != null) {
+      ui.drawer?.draft.equipment.splice(+d.kwRemoveEquipment, 1);
+      renderDrawer(); scheduleRecalculate(); return true;
+    }
+    if (d.kwAddMaterial != null) {
+      const article = data.artikelen[0];
+      if (!article) return toast('Er zijn geen artikelen beschikbaar.', true);
+      ui.drawer.draft.materials.push({ id: null, aantal: 1, artikelId: article.id, omschrijving: null, eenheid: article.eenheid || null });
+      renderDrawer(); return true;
+    }
+    if (d.kwRemoveMaterial != null) {
+      ui.drawer?.draft.materials.splice(+d.kwRemoveMaterial, 1);
+      renderDrawer(); return true;
+    }
+    if (d.kwSuggest != null) {
+      const drawer = ui.drawer;
+      if (!drawer || drawer.data.klusVol) {
+        toast(`Deze klus is vol (${drawer?.data.behoefte?.[0]?.gevuld || 0}/${drawer?.data.behoefte?.[0]?.aantal || 0} mensen).`, true);
+        return true;
+      }
+      if (d.kwKind === 'mens') drawer.draft.people.push({ id: null, medewerkerId: d.kwSuggest, inhuurmedewerkerId: null, startTijd: null, eindTijd: null });
+      else {
+        const resource = data.mat.find(item => item.id === d.kwSuggest);
+        if (resource) drawer.draft.equipment.push({ id: null, materieelId: resource.id, medewerkerId: drawer.draft.people[0]?.medewerkerId || null });
+      }
+      renderDrawer(); scheduleRecalculate(); return true;
+    }
     if (d.pool) { ui.pool = d.pool; ui.q = ''; bewaar('vsvk-pb-pool', ui.pool); render(); return true; }
     if (d.zoom) { ui.zoom = +d.zoom; bewaar('vsvk-pb-zoom', ui.zoom); render(); return true; }
     if (d.sk === 'sluit') { sluitSnel(); return true; }
-    if (d.sk === 'open') { const k = data.klussen.find(x => x.id === ui.snel); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return true; }
+    if (d.sk === 'open') { const k = data.klussen.find(x => x.id === ui.snel); if (k) openEditor(k.id); return true; }
     if (d.sk === 'alsploeg') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); ploegVanKlus(k); } return true; }
     if (d.sk === 'bevestig') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); bevestigOptie(k); } return true; }
     if (d.sklos) { const k = data.klussen.find(x => x.id === ui.snel); if (k) koppelBediener(k, d.sklos, null); return true; }
@@ -787,6 +1177,8 @@
     if (a === 'pbmax') { ui.max = ui.max === d.k ? null : d.k; render(); const b = ctx.container.querySelector('.board'); if (b && ui.max) b.scrollIntoView({ block: 'start' }); return true; }
     if (a === 'pbdicht') { ui.dicht = { ...ui.dicht, [d.k]: !ui.dicht[d.k] }; render(); return true; }
     if (a === 'nieuwwerk') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum } }); return true; }
+    if (a === 'dagcheck') { ui.dagcheckOpen = !ui.dagcheckOpen; render(); return true; }
+    if (a === 'dagcheck-werk') { ctx.navigate('Werkopdrachten', { edit: d.id }); return true; }
     if (a === 'toonwb') { ctx.navigate('Werkbonnen'); return true; }
     if (a === 'plnieuw') { ploegNieuw({ naam: 'Ploeg ' + (data.ploegen.length + 1), leden: [], materieel: [] }, ''); return true; }
     if (a === 'plbew') { ui.plEdit = ui.plEdit === d.id ? null : d.id; ui.plDel = null; render(); return true; }
@@ -805,7 +1197,7 @@
     gekoppeld = container;
     container.addEventListener('click', e => {
       if (drag && drag.started) return;
-      const knop = e.target.closest ? e.target.closest('[data-act],[data-pool],[data-zoom],[data-sk],[data-sklos],[data-skzone],[data-skchip]') : null;
+      const knop = e.target.closest ? e.target.closest('[data-act],[data-pool],[data-zoom],[data-sk],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-workorder],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }
@@ -814,6 +1206,38 @@
     container.addEventListener('input', e => { if (e.target && e.target.id === 'poolq') { ui.q = e.target.value; const p = container.querySelector('.pool'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = poolHTML(); const l = tmp.querySelector('.pool-list'), o = container.querySelector('.pool-list'); if (l && o) o.replaceWith(l); } } });
     container.addEventListener('change', e => {
       const t = e.target; if (!t || !t.dataset) return;
+      if (ui.drawer && t.dataset.kwField) {
+        const key = t.dataset.kwField;
+        const numeric = ['travelOut', 'travelBack', 'pause', 'klantId'].includes(key);
+        ui.drawer.draft[key] = numeric ? (t.value === '' ? 0 : +t.value) : t.value;
+        renderDrawer();
+        if (['date', 'start', 'end', 'travelOut', 'travelBack', 'klantId'].includes(key)) scheduleRecalculate();
+        return;
+      }
+      if (ui.drawer && t.dataset.kwAddPerson && t.value) {
+        ui.drawer.draft.people.push({ id: null, medewerkerId: t.value, inhuurmedewerkerId: null, startTijd: null, eindTijd: null });
+        renderDrawer(); scheduleRecalculate(); return;
+      }
+      if (ui.drawer && t.dataset.kwEquipmentChoice && t.value) {
+        ui.drawer.draft.equipment.push({ id: null, materieelId: t.value, medewerkerId: ui.drawer.draft.people[0]?.medewerkerId || null });
+        renderDrawer(); scheduleRecalculate(); return;
+      }
+      if (ui.drawer && t.dataset.kwOperator != null) {
+        const item = ui.drawer.draft.equipment[+t.dataset.kwOperator];
+        if (item) item.medewerkerId = t.value || null;
+        renderDrawer(); scheduleRecalculate(); return;
+      }
+      if (ui.drawer && t.dataset.kwField?.startsWith('person-')) {
+        const [part, field, index] = t.dataset.kwField.split('-');
+        const person = ui.drawer.draft.people[+index];
+        if (person) person[field === 'start' ? 'startTijd' : 'eindTijd'] = t.value || null;
+        renderDrawer(); scheduleRecalculate(); return;
+      }
+      if (ui.drawer && t.dataset.kwField?.startsWith('material-count-')) {
+        const index = +t.dataset.kwField.slice('material-count-'.length);
+        if (ui.drawer.draft.materials[index]) ui.drawer.draft.materials[index].aantal = +t.value;
+        renderDrawer(); return;
+      }
       if (t.id === 'datumkies' && t.value) { zetDatum(t.value); return; }
       if (t.dataset.plnaam) {
         const p = ploegVan(t.dataset.plnaam), naam = t.value.trim();
@@ -860,12 +1284,24 @@
     });
     document.addEventListener('pointerup', e => {
       if (!drag) return; const d = drag;
-      if (!d.started) { drag = null; if (d.type === 'blok') { if (ui.snel === d.id) { const k = data.klussen.find(x => x.id === d.id); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); } else openSnel(d.id, d.el); } return; }
+      if (!d.started) {
+        drag = null;
+        if (d.type === 'blok') {
+          if (ui.snel === d.id) openEditor(d.id);
+          else openSnel(d.id, d.el);
+        } else if (d.type === 'resize') {
+          const block = d.el.closest('.blok');
+          const id = block?.dataset.id;
+          if (id) openEditor(id);
+        }
+        return;
+      }
       eindSleep(e, true);
     });
     document.addEventListener('pointercancel', () => { if (drag && drag.started) eindSleep(null, false); drag = null; });
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { if (drag && drag.started) eindSleep(null, false); else if (ui.snel) sluitSnel(); else if (ui.max && !(e.target.matches && e.target.matches('input,select,textarea'))) { ui.max = null; render(); } }
+      if (e.key === 'Escape') { if (drag && drag.started) eindSleep(null, false); else if (ui.drawer) closeEditor(); else if (ui.snel) sluitSnel(); else if (ui.max && !(e.target.matches && e.target.matches('input,select,textarea'))) { ui.max = null; render(); } }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && ui.drawer) { e.preventDefault(); toast('Sluit eerst het venster, dan kun je ongedaan maken.', true); }
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-skchip],[data-skzone]') && ctx.container.contains(e.target)) { e.preventDefault(); klik(e.target); }
     });
   }
@@ -874,7 +1310,7 @@
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}) };
     ctx.container.classList.add('pb-scope');
     koppel(ctx.container);
-    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.q = '';
+    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.q = ''; ui.dagcheckOpen = false;
     if (config.date) ui.week = false;
     render();
     await laad();
@@ -882,6 +1318,6 @@
 
   window.VsvkPlanbord = {
     open,
-    model: { ts, apiTijd, maakKlussen, vulling, lanes, conflicten, dagStukken, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
+    model: { ts, apiTijd, maakKlussen, vulling, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
   };
 }());

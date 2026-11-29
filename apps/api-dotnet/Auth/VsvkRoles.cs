@@ -3,6 +3,20 @@ using System.Text.Json;
 
 namespace Vsvk.Api.Auth;
 
+public enum TeamPermission
+{
+  Afwezigheid,
+  Certificaten,
+  Loon
+}
+
+public enum TeamAccess
+{
+  None,
+  View,
+  Edit
+}
+
 public static class VsvkRoles
 {
   public const string Default = "default-roles-vsvk";
@@ -52,6 +66,21 @@ public static class VsvkRoles
 
   public static bool CanViewFinancialVestigingData(ClaimsPrincipal user) =>
     user.IsInRole(Directie) || user.IsInRole(Finance);
+
+  public static TeamAccess GetTeamAccess(ClaimsPrincipal user, TeamPermission permission)
+  {
+    if (!IsApplicationUser(user)) return TeamAccess.None;
+    if (user.IsInRole(Directie)) return TeamAccess.Edit;
+
+    return permission switch
+    {
+      TeamPermission.Afwezigheid when user.IsInRole(Planning) => TeamAccess.Edit,
+      TeamPermission.Afwezigheid when user.IsInRole(Operationeel) => TeamAccess.View,
+      TeamPermission.Certificaten when user.IsInRole(Planning) || user.IsInRole(Operationeel) => TeamAccess.View,
+      TeamPermission.Loon when user.IsInRole(Finance) => TeamAccess.Edit,
+      _ => TeamAccess.None
+    };
+  }
 
   public static string? GetVestiging(ClaimsPrincipal user) =>
     user.FindFirstValue("vestiging")

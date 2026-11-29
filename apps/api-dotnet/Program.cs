@@ -32,7 +32,9 @@ builder.Services.AddScoped<InstellingenRepository>();
 builder.Services.AddScoped<VestigingRepository>();
 builder.Services.AddScoped<ArtikelRepository>();
 builder.Services.AddScoped<PlanningRepository>();
+builder.Services.AddScoped<TeamRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
+builder.Services.AddScoped<PlanningKlusWindowRepository>();
 builder.Services.AddScoped<PlanningCrewRepository>();
 builder.Services.AddScoped<PlanningWorkOrderNumberAllocator>();
 builder.Services.AddScoped<PlanningTimelineService>();
@@ -110,6 +112,13 @@ if (args.Contains("--migrate-planning-board"))
 {
   var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
   await migrator.MigratePlanningBoardAsync(app.Lifetime.ApplicationStopping);
+  return;
+}
+
+if (args.Contains("--migrate-team"))
+{
+  var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
+  await migrator.MigrateTeamAsync(app.Lifetime.ApplicationStopping);
   return;
 }
 
@@ -353,6 +362,7 @@ app.MapPlanningMaterieelMutationEndpoints();
 app.MapPlanningBoardEndpoints();
 app.MapPlanningCrewEndpoints();
 app.MapPlanningTariffDetailEndpoints();
+app.MapTeamEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)

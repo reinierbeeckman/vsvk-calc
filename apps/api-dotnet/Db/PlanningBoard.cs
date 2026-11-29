@@ -64,10 +64,14 @@ public sealed class Klus
   public TimeSpan? ReisHeen { get; set; }
   public TimeSpan? ReisTerug { get; set; }
   public int PauzeMinuten { get; set; } = 30;
+  public bool Verwijderd { get; set; }
   public string? DienstNaam { get; set; }
   public ICollection<KlusBehoefte> Behoeften { get; set; } = new List<KlusBehoefte>();
   public ICollection<Inzet> Inzetten { get; set; } = new List<Inzet>();
   public ICollection<MaterieelInzet> MaterieelInzetten { get; set; } = new List<MaterieelInzet>();
+  public ICollection<KlusMateriaal> Materialen { get; set; } = new List<KlusMateriaal>();
+  public ICollection<KlusInhuurRegel> InhuurRegels { get; set; } = new List<KlusInhuurRegel>();
+  public KlusTarief? Tarief { get; set; }
 }
 
 public sealed class WerkopdrachtOrdernummer
@@ -172,6 +176,7 @@ public sealed class Inzet
   public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public TimeOnly? StartTijd { get; set; }
   public TimeOnly? EindTijd { get; set; }
+  public bool Actief { get; set; } = true;
   public Werkbon? Werkbon { get; set; }
 }
 
@@ -188,15 +193,72 @@ public sealed class MaterieelInzet
   public UserInformation? Medewerker { get; set; }
 }
 
+public sealed class KlusMateriaal
+{
+  public Guid Id { get; set; }
+  public Guid KlusId { get; set; }
+  public Klus Klus { get; set; } = null!;
+  public Guid? ArtikelId { get; set; }
+  public Artikel? Artikel { get; set; }
+  public decimal Aantal { get; set; }
+  public string? Omschrijving { get; set; }
+  public string? Eenheid { get; set; }
+}
+
+public sealed class KlusInhuurRegel
+{
+  public Guid Id { get; set; }
+  public Guid KlusId { get; set; }
+  public Klus Klus { get; set; } = null!;
+  public string Soort { get; set; } = "";
+  public string Status { get; set; } = "";
+  public string? Functie { get; set; }
+  public string? Naam { get; set; }
+  public string? Telefoon { get; set; }
+  public int? LeverancierId { get; set; }
+  public Leverancier? Leverancier { get; set; }
+  public string? Contractnummer { get; set; }
+  public decimal? Bedrag { get; set; }
+  public string? Eenheid { get; set; }
+  public decimal? Aantal { get; set; }
+  public Guid? MaterieelGroepId { get; set; }
+  public MaterieelGroep? MaterieelGroep { get; set; }
+  public Guid? MaterieelId { get; set; }
+  public Materieel? Materieel { get; set; }
+  public Guid? BedienerId { get; set; }
+  public UserInformation? Bediener { get; set; }
+  public Guid? ArtikelId { get; set; }
+  public Artikel? Artikel { get; set; }
+}
+
+public sealed class KlusTarief
+{
+  public Guid KlusId { get; set; }
+  public Klus Klus { get; set; } = null!;
+  public int? StandaardTariefId { get; set; }
+  public PlanningStandaardTarief? StandaardTarief { get; set; }
+  public int? KlantTariefId { get; set; }
+  public PlanningKlantTarief? KlantTarief { get; set; }
+  public string Naam { get; set; } = "";
+  public decimal Bedrag { get; set; }
+  public string Eenheid { get; set; } = "";
+}
+
 public sealed class Werkbon
 {
   public Guid Id { get; set; }
   public Guid InzetId { get; set; }
   public Inzet Inzet { get; set; } = null!;
+  public Guid? MedewerkerId { get; set; }
+  public UserInformation? Medewerker { get; set; }
+  public Guid? InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public string Nummer { get; set; } = "";
   public string? OudNummer { get; set; }
   public string Status { get; set; } = "niet_geprint";
   public bool GewijzigdNaUitgifte { get; set; }
   public DateTimeOffset? UitgereiktOp { get; set; }
   public DateTimeOffset? BinnenOp { get; set; }
+  public DateTimeOffset? VervallenOp { get; set; }
+  public string? Vervalreden { get; set; }
 }

@@ -16,5 +16,6 @@
     <EmbeddedResource Include="Db/Seed/ArtikelCatalogus.json" />
     <EmbeddedResource Include="Db/PlanningBoardMigration.sql" />
     <EmbeddedResource Include="Db/PlanningTariffDetailMigration.sql" />
+    <EmbeddedResource Include="Db/TeamMigration.sql" />
   </ItemGroup>
 </Project>

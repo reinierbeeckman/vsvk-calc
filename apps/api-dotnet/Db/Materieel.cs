@@ -12,5 +12,7 @@ public sealed class Materieel
   public string? Serienummer { get; set; }
   public Guid? MaterieelGroepId { get; set; }
   public MaterieelGroep? MaterieelGroep { get; set; }
+  public DateOnly? KeuringGeldigTot { get; set; }
+  public bool IsActive { get; set; } = true;
   public long Version { get; set; } = 1;
 }

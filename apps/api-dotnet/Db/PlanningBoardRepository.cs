@@ -7,21 +7,22 @@ public sealed class PlanningBoardRepository(
   VsvkDbContext context, PlanningWorkOrderNumberAllocator numberAllocator)
 {
   public async Task<List<PlanningBoardWorkOrderDto>> ListAsync(
-    DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    DateOnly from, DateOnly to, CancellationToken cancellationToken, Guid? workOrderId = null)
   {
     var items = await context.Werkopdrachten.AsNoTracking()
       .Where(order => order.StartDatum <= to && order.EindDatum >= from)
+      .Where(order => !workOrderId.HasValue || order.Id == workOrderId)
       .Where(order => !order.Geannuleerd && !order.Voorraad)
       .OrderBy(order => order.StartDatum).ThenBy(order => order.Nummer)
       .Select(order => new PlanningBoardWorkOrderDto(
         order.Id, order.Nummer, order.KlantId, order.Klant.Bedrijfsnaam, order.Omschrijving,
         order.StartDatum, order.EindDatum, order.IsOptie, order.Kleur, "",
         order.Version,
-        order.Klussen.OrderBy(job => job.Sorteervolgorde).ThenBy(job => job.StartDatum)
+        order.Klussen.Where(job => !job.Verwijderd).OrderBy(job => job.Sorteervolgorde).ThenBy(job => job.StartDatum)
           .Select(job => new PlanningBoardJobDto(
             job.Id, job.Omschrijving, job.StartDatum, job.EindDatum, job.BenodigdeMedewerkers,
             job.StartTijd, job.EindTijd, job.Sorteervolgorde,
-            job.Inzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
+            job.Inzetten.Where(assignment => assignment.Actief && assignment.Datum >= from && assignment.Datum <= to)
               .OrderBy(assignment => assignment.Datum)
               .Select(assignment => new PlanningBoardAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MedewerkerId,
@@ -44,7 +45,7 @@ public sealed class PlanningBoardRepository(
               .Select(assignment => new PlanningBoardMaterialAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MaterieelId,
                 assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken,
-                assignment.MedewerkerId)).ToList())).ToList(),
+                assignment.MedewerkerId)).ToList(), null, null, null)).ToList(),
         order.VestigingId, order.OptieTot, order.Soort, order.InternProjectnummer, order.BestellerId,
         order.BestellerNaam, order.BestellerTelefoon, order.BestellerEmail, order.OptieReden,
         order.WeekendOverslaan, order.VrijeDagen.Select(item => item.Datum).ToList(), order.Voorraad,
@@ -66,7 +67,7 @@ public sealed class PlanningBoardRepository(
   }
 
   public async Task<PlanningBoardWorkOrderDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-    (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken))
+    (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken, id))
       .FirstOrDefault(item => item.Id == id);
 
   public async Task<PlanningBoardReferencesDto> GetReferencesAsync(CancellationToken cancellationToken)
@@ -91,6 +92,36 @@ public sealed class PlanningBoardRepository(
     var branches = await context.Vestigingen.AsNoTracking().OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
     return new(customers, employees, subcontractors, suppliers, branches);
+  }
+
+  public async Task<PlanningWorkOrderFormReferencesDto> GetFormReferencesAsync(
+    CancellationToken cancellationToken)
+  {
+    var customers = await context.Klanten.AsNoTracking().Where(item => item.Aan)
+      .OrderBy(item => item.Bedrijfsnaam)
+      .Select(item => new PlanningCustomerReferenceDto(
+        item.Id, item.Bedrijfsnaam, item.Debiteurnummer, item.Straat, item.Postcode, item.Plaats,
+        item.TelefoonAlgemeen, item.EmailAlgemeen,
+        item.Contactpersonen.OrderByDescending(contact => contact.IsStandaardBesteller)
+          .ThenBy(contact => contact.Naam).Select(contact => new PlanningBoardLookupContactDto(
+            contact.Id, contact.Naam, contact.Telefoon, contact.Email, contact.IsStandaardBesteller)).ToList(),
+        new List<PlanningBoardWorkOrderDto>()))
+      .ToListAsync(cancellationToken);
+    var branches = await context.Vestigingen.AsNoTracking().OrderBy(item => item.Naam)
+      .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
+    var functions = await context.PlanningFuncties.AsNoTracking().Where(item => item.Aan)
+      .OrderBy(item => item.Naam).Select(item => item.Naam).ToListAsync(cancellationToken);
+    var equipmentTypes = await context.MaterieelGroepen.AsNoTracking().OrderBy(item => item.Omschrijving)
+      .Select(item => new PlanningMaterialLookupDto(item.Id, item.Omschrijving)).ToListAsync(cancellationToken);
+    var equipment = await context.MaterieelItems.AsNoTracking()
+      .OrderBy(item => item.Omschrijving)
+      .Select(item => new PlanningEquipmentLookupDto(
+        item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId))
+      .ToListAsync(cancellationToken);
+    var articles = await context.Artikelen.AsNoTracking().Where(item => item.Actief)
+      .OrderBy(item => item.Naam).Select(item => new PlanningArticleLookupDto(
+        item.Id, item.Naam, item.Categorie.Naam, item.Eenheid.Naam)).ToListAsync(cancellationToken);
+    return new(customers, branches, functions, equipmentTypes, equipment, articles);
   }
 
   public Task<List<PlanningSubcontractorListDto>> ListSubcontractorsAsync(CancellationToken cancellationToken) =>
@@ -215,7 +246,7 @@ public sealed class PlanningBoardRepository(
       await context.Klussen.Where(job => job.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     else
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
-        job.Datum >= today && !job.Inzetten.Any()).ExecuteDeleteAsync(cancellationToken);
+        job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtOrdernummers.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
@@ -287,7 +318,7 @@ public sealed class PlanningBoardRepository(
     }
     if (state == "voorraad")
       await context.Klussen.Where(job => job.WerkopdrachtId == id && job.Datum >= DateOnly.FromDateTime(DateTime.Today)
-        && !job.Inzetten.Any()).ExecuteDeleteAsync(cancellationToken);
+        && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -376,6 +407,8 @@ public sealed class PlanningBoardRepository(
           assignment.Werkbon = new Werkbon
           {
             Id = Guid.NewGuid(), InzetId = assignment.Id, Nummer = slip.Nummer!.Trim(),
+            MedewerkerId = assignmentRequest.MedewerkerId,
+            InhuurmedewerkerId = assignmentRequest.InhuurmedewerkerId,
             Status = slip.Status!, GewijzigdNaUitgifte = slip.GewijzigdNaUitgifte,
             UitgereiktOp = slip.UitgereiktOp, BinnenOp = slip.BinnenOp
           };

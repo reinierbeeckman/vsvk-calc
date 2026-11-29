@@ -29,7 +29,8 @@ public sealed class PlanningTimelineService(VsvkDbContext context)
             job.Id, job.StartDatum, job.EindDatum, job.BenodigdeMedewerkers,
             job.StartTijd, job.EindTijd,
             Requirements = job.Behoeften.Where(need => need.Soort == "mens").Sum(need => need.Aantal),
-            Assignments = job.Inzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
+            Assignments = job.Inzetten.Where(assignment => assignment.Actief &&
+              assignment.Datum >= from && assignment.Datum <= to)
               .OrderBy(assignment => assignment.Datum)
               .Select(assignment => new
               {

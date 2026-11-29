@@ -130,7 +130,8 @@
         document.querySelector('#description').textContent = descriptions[section];
         window.VsvkPlanningPages.open({
           section: section.toLocaleLowerCase('nl'), container: document.querySelector('#planning-pages-panel'),
-          request, navigate: target => showSection(target)
+          request, navigate: target => showSection(target),
+          permissions: currentUser.then(user => user?.permissions || {})
         });
         return;
       }

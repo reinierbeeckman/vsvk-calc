@@ -22,7 +22,16 @@ public sealed record PlanningBoardJobDto(
   int BenodigdeMedewerkers, TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentDto> Inzetten, List<PlanningJobNeedDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null);
+  List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null,
+  List<PlanningKlusArticleDto>? Materialen = null,
+  List<PlanningKlusExternalWriteDto>? InhuurRegels = null,
+  PlanningKlusRateDto? Tarief = null);
+
+public sealed record PlanningKlusArticleDto(
+  Guid Id, decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
+
+public sealed record PlanningKlusRateDto(
+  int? StandaardTariefId, int? KlantTariefId, string Naam, decimal Bedrag, string Eenheid);
 
 public sealed record PlanningBoardMaterialAssignmentDto(
   Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null);

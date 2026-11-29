@@ -170,10 +170,13 @@ create table if not exists inzet (
 create index if not exists ix_inzet_klus_datum on inzet(klus_id, datum);
 create index if not exists ix_inzet_medewerker_datum on inzet(medewerker_id, datum);
 create index if not exists ix_inzet_inhuurmedewerker_datum on inzet(inhuurmedewerker_id, datum);
-create unique index if not exists ux_inzet_intern on inzet(klus_id, datum, medewerker_id)
-  where medewerker_id is not null;
-create unique index if not exists ux_inzet_inhuur on inzet(klus_id, datum, inhuurmedewerker_id)
-  where inhuurmedewerker_id is not null;
+alter table inzet add column if not exists actief boolean not null default true;
+drop index if exists ux_inzet_intern;
+create unique index ux_inzet_intern on inzet(klus_id, datum, medewerker_id)
+  where medewerker_id is not null and actief;
+drop index if exists ux_inzet_inhuur;
+create unique index ux_inzet_inhuur on inzet(klus_id, datum, inhuurmedewerker_id)
+  where inhuurmedewerker_id is not null and actief;
 drop index if exists ux_inzet_intern_per_dag;
 drop index if exists ux_inzet_inhuur_per_dag;
 
@@ -230,3 +233,57 @@ create table if not exists ploeg_materieel (
   primary key (ploeg_id, materieel_id)
 );
 create index if not exists ix_ploeg_materieel_materieel on ploeg_materieel(materieel_id);
+
+create table if not exists klus_materialen (
+  id uuid primary key default gen_random_uuid(),
+  klus_id uuid not null references klussen(id) on delete cascade,
+  artikel_id uuid references artikelen(id) on delete restrict,
+  aantal numeric(12,2) not null,
+  omschrijving varchar(500),
+  eenheid varchar(50),
+  constraint ck_klus_materialen_aantal check (aantal > 0),
+  constraint ck_klus_materialen_bron check (artikel_id is not null or nullif(btrim(omschrijving), '') is not null)
+);
+alter table klussen add column if not exists verwijderd boolean not null default false;
+create index if not exists ix_klus_materialen_klus_id on klus_materialen(klus_id);
+
+create table if not exists klus_inhuurregels (
+  id uuid primary key default gen_random_uuid(),
+  klus_id uuid not null references klussen(id) on delete cascade,
+  soort varchar(20) not null,
+  status varchar(20) not null,
+  functie varchar(200),
+  naam varchar(255),
+  telefoon varchar(50),
+  leverancier_id integer references leveranciers(id) on delete restrict,
+  contractnummer varchar(100) not null,
+  bedrag numeric(12,2),
+  eenheid varchar(50),
+  aantal numeric(12,2),
+  materieelgroep_id uuid references materieelgroep(id) on delete restrict,
+  materieel_id uuid references materieel(id) on delete restrict,
+  bediener_id uuid references user_information(keycloak_sub) on delete restrict,
+  artikel_id uuid references artikelen(id) on delete restrict,
+  constraint ck_klus_inhuurregels_soort check (soort in ('personeel','materieel','materiaal')),
+  constraint ck_klus_inhuurregels_status check (
+    (soort = 'personeel' and status in ('aangevraagd','bevestigd','aanwezig')) or
+    (soort = 'materieel' and status in ('aangevraagd','bevestigd','geleverd','retour')) or
+    (soort = 'materiaal' and status in ('besteld','geleverd'))),
+  constraint ck_klus_inhuurregels_contract check (btrim(contractnummer) <> ''),
+  constraint ck_klus_inhuurregels_bedrag check (bedrag is null or bedrag >= 0),
+  constraint ck_klus_inhuurregels_aantal check (aantal is null or aantal > 0)
+);
+create index if not exists ix_klus_inhuurregels_klus_id on klus_inhuurregels(klus_id);
+create index if not exists ix_klus_inhuurregels_leverancier on klus_inhuurregels(leverancier_id);
+
+create table if not exists klus_tarieven (
+  klus_id uuid primary key references klussen(id) on delete cascade,
+  standaard_tarief_id integer references standaard_tarieven(id) on delete restrict,
+  klant_tarief_id integer references klant_afwijkende_tarieven(id) on delete restrict,
+  naam varchar(255) not null,
+  bedrag numeric(12,2) not null check (bedrag >= 0),
+  eenheid varchar(50) not null,
+  constraint ck_klus_tarieven_bron check (
+    (standaard_tarief_id is not null and klant_tarief_id is null) or
+    (standaard_tarief_id is null and klant_tarief_id is not null))
+);
