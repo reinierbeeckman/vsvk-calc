@@ -72,6 +72,18 @@
     node.textContent = tekst; node.className = 'board-toast show' + (slecht ? ' bad' : '');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.className = 'board-toast'; }, 4500);
   }
+  // 403 van de API: de werkopdracht hoort niet bij jouw vestiging of heeft nog geen vestiging.
+  function geenRechtTekst(order) {
+    if (order && !order.vestigingId)
+      return 'Geen rechten: deze werkopdracht heeft nog geen vestiging. Laat iemand met directierechten een vestiging toekennen; daarna kun je hem wijzigen.';
+    if (order)
+      return 'Geen rechten: deze werkopdracht hoort bij een andere vestiging dan die van jou. Je kunt hem bekijken, maar niet wijzigen.';
+    return 'Geen rechten: deze werkopdracht hoort bij een andere vestiging dan die van jou, of heeft nog geen vestiging. Je kunt hem bekijken, maar niet wijzigen.';
+  }
+  function foutTekst(error, standaard, order) {
+    if (error && error.status === 403) return geenRechtTekst(order);
+    return standaard + ': ' + error.message;
+  }
 
   /* ---------- gegevens → klussen ---------- */
   function maakKlussen(orders) {
@@ -273,8 +285,9 @@
   async function wijzig(orderId, verander, melding) {
     if (ui.busy || !ctx.canEdit) return false;
     ui.busy = true;
+    let order = null;
     try {
-      const order = await ctx.request('/api/planning/werkopdrachten/' + orderId);
+      order = await ctx.request('/api/planning/werkopdrachten/' + orderId);
       const probleem = verander(order);
       if (probleem) { toast(probleem, true); return false; }
       await ctx.request('/api/planning/werkopdrachten/' + orderId, {
@@ -283,7 +296,7 @@
       if (melding) toast(melding);
       return true;
     } catch (error) {
-      toast(error.status === 412 ? 'De werkopdracht is intussen door iemand anders gewijzigd. Het bord is ververst; probeer het opnieuw.' : 'Opslaan mislukt: ' + error.message, true);
+      toast(error.status === 412 ? 'De werkopdracht is intussen door iemand anders gewijzigd. Het bord is ververst; probeer het opnieuw.' : foutTekst(error, 'Opslaan mislukt', order), true);
       return false;
     } finally { ui.busy = false; await laad(); }
   }
@@ -393,7 +406,7 @@
       if (melding) toast(melding);
       return antwoord || true;
     } catch (error) {
-      toast(error.status === 412 ? 'Deze ploeg is intussen door iemand anders gewijzigd. De ploegen zijn ververst; probeer het opnieuw.' : 'Ploeg opslaan mislukt: ' + error.message, true);
+      toast(error.status === 412 ? 'Deze ploeg is intussen door iemand anders gewijzigd. De ploegen zijn ververst; probeer het opnieuw.' : (error.status === 403 ? 'Geen rechten om deze ploeg op te slaan. De ploeg hoort waarschijnlijk bij een andere vestiging dan die van jou.' : 'Ploeg opslaan mislukt: ' + error.message), true);
       return null;
     } finally { ui.busy = false; await laad(); }
   }
@@ -892,7 +905,7 @@
       const dialog = ctx.container.querySelector('.kw-drawer');
       dialog?.querySelector('[data-kw-close]')?.focus();
     } catch (error) {
-      toast('Klusvenster openen mislukt: ' + error.message, true);
+      toast(foutTekst(error, 'Klusvenster openen mislukt'), true);
     }
   }
   function closeEditor(force = false) {
@@ -935,7 +948,7 @@
       drawer.saving = false;
       if (error.status === 412) {
         toast('De werkopdracht is intussen gewijzigd. Je concept is bewaard; sluit en open de klus opnieuw om te vergelijken.', true);
-      } else toast('Opslaan mislukt: ' + error.message, true);
+      } else toast(foutTekst(error, 'Opslaan mislukt'), true);
       renderDrawer();
     }
   }
@@ -962,7 +975,7 @@
       drawer.saving = false;
       if (error.status === 412) {
         toast('De werkopdracht is intussen gewijzigd. Vernieuw de planning voordat je deze klus verwijdert.', true);
-      } else toast('Klus verwijderen mislukt: ' + error.message, true);
+      } else toast(foutTekst(error, 'Klus verwijderen mislukt'), true);
       renderDrawer();
     }
   }
