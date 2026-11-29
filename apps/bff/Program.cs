@@ -179,7 +179,11 @@ app.Use(async (ctx, next) =>
 app.UseAuthorization();
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// Altijd opnieuw valideren (ETag): na een deploy krijgt iedereen direct de nieuwe JS en CSS.
+app.UseStaticFiles(new StaticFileOptions
+{
+  OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.MapGet("/bff/login", (HttpContext ctx, string? returnUrl) =>
 {
