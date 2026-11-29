@@ -142,13 +142,35 @@ test('dagcheck neemt afwijkende nachttijden mee, maar geen overlap vóór de gek
   assert.equal(conflicts.length, 2);
 });
 
-test('dagcheck toont beperkingen en ontsmet gegevens in de weergave', () => {
+test('dagcheck is een venster zoals in het prototype en ontsmet gegevens', () => {
   m.data.klussen = m.maakKlussen([{ ...order, klant: '<script>', klussen: [order.klussen[1]] }]);
+  m.data.afw = null; m.data.cert = null;
   const html = m.dagcheckHTML('2026-12-02');
-  assert.match(html, /Niet gecontroleerd: afwezigheid, certificaten/);
+  assert.match(html, /class="modal"/);
+  assert.match(html, /class="mbox wide ocmodal" role="dialog" aria-modal="true"/);
+  assert.match(html, /<h2>✓ Dagcheck<\/h2><div class="seg"/);
+  assert.match(html, /class="ocring"/);
+  assert.match(html, /Nog niet beschikbaar in de app/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /data-act="dagcheck-werk"/);
+  assert.match(html, /data-act="ocklus" data-id="k2"/);
+});
+
+test('dagcheck-stappen: volgorde van het prototype, afwezigheid en certificaten uit Team', () => {
+  m.data.klussen = m.maakKlussen([order]);
+  m.data.afw = [{ wie: 'Piet', type: 'Ziek', periode: '1 dec', klussen: [{ id: 'k1', datum: '2026-12-01', klant: 'Gemeente' }] }];
+  m.data.cert = [{ soort: 'mat', id: 'x1', wie: 'Minigraver', wat: 'Keuring', vervaldatum: '2026-11-30', status: 'verlopen' },
+                 { soort: 'mw', id: 'm9', wie: 'Niet ingepland', wat: 'VCA', vervaldatum: '2026-11-01', status: 'verlopen' }];
+  const st = plain(m.ocStappen('2026-12-01'));
+  assert.deepEqual(st.map(x => x.key), ['besch', 'bezet', 'cert', 'kop', 'adres', 'inhuur', 'wb', 'memo', 'uit']);
+  assert.equal(st[0].items[0].tekst, 'Piet is ziek (1 dec)');
+  assert.equal(st[2].items.length, 1);
+  assert.deepEqual(st.filter(x => x.nb).map(x => x.key), ['inhuur', 'memo']);
+  m.data.cert = null;
+  assert.equal(plain(m.ocStappen('2026-12-01'))[2].nb, true);
+  assert.equal(m.ocStand('2026-12-05'), null);
+  m.data.afw = null;
 });
 
 test('tijdnotatie voor de API', () => {

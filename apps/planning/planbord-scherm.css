@@ -485,3 +485,51 @@
 @media (max-width:760px){#planbord-scherm .pbar .wknav{flex:1 1 100%}#planbord-scherm .pbar .wklbl.pbdag{min-width:0;flex:1;white-space:normal;font-size:13px}#planbord-scherm .pbar .prij2 .pacties,#planbord-scherm .pbar .prij1 .pacties{flex-wrap:wrap}#planbord-scherm .pacties .ocknop{min-width:0}}
 @media (max-width:1300px){#planbord-scherm .pbar .prij1 .btn.sm[data-act=morgen]{display:none}#planbord-scherm .pbar .prij2 .pstats>span:nth-child(3){display:none}}
 @keyframes tipIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+
+/* ✓ Dagcheck-venster: regels letterlijk uit het klantprototype (zelfde selectoren als extract-prototype-css.js oplevert).
+   .ocstap.nb is een aanvulling voor stappen die de app nog niet kan controleren. */
+#planbord-scherm .modal{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:rgba(10,10,10,.4)}
+#planbord-scherm .mbox{background:var(--surface);width:min(760px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:grid;grid-template-rows:auto minmax(0,1fr) auto;border-top:5px solid var(--signal);box-shadow:var(--shadow)}
+#planbord-scherm .mbox.wide{width:min(900px,100%)}
+#planbord-scherm .mhead{padding:14px 16px;display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+#planbord-scherm .mbody{overflow:auto;padding:14px 16px;display:grid;gap:12px;align-content:start}
+#planbord-scherm .mfoot{padding:10px 16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+#planbord-scherm .ocmodal .mbody{max-height:min(70vh,720px);overflow:auto}
+#planbord-scherm .ocknop.klaar{--oc:var(--ok);border-color:var(--ok)}
+#planbord-scherm .ocmodal .mhead{gap:12px}
+#planbord-scherm .ocmodal .mhead .seg{margin-left:auto}
+#planbord-scherm .ocvoortgang{display:flex;gap:16px;align-items:center;padding:14px 16px;margin-bottom:14px;border:1px solid var(--line);background:var(--surface-2)}
+#planbord-scherm .ocvoortgang strong{display:block;font-size:16px}
+#planbord-scherm .ocvoortgang small{color:var(--muted)}
+#planbord-scherm .ocvoortgang.klaar{background:var(--ok-soft);border-color:var(--ok)}
+#planbord-scherm .ocvoortgang.klaar strong{color:var(--ok)}
+#planbord-scherm .ocring{flex:none;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--ok) calc(var(--p)*1%),var(--line) 0)}
+#planbord-scherm .ocring b{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--surface);font-size:13px}
+#planbord-scherm .ocstappen{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#planbord-scherm .ocstap{border:1px solid var(--line);background:var(--surface);--oc:var(--warn)}
+#planbord-scherm .ocstap.fout{--oc:var(--danger);border-left:4px solid var(--danger)}
+#planbord-scherm .ocstap.let{border-left:4px solid var(--warn)}
+#planbord-scherm .ocstap.goed{--oc:var(--ok)}
+#planbord-scherm .ockop{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;background:none;border:0;color:inherit;text-align:left;cursor:pointer;font:inherit}
+#planbord-scherm .ockop:disabled{cursor:default;color:inherit}
+#planbord-scherm .ocvink{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:color-mix(in srgb,var(--oc) 15%,transparent);color:var(--oc);border:2px solid var(--oc)}
+#planbord-scherm .ocstap.goed .ocvink{background:var(--ok);color:var(--vsvk-wit)}
+#planbord-scherm .ocwat{flex:1;display:flex;flex-direction:column}
+#planbord-scherm .ocwat small{color:var(--muted);font-size:12px}
+#planbord-scherm .ocstap.goed .ocwat b{color:var(--muted);font-weight:600}
+#planbord-scherm .ockop .pijl{font-style:normal;color:var(--muted)}
+#planbord-scherm .ocitems{border-top:1px solid var(--line-soft);padding:4px 12px 8px 52px}
+#planbord-scherm .ocbulk{padding:6px 0}
+#planbord-scherm .ocitem{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line-soft)}
+#planbord-scherm .ocitem:last-child{border-bottom:0}
+#planbord-scherm .ocitem .tx{display:flex;flex-direction:column;min-width:0}
+#planbord-scherm .ocitem .tx span{font-size:12px;color:var(--muted)}
+#planbord-scherm .ocitem .ac{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+#planbord-scherm .ocleeg{padding:30px 10px;text-align:center;color:var(--muted)}
+@media (max-width:640px){#planbord-scherm .ocitems{padding-left:12px}#planbord-scherm .ocitem{flex-direction:column;align-items:flex-start}#planbord-scherm .ocmodal .mhead{flex-wrap:wrap}#planbord-scherm .ocmodal .mhead .seg{order:3;margin-left:0;width:100%}}
+#planbord-scherm .seg{display:inline-flex}
+#planbord-scherm .seg button{font:600 12px var(--f-body);border:1.5px solid var(--line);background:var(--surface);color:var(--muted);padding:5px 12px;cursor:pointer}
+#planbord-scherm .seg button+button{margin-left:-1.5px}
+#planbord-scherm .seg button[aria-pressed="true"]{background:rgba(255,78,2,.09);color:var(--ink);border-color:var(--signal);box-shadow:inset 0 -3px 0 var(--signal);font-weight:700;position:relative;z-index:1}
+#planbord-scherm .ocstap.nb{--oc:var(--muted);border-style:dashed;background:var(--surface-2)}
+#planbord-scherm .ocstap.nb .ocwat b{color:var(--muted);font-weight:600}

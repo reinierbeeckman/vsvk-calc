@@ -57,9 +57,9 @@
   const ui = {
     datum: vandaag(), nacht: false, week: false, compact: !!lees('vsvk-pb-compact', false), zoom: lees('vsvk-pb-zoom', 56),
     toon: 'alle', dicht: {}, max: null, uitleg: false, pool: lees('vsvk-pb-pool', 'medewerkers'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
-    plEdit: null, plDel: null, dagcheckOpen: false, drawer: null
+    plEdit: null, plDel: null, oc: null, drawer: null
   };
-  const data = { klussen: [], orders: new Map(), mw: [], mat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '' };
+  const data = { klussen: [], orders: new Map(), mw: [], mat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null };
   let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null, recalcTimer = null;
 
   const PBA = () => ui.nacht ? 12 : 0, PBE = () => ui.nacht ? 36 : 30, PBN = () => PBE() - PBA();
@@ -202,7 +202,7 @@
       { key: 'bediener', titel: 'Materieel zonder gekoppelde medewerker', items: [] },
       { key: 'werkbonnen', titel: 'Werkbonnen om te controleren', items: [] }
     ];
-    const add = (groep, k, tekst) => groep.items.push({ werkId: k.werkId, tekst, opdracht: [k.order.nummer, k.klant].filter(Boolean).join(' · ') });
+    const add = (groep, k, tekst) => groep.items.push({ werkId: k.werkId, klusId: (k._base || k).id, tekst, opdracht: [k.order.nummer, k.klant].filter(Boolean).join(' · '), tijd: tijd(((k.aanwezig % 24) + 24) % 24) });
     for (const k of klussen) {
       const v = vulling(k);
       if (v.open || v.openMat) add(groepen[0], k, [v.open ? v.open + ' mensen open' : '', v.openMat ? v.openMat + ' materieel open' : ''].filter(Boolean).join(' · '));
@@ -269,9 +269,11 @@
       const [orders, ploegen] = await Promise.all([
         ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot),
         ctx.request('/api/planning/ploegen').catch(() => null),
-        laadRefs()
+        laadRefs(),
+        laadTeam()
       ]);
       if (seq !== loadSeq) return;
+      data.van = van; data.tot = tot;
       data.orders = new Map((orders || []).map(o => [o.id, o]));
       data.klussen = maakKlussen(orders || []);
       if (ploegen) { data.ploegen = ploegen; data.ploegFout = ''; } else data.ploegFout = 'De ploegen konden niet geladen worden.';
@@ -644,19 +646,112 @@
     <p class="hint wkhint">Klik op een dag voor de dagweergave · sleep mensen of materieel uit de lijst op een klus</p>`;
   }
 
-  function dagcheckHTML(d) {
-    const check = dagcheck(d);
-    return `<section class="dagcheck" aria-label="Dagcheck">
-      <div class="dagcheck-head"><h2>✓ Dagcheck · ${esc(langeDatum(d))}</h2><button class="btn sm" data-act="dagcheck" aria-label="Dagcheck sluiten">Sluiten</button></div>
-      <p class="hint">Controle van de geselecteerde dag op basis van de geladen planning. Opties tellen mee voor bezetting en conflicten; werkbonnen worden alleen voor definitieve opdrachten gecontroleerd.</p>
-      ${check.klussen ? '' : '<p>Geen klussen met deze startdatum.</p>'}
-      ${check.groepen.map(g => `<section class="dagcheck-groep"><h3>${esc(g.titel)} <span>${g.items.length}</span></h3>
-        ${g.items.length ? `<ul>${g.items.map(item => `<li><span><b>${esc(item.tekst)}</b><br>${esc(item.opdracht)}</span><button class="btn sm" data-act="dagcheck-werk" data-id="${esc(item.werkId)}">Werkopdracht openen</button></li>`).join('')}</ul>` : '<p>Geen aandachtspunten gevonden.</p>'}
-      </section>`).join('')}
-      <p class="hint">Niet gecontroleerd: afwezigheid, certificaten en keuringen, werkadres, inhuur en inkoop, memo’s en automatisch aanvullen. Controleer deze apart.</p>
-      <button class="btn sm" data-act="toonwb">Naar werkbonnen</button>
-    </section>`;
+  /* ---------- ✓ Dagcheck (venster, gelijk aan het prototype) ---------- */
+  // Afwezigheid en certificaten komen uit Team. Zonder rechten of bij een fout blijft die stap 'niet gecontroleerd'.
+  async function laadTeam() {
+    const [sig, cert] = await Promise.all([
+      ctx.request('/api/team/signalen').catch(() => null),
+      ctx.request('/api/team/certificaten').catch(() => null)
+    ]);
+    data.afw = sig ? sig.botsingen || [] : null;
+    data.cert = cert ? cert.aandachtspunten || [] : null;
   }
+  const NB = 'Nog niet beschikbaar in de app; controleer dit zelf';
+  function ocStappen(d) {
+    const check = dagcheck(d), g = key => check.groepen.find(x => x.key === key).items;
+    const ks = dagKlussen(d), ids = new Set(ks.map(k => k.id));
+    const mens = new Set(ks.flatMap(k => k.medewerkers)).size, mat = new Set(ks.flatMap(k => k.materieel.map(x => x.id))).size;
+    const item = (k, tekst, wie) => ({ werkId: k.werkId, klusId: k.id, tekst, opdracht: wie || [k.order.nummer, k.klant].filter(Boolean).join(' · '), tijd: tijd(((k.aanwezig % 24) + 24) % 24) });
+    const afwezig = data.afw == null ? [] : data.afw.flatMap(b => (b.klussen || []).filter(x => x.datum === d && ids.has(x.id)).map(x => {
+      const k = ks.find(y => y.id === x.id);
+      return item(k, `${b.wie} is ${String(b.type || 'afwezig').toLowerCase()}${b.periode ? ' (' + b.periode + ')' : ''}`, [k.order.nummer, k.klant].filter(Boolean).join(' · '));
+    }));
+    const cert = data.cert == null ? null : data.cert.filter(c => c.vervaldatum && c.vervaldatum < d).flatMap(c => {
+      const k = ks.find(y => c.soort === 'mat' ? y.materieel.some(x => x.id === c.id) : y.medewerkers.includes(c.id));
+      return k ? [item(k, `${c.wat} van ${c.wie} verlopen op ${datumKort(c.vervaldatum)}`)] : [];
+    });
+    const adres = ks.filter(k => !(k.order.werkadres || '').trim() && !(k.order.werkPlaats || '').trim()).map(k => item(k, 'Geen werkadres'));
+    const wb = g('werkbonnen'), nietUit = wb.filter(x => /^Werkbon nog niet uitgereikt/.test(x.tekst));
+    const open = g('bezetting');
+    return [
+      { key: 'besch', ico: '👷', titel: 'Iedereen beschikbaar', goed: `${mens} ${mens === 1 ? 'medewerker' : 'medewerkers'} en ${mat} materieel: niemand ${data.afw == null ? '' : 'afwezig of '}dubbel`, items: [...afwezig, ...g('conflicten')], zwaar: true },
+      { key: 'bezet', ico: '⚡', titel: 'Alles is gepland', goed: 'Elke werkopdracht heeft genoeg mensen en materieel', items: open, bulk: open.length > 1 },
+      { key: 'cert', ico: '📋', titel: 'Certificaten en keuringen geldig', goed: 'Niets verlopen voor dit werk', items: cert || [], nb: cert == null },
+      { key: 'kop', ico: '🔗', titel: 'Materieel gekoppeld', goed: 'Bij elk stuk materieel is duidelijk wie het meeneemt', items: g('bediener') },
+      { key: 'adres', ico: '📍', titel: 'Werkadres bekend', goed: 'Iedereen weet waar hij heen moet', items: adres },
+      { key: 'inhuur', ico: '🚚', titel: 'Inhuur & inkoop geregeld', goed: 'Alles is bevestigd of besteld, met contractnummer', items: [], nb: true },
+      { key: 'wb', ico: '🧾', titel: 'Werkbonnen gemaakt en actueel', goed: 'Voor iedereen ligt een kloppende werkbon klaar', items: wb.filter(x => !nietUit.includes(x)) },
+      { key: 'memo', ico: '📝', titel: 'Memo’s voor deze dag', goed: 'Geen open memo’s voor deze dag', items: [], nb: true },
+      { key: 'uit', ico: '📲', titel: 'Werkbonnen bij de mensen', goed: 'Alle werkbonnen zijn verstuurd of uitgereikt',
+        items: nietUit.length ? [{ tekst: `${nietUit.length} werkbon${nietUit.length > 1 ? 'nen' : ''} nog niet verstuurd`, opdracht: [...new Set(nietUit.map(x => x.tekst.split(' · ').slice(1).join(' · ')))].join(', '), tijd: '', naarWb: true }] : [] }
+    ];
+  }
+  function ocStand(d) {
+    if (!dagKlussen(d).length) return null;
+    const st = ocStappen(d).filter(x => !x.nb);
+    return { st, ok: st.filter(x => !x.items.length).length, n: st.length, zwaar: st.some(x => x.zwaar && x.items.length) };
+  }
+  // Dagcheck voor een dag buiten het geladen bereik: tijdelijk de klussen van die dag gebruiken.
+  function metKlussen(lijst, fn) { if (!lijst) return fn(); const oud = data.klussen; data.klussen = lijst; try { return fn(); } finally { data.klussen = oud; } }
+  const ocGeladen = d => data.van && addDays(d, -1) >= data.van && d <= data.tot;
+  function ocKnopHTML(d) {
+    if (ui.loading || ui.fout) return '<button class="ocknop leeg" disabled title="Planbord wordt geladen">✓ Dagcheck <b>–</b></button>';
+    const o = ocStand(d);
+    if (!o) return '<button class="ocknop leeg" disabled title="Niets gepland op deze dag">✓ Dagcheck <b>–</b></button>';
+    const rest = o.n - o.ok;
+    return `<button class="ocknop ${!rest ? 'klaar' : o.zwaar ? 'fout' : 'let'}" data-act="dagcheck" title="Loop deze dag na: beschikbaarheid, wat nog te plannen is, papieren, werkbonnen">✓ Dagcheck <b>${rest ? rest + ' punt' + (rest === 1 ? '' : 'en') : '✓ klaar'}</b></button>`;
+  }
+  async function openOc(d) {
+    ui.oc = { d, open: {}, klussen: null, laden: false };
+    sluitSnel(); render();
+    await ocZetDag(d);
+  }
+  async function ocZetDag(d) {
+    const oc = ui.oc; if (!oc) return;
+    oc.d = d; oc.open = {}; oc.klussen = null;
+    if (!ocGeladen(d)) {
+      oc.laden = true; render();
+      try {
+        const orders = await ctx.request('/api/planning/planbord?from=' + addDays(d, -1) + '&to=' + addDays(d, 1));
+        if (ui.oc !== oc || oc.d !== d) return;
+        oc.klussen = maakKlussen(orders || []);
+      } catch (error) {
+        if (ui.oc === oc) toast('Dagcheck laden mislukt: ' + error.message, true);
+      } finally { if (ui.oc === oc && oc.d === d) oc.laden = false; }
+    }
+    render();
+  }
+  function sluitOc() { if (!ui.oc) return; ui.oc = null; render(); }
+  function dagcheckHTML(d, oc = { d, open: {} }) {
+    const nu = vandaag(), morgen = addDays(nu, 1);
+    const dagknop = (v, l) => `<button data-act="ocdag" data-d="${v}" aria-pressed="${d === v}">${l}</button>`;
+    const seg = `<div class="seg" role="group" aria-label="Dag">${dagknop(nu, 'Vandaag')}${dagknop(morgen, 'Morgen')}${d !== nu && d !== morgen ? dagknop(d, esc(datumKort(d))) : ''}</div>`;
+    const ks = dagKlussen(d);
+    let body;
+    if (oc.laden) body = '<div class="ocleeg">Planning van deze dag laden…</div>';
+    else if (!ks.length) body = `<div class="ocleeg">Er staat niets gepland op ${esc(langeDatum(d))}.</div>`;
+    else {
+      const alle = ocStappen(d), st = alle.filter(x => !x.nb), ok = st.filter(x => !x.items.length).length, klaar = ok === st.length;
+      const regel = t => `<div class="ocitem"><div class="tx"><b>${esc(t.tekst)}</b><span>${esc([t.opdracht, t.tijd].filter(Boolean).join(' · '))}</span></div><div class="ac">${t.naarWb
+        ? '<button class="btn sm primary" data-act="toonwb">Naar werkbonnen</button>'
+        : `${t.klusId ? `<button class="btn sm primary" data-act="ocklus" data-id="${esc(t.klusId)}">Klus openen</button>` : ''}${t.werkId ? `<button class="btn sm" data-act="dagcheck-werk" data-id="${esc(t.werkId)}">Werkopdracht openen</button>` : ''}`}</div></div>`;
+      body = `<div class="ocvoortgang ${klaar ? 'klaar' : ''}"><div class="ocring" style="--p:${Math.round(ok / st.length * 100)}"><b>${ok}/${st.length}</b></div>
+      <div><strong>${klaar ? `Alles staat klaar voor ${esc(langeDatum(d).toLowerCase())}` : `Nog ${st.length - ok} ${st.length - ok === 1 ? 'punt' : 'punten'} voor ${esc(langeDatum(d).toLowerCase())}`}</strong>
+      <small>${ks.length} klus${ks.length === 1 ? '' : 'sen'} · ${new Set(ks.flatMap(k => k.medewerkers)).size} mensen ${klaar ? '· goede dag! 👍' : ''}</small></div></div>
+      <ol class="ocstappen">${alle.map(s => {
+        if (s.nb) return `<li class="ocstap nb"><button class="ockop" disabled><span class="ocvink">–</span><span class="ocwat"><b>${s.titel}</b><small>${NB}</small></span></button></li>`;
+        const goed = !s.items.length, open = !goed && oc.open[s.key] !== false;
+        return `<li class="ocstap ${goed ? 'goed' : s.zwaar ? 'fout' : 'let'}"><button class="ockop" data-act="ocklap" data-k="${s.key}" ${goed ? 'disabled' : ''} aria-expanded="${open}"><span class="ocvink">${goed ? '✓' : s.items.length}</span><span class="ocwat"><b>${s.titel}</b><small>${goed ? esc(s.goed) : s.items.length + ' ' + (s.items.length === 1 ? 'punt' : 'punten') + ' om op te lossen'}</small></span>${goed ? '' : `<i class="pijl">${open ? '▾' : '▸'}</i>`}</button>
+          ${open ? `<div class="ocitems">${s.bulk ? '<div class="ocbulk"><button class="btn primary sm" disabled title="Automatisch aanvullen is nog niet beschikbaar">⚡ Vul alles aan</button></div>' : ''}${s.items.map(regel).join('')}</div>` : ''}</li>`;
+      }).join('')}</ol>`;
+    }
+    return `<div class="modal" data-modalbg="1"><div class="mbox wide ocmodal" role="dialog" aria-modal="true" aria-label="Dagcheck">
+      <div class="mhead"><h2>✓ Dagcheck</h2>${seg}<button class="btn ghost" data-act="ocsluit" aria-label="Sluiten">✕</button></div>
+      <div class="mbody">${body}</div>
+      <div class="mfoot">${d !== ui.datum || ui.week ? `<button class="btn" data-act="ocbord" style="margin-right:auto">Naar planbord ${esc(datumKort(d))}</button>` : ''}<button class="btn primary" data-act="ocsluit">Klaar</button></div>
+    </div></div>`;
+  }
+  const ocVensterHTML = () => ui.oc ? metKlussen(ui.oc.klussen, () => dagcheckHTML(ui.oc.d, ui.oc)) : '';
 
   /* ---------- pagina ---------- */
   function paginaHTML() {
@@ -690,12 +785,11 @@
           <button type="button" class="pstat-wb" data-act="toonwb" title="Naar de werkbonnen van deze dag"><b>${stats.nWb}</b>werkbon${stats.nWb === 1 ? '' : 'nen'}</button>
         </div><div class="pacties">
           <button type="button" class="memoknop" disabled title="Memo's zijn nog niet beschikbaar">📝 Memo <b>0</b></button>
-          <button class="ocknop" data-act="dagcheck" aria-expanded="${ui.dagcheckOpen}" ${ui.loading || ui.fout ? 'disabled' : ''} title="Controleer de geselecteerde dag">✓ Dagcheck <b>${dagcheck(d).groepen.reduce((n, g) => n + g.items.length, 0)}</b></button>
+          ${ocKnopHTML(d)}
           <button class="btn vaknop" disabled title="Automatisch invullen is nog niet beschikbaar">⚡ Vul aan</button>
         </div></div>
       </div>
       ${ui.fout ? `<p class="foutmelding" role="alert">${esc(ui.fout)}</p>` : ''}
-      ${ui.dagcheckOpen && !ui.loading && !ui.fout ? dagcheckHTML(d) : ''}
       ${ui.week ? weekHTML() : dag.html}
       <div class="pfoot"><button class="btn link" data-act="uitleg" aria-expanded="${!!ui.uitleg}">${ui.uitleg ? 'Uitleg verbergen' : '? Hoe werkt het planbord'}</button></div>
       ${ui.uitleg ? `<div class="uitleg">
@@ -1010,8 +1104,10 @@
     const actief = document.activeElement, id = actief && actief.id && ctx.container.contains(actief) ? actief.id : '';
     const gs = ctx.container.querySelector('#gridscroll'), sl = gs ? gs.scrollLeft : null, st = gs ? gs.scrollTop : null;
     const poolList = ctx.container.querySelector('.pool-list'), pst = poolList ? poolList.scrollTop : 0;
+    const ocBody = ctx.container.querySelector('.ocmodal .mbody'), ocst = ocBody ? ocBody.scrollTop : 0;
     ctx.container.style.setProperty('--hw', HW() + 'px'); ctx.container.style.setProperty('--lane', LN() + 'px'); ctx.container.style.setProperty('--mlane', MLN() + 'px');
-    ctx.container.innerHTML = `<div class="${ui.compact ? 'compact' : ''}">${paginaHTML()}<div id="hkaart" role="tooltip" hidden></div><div id="snelkaart" role="dialog" aria-label="Klus snel koppelen" hidden></div><div class="kw-overlay"></div></div>`;
+    ctx.container.innerHTML = `<div class="${ui.compact ? 'compact' : ''}">${paginaHTML()}<div id="hkaart" role="tooltip" hidden></div><div id="snelkaart" role="dialog" aria-label="Klus snel koppelen" hidden></div><div class="kw-overlay"></div>${ocVensterHTML()}</div>`;
+    const ocB2 = ctx.container.querySelector('.ocmodal .mbody'); if (ocB2) ocB2.scrollTop = ocst;
     const g2 = ctx.container.querySelector('#gridscroll');
     if (g2) { g2.scrollLeft = sl != null ? sl : (ui.week ? 0 : Math.max(0, (6 - PBA()) * HW() - 10)); if (st != null) g2.scrollTop = st; }
     const p2 = ctx.container.querySelector('.pool-list'); if (p2) p2.scrollTop = pst;
@@ -1190,9 +1286,14 @@
     if (a === 'pbmax') { ui.max = ui.max === d.k ? null : d.k; render(); const b = ctx.container.querySelector('.board'); if (b && ui.max) b.scrollIntoView({ block: 'start' }); return true; }
     if (a === 'pbdicht') { ui.dicht = { ...ui.dicht, [d.k]: !ui.dicht[d.k] }; render(); return true; }
     if (a === 'nieuwwerk') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum } }); return true; }
-    if (a === 'dagcheck') { ui.dagcheckOpen = !ui.dagcheckOpen; render(); return true; }
-    if (a === 'dagcheck-werk') { ctx.navigate('Werkopdrachten', { edit: d.id }); return true; }
-    if (a === 'toonwb') { ctx.navigate('Werkbonnen'); return true; }
+    if (a === 'dagcheck') { openOc(ui.datum); return true; }
+    if (a === 'ocsluit') { sluitOc(); return true; }
+    if (a === 'ocdag') { ocZetDag(d.d); return true; }
+    if (a === 'ocklap') { if (ui.oc) { ui.oc.open[d.k] = ui.oc.open[d.k] === false; render(); } return true; }
+    if (a === 'ocbord') { const dag = ui.oc && ui.oc.d; ui.oc = null; ui.week = false; if (dag) zetDatum(dag); else render(); return true; }
+    if (a === 'ocklus') { ui.oc = null; render(); openEditor(d.id); return true; }
+    if (a === 'dagcheck-werk') { ui.oc = null; ctx.navigate('Werkopdrachten', { edit: d.id }); return true; }
+    if (a === 'toonwb') { ui.oc = null; ctx.navigate('Werkbonnen'); return true; }
     if (a === 'plnieuw') { ploegNieuw({ naam: 'Ploeg ' + (data.ploegen.length + 1), leden: [], materieel: [] }, ''); return true; }
     if (a === 'plbew') { ui.plEdit = ui.plEdit === d.id ? null : d.id; ui.plDel = null; render(); return true; }
     if (a === 'plweg') {
@@ -1210,6 +1311,7 @@
     gekoppeld = container;
     container.addEventListener('click', e => {
       if (drag && drag.started) return;
+      if (ui.oc && e.target.matches && e.target.matches('.modal[data-modalbg]')) { sluitOc(); return; }
       const knop = e.target.closest ? e.target.closest('[data-act],[data-pool],[data-zoom],[data-sk],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-workorder],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
@@ -1313,7 +1415,7 @@
     });
     document.addEventListener('pointercancel', () => { if (drag && drag.started) eindSleep(null, false); drag = null; });
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { if (drag && drag.started) eindSleep(null, false); else if (ui.drawer) closeEditor(); else if (ui.snel) sluitSnel(); else if (ui.max && !(e.target.matches && e.target.matches('input,select,textarea'))) { ui.max = null; render(); } }
+      if (e.key === 'Escape') { if (drag && drag.started) eindSleep(null, false); else if (ui.oc) sluitOc(); else if (ui.drawer) closeEditor(); else if (ui.snel) sluitSnel(); else if (ui.max && !(e.target.matches && e.target.matches('input,select,textarea'))) { ui.max = null; render(); } }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && ui.drawer) { e.preventDefault(); toast('Sluit eerst het venster, dan kun je ongedaan maken.', true); }
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-skchip],[data-skzone]') && ctx.container.contains(e.target)) { e.preventDefault(); klik(e.target); }
     });
@@ -1323,7 +1425,7 @@
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}) };
     ctx.container.classList.add('pb-scope');
     koppel(ctx.container);
-    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.q = ''; ui.dagcheckOpen = false;
+    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.q = ''; ui.oc = null;
     if (config.date) ui.week = false;
     render();
     await laad();
@@ -1331,6 +1433,6 @@
 
   window.VsvkPlanbord = {
     open,
-    model: { ts, apiTijd, maakKlussen, vulling, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
+    model: { ts, apiTijd, maakKlussen, vulling, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
   };
 }());

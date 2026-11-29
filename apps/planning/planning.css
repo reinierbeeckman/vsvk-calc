@@ -62,15 +62,6 @@
 .board-toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);opacity:0;z-index:80;background:var(--ok);color:#fff;font:700 13px var(--f-body);padding:9px 14px;box-shadow:var(--shadow);max-width:calc(100vw - 32px);transition:.2s;pointer-events:none}
 .board-toast.show{opacity:1;transform:translate(-50%,0)}.board-toast.bad{background:var(--danger)}
 @media (prefers-reduced-motion:reduce){.board-toast{transition:none}}
-#planbord-scherm .dagcheck{padding:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
-#planbord-scherm .dagcheck-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-#planbord-scherm .dagcheck h2{margin:0;font-size:18px}
-#planbord-scherm .dagcheck-groep{margin:12px 0;padding:10px;border:1px solid var(--line)}
-#planbord-scherm .dagcheck-groep h3{margin:0;font-size:14px}
-#planbord-scherm .dagcheck-groep h3 span{color:var(--muted)}
-#planbord-scherm .dagcheck-groep p{margin:6px 0 0;color:var(--muted)}
-#planbord-scherm .dagcheck-groep ul{margin:6px 0 0;padding:0;list-style:none}
-#planbord-scherm .dagcheck-groep li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 #planbord-scherm .kw-overlay{position:relative;z-index:90}
 #planbord-scherm .kw-scrim{position:fixed;inset:0;background:#0a0a0a66;z-index:90}
 #planbord-scherm .kw-drawer{position:fixed;inset:0 0 0 auto;width:min(560px,100%);z-index:91;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);border-left:4px solid var(--signal);display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-right:env(safe-area-inset-right,0px)}
