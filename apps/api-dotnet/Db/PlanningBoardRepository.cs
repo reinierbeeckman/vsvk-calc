@@ -12,7 +12,9 @@ public sealed class PlanningBoardRepository(
     var items = await context.Werkopdrachten.AsNoTracking()
       .Where(order => order.StartDatum <= to && order.EindDatum >= from)
       .Where(order => !workOrderId.HasValue || order.Id == workOrderId)
-      .Where(order => !order.Geannuleerd && !order.Voorraad)
+      // Het planbord toont geen geannuleerde of werkvoorraad-opdrachten; één opdracht op id (werkbon, venster,
+      // bewerken) moet wél te openen zijn, anders geeft printen of de status van een bon een 404.
+      .Where(order => workOrderId.HasValue || (!order.Geannuleerd && !order.Voorraad))
       .OrderBy(order => order.StartDatum).ThenBy(order => order.Nummer)
       .Select(order => new PlanningBoardWorkOrderDto(
         order.Id, order.Nummer, order.KlantId, order.Klant.Bedrijfsnaam, order.Omschrijving,
