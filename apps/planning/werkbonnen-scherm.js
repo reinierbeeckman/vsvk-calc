@@ -55,7 +55,7 @@
     view: 'alle', dag: null, filter: { status: '', mw: '', q: '' }, sel: new Set(), printSel: new Set(), printSelDag: '',
     scanLog: [], busy: false, modal: null, fout: '', loading: false
   };
-  const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map() };
+  const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map(), tel: new Map() };
   let ctx = null, loadSeq = 0, toastTimer = null;
 
   function toast(tekst, slecht) {
@@ -124,6 +124,14 @@
     } catch { /* zonder registraties blijft het scherm bruikbaar; digitaliseren laat dan geen eerdere invoer zien */ }
   }
 
+  /* telefoonnummers voor de ploeg op de bon: eigen medewerkers en inhuur */
+  async function laadTelefoons() {
+    try {
+      const [mws, ihs] = await Promise.all([ctx.request('/api/planning/medewerkers').catch(() => []), ctx.request('/api/planning/inhuurmedewerkers').catch(() => [])]);
+      data.tel = new Map([...(mws || []).map(m => [m.id, m.telefoon || '']), ...(ihs || []).map(m => ['ih:' + m.id, m.telefoon || ''])]);
+    } catch { /* zonder nummers toont de bon een streepje */ }
+  }
+
   /* inzetten zonder werkbon, uit het planbord */
   function maakNieuw(orders) {
     const uit = [];
@@ -150,7 +158,8 @@
       const [slips, orders] = await Promise.all([
         ctx.request('/api/planning/werkbonnen'),
         ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot).catch(() => []),
-        laadDigitaal()
+        laadDigitaal(),
+        laadTelefoons()
       ]);
       if (seq !== loadSeq) return;
       data.slips = (slips || []).map(normSlip);
@@ -249,7 +258,13 @@
     const adres = order ? [order.werkadres, [order.werkPostcode, order.werkPlaats].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
     const start = w.start, eind = w.eind;
     const vertrek = start != null ? start - (uur(j && j.reisHeen) || 0) : null, terug = eind != null ? eind + (uur(j && j.reisTerug) || 0) : null;
-    const collegas = j ? (j.inzetten || []).filter(x => x.id !== i.id).map(x => x.medewerker || x.inhuurmedewerker).filter(Boolean) : [];
+    const dag = String(w.datum).slice(0, 10);
+    const ploeg = j ? (j.inzetten || []).filter(x => !x.datum || String(x.datum).slice(0, 10) === dag).map(x => {
+      const key = x.medewerkerId || (x.inhuurmedewerkerId ? 'ih:' + x.inhuurmedewerkerId : '');
+      const st = uur(x.startTijd ?? j.startTijd);
+      const mt = (j.materieelInzetten || []).filter(m => (!m.datum || m.datum === dag) && ((x.medewerkerId && m.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && m.inhuurmedewerkerId === x.inhuurmedewerkerId))).map(m => m.materieel || 'Materieel');
+      return { naam: x.medewerker || x.inhuurmedewerker || '', tel: data.tel.get(key) || '', vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat: mt, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
+    }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     const mat = j ? (j.materieelInzetten || []) : [];
     const materialen = order ? (order.materialen || []) : [];
     const o = order || {};
@@ -258,23 +273,28 @@
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;
     const extra = (rg.extra || []).slice(); while (extra.length < (invul ? Math.max(3, extra.length) : 5)) extra.push({});
     return `<div class="paper">
-    <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span>${esc(w.nummer)}</span>${w.wo ? `<br><span>Werkopdracht <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.wo)}</b></span>` : ''}<br><span>${korteDatum(w.datum)}</span></div></div>
-    <div class="cols">
-      <div class="box"><span class="lbl">Medewerker</span><b>${esc(w.mw)}</b><br>${esc(w.functie)}</div>
-      <div class="box"><span class="lbl">Klant</span><b>${esc(w.klant)}</b><br>${w.wo ? `Werkopdracht <b style="font-family:var(--f-mono)">${esc(w.wo)}</b><br>` : ''}${o.bestellerNaam ? 'Besteller: ' + esc(o.bestellerNaam) : ''}${o.bestellerTelefoon ? ' · ' + esc(o.bestellerTelefoon) : ''}${o.bestellerEmail ? '<br>' + esc(o.bestellerEmail) : ''}</div>
-      <div class="box"><span class="lbl">Planning</span><b>${esc(langeDatum(w.datum))}</b>${vertrek != null ? `<br>Vertrek VSVK <b>${tijdD(vertrek)}</b>` : ''}${start != null ? `<br>Aankomst locatie <b>${tijdD(start)}</b>` : ''}${terug != null ? `<br>Terug <b>${tijdD(terug)}</b>` : ''}${adres ? `<br><span class="lbl" style="margin-top:6px">Werkadres</span><b>${esc(adres)}</b>` : ''}</div>
+    <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b>${w.wo ? `<span>Werkopdracht <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.wo)}</b></span><br>` : ''}<span>${korteDatum(w.datum)}</span></div></div>
+    <div class="wbkop"><span class="wbnr">${esc(w.nummer)}</span><span class="wbnaam">${esc(w.mw)}</span></div>
+    <div class="cols cols2">
+      <div class="box"><span class="lbl">Klant</span><b>${esc(w.klant)}</b><br>${o.bestellerNaam ? 'Besteller: ' + esc(o.bestellerNaam) : ''}</div>
+      <div class="box wbplan"><span class="lbl">Planning</span><b>${esc(langeDatum(w.datum))}</b>
+        <div class="wbpgrid">
+          <span>Vertrek VSVK</span><b class="wbptijd">${vertrek != null ? tijdD(vertrek) : '—'}</b>
+          <span>Aankomst locatie</span><b class="wbptijd">${start != null ? tijdD(start) : '—'}</b>
+          <span>Werkadres</span><b>${esc(o.werkadres || '—')}${[o.werkPostcode, o.werkPlaats].filter(Boolean).length ? '<br>' + esc([o.werkPostcode, o.werkPlaats].filter(Boolean).join(' ')) : ''}</b>
+          ${adres || o.gpsLocatie ? `<span></span><a class="mapslink" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adres || o.gpsLocatie)}" target="_blank" rel="noopener">📍 Route in Google Maps</a>` : ''}
+        </div></div>
     </div>
     <h4>Werkomschrijving &amp; locatie</h4>
     <table class="kv"><tbody>
       ${rij('Korte werkomschrijving', `<b>${esc(o.korteWerkomschrijving || w.oms || '—')}</b>`)}
       ${rij('Ordernummer klant', esc((o.ordernummers || []).join(', ') || '—'))}
-      ${rij('Wat moet er gebeuren', esc(o.werkInhoud || '—'), 'white-space:pre-line')}
-      ${rij('Werkadres', esc(adres || '—') + (adres || o.gpsLocatie ? ` <a class="mapslink" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adres || o.gpsLocatie)}" target="_blank" rel="noopener">📍 Route in Google Maps</a>` : ''))}
       ${rij('Contactpersoon op locatie', esc([o.contactLocatieNaam, o.contactLocatieTelefoon].filter(Boolean).join(' · ') || '—'))}
-      ${o.instructies ? rij('Instructies', `<b>${esc(o.instructies)}</b>`, 'white-space:pre-line') : ''}
     </tbody></table>
-    ${collegas.length ? `<div><span class="lbl">Collega's op deze klus</span>${collegas.map(esc).join(', ')}</div>` : ''}
-    ${mat.length ? `<h4>Materieel</h4><table><thead><tr><th>Omschrijving</th><th>Bij</th></tr></thead><tbody>${mat.map(x => { const eigen = i && x.medewerkerId && x.medewerkerId === i.medewerkerId; return `<tr style="${eigen ? 'font-weight:700' : 'font-weight:400;color:var(--muted)'}"><td>${esc(x.materieel || '')}</td><td>${eigen ? 'Jij' : '—'}</td></tr>`; }).join('')}</tbody></table>` : ''}
+    <h4>Wat moet er gebeuren</h4>
+    <div class="wbwat">${esc([o.werkInhoud, o.instructies].filter(Boolean).join('\n\n')) || '&nbsp;'}</div>
+    ${ploeg.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam</th><th>Telefoon</th><th>Vertrek VSVK</th><th>Materieel</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td>${esc(p.naam)}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}</td><td class="tel">${p.tel ? `<a href="tel:${esc(p.tel.replace(/\s+/g, ''))}">${esc(p.tel)}</a>` : '—'}</td><td class="num">${p.vertrek != null ? tijdD(p.vertrek) : '—'}</td><td>${esc(p.mat.join(', ')) || '—'}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${mat.length ? `<h4>Materieel</h4><table><thead><tr><th>Omschrijving</th><th>Bij</th></tr></thead><tbody>${mat.map(x => { const eigen = i && ((x.medewerkerId && x.medewerkerId === i.medewerkerId) || (x.inhuurmedewerkerId && x.inhuurmedewerkerId === i.inhuurmedewerkerId)); const wie = (j.inzetten || []).find(y => (x.medewerkerId && y.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && y.inhuurmedewerkerId === x.inhuurmedewerkerId)); return `<tr style="${eigen ? 'font-weight:700' : 'font-weight:400;color:var(--muted)'}"><td>${esc(x.materieel || '')}</td><td>${eigen ? 'Jij' : wie ? esc(wie.medewerker || wie.inhuurmedewerker || '') : '—'}</td></tr>`; }).join('')}</tbody></table>` : ''}
     ${materialen.length ? `<h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>` : ''}
     <h4>Uren</h4>
     <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd</th><th>Pauze</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>

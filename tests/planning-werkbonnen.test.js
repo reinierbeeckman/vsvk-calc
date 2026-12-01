@@ -72,7 +72,7 @@ test('werkbon-voorbeeld bevat barcode, medewerker, klant, planning en uren', () 
       materieelInzetten: [{ materieel: 'Minigraver 3t', medewerkerId: 'm1' }] }]
   };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  for (const tekst of ['WERKBON', 'WB-0001-01', 'Jan de Vries', 'Gemeente', 'Herinrichting parkeerplaats', 'Oostpolder, Berkel', 'PO-1', 'Afzetten met hekken', 'Piet Bakker', 'Minigraver 3t', 'Jij', 'Vertrek VSVK <b>06:30</b>', 'Terug <b>16:00</b>', 'class="bc"'])
+  for (const tekst of ['WERKBON', 'WB-0001-01', 'Jan de Vries', 'Gemeente', 'Herinrichting parkeerplaats', 'Oostpolder', 'Berkel', 'PO-1', 'wbkop', 'Ploeg op deze klus', 'Wat moet er gebeuren', 'Afzetten met hekken', 'Piet Bakker', 'Minigraver 3t', 'Jij', '<span>Vertrek VSVK</span><b class="wbptijd">06:30</b>', 'class="bc"'])
     assert.ok(html.includes(tekst), tekst);
   assert.ok(m.paperHTML(m.normSlip(lijstItem), null).includes('WB-0001-01'), 'ook zonder werkopdracht-details');
 });
