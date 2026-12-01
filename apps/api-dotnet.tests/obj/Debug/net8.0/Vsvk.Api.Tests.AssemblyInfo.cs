@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Vsvk.Api.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+a58e3b68e2f02f99c3fe2d9a9cc716ce594fac13")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b7c39621af031d78eb9be2d6e990533c3e2db885")]
 [assembly: System.Reflection.AssemblyProductAttribute("Vsvk.Api.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Vsvk.Api.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
