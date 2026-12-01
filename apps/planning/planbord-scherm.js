@@ -140,9 +140,58 @@
     for (const j of s) { let i = ends.findIndex(e => e <= j.start + 1e-9); if (i < 0) { i = ends.length; ends.push(0); } ends[i] = j.start + j.duur; map.set(j.id, i); }
     return { map, n: Math.max(1, ends.length) };
   }
+  /* Behoefteregels zoals in het prototype: per regel mensen (functie · vaardigheid) en per regel materieel
+   * (gevraagd stuk of categorie). Eerst wie precies past; daarna vult wie er bewust op staat maar niet precies
+   * past een open plek (afw = met waarschuwing). Inhuur vult een regel met dezelfde functie. */
+  const lijnNaam = l => [l.rol || (l.skill ? '' : 'Medewerker'), l.skill].filter(Boolean).join(' · ') + (l.opm ? ' (' + l.opm + ')' : '');
+  const matLijnNaam = l => {
+    const t = l.materieelId && data.mat.find(x => x.id === l.materieelId);
+    const cat = l.materieelCategorieId && (data.types.find(x => x.id === l.materieelCategorieId) || {}).naam;
+    return (t ? [t.code, t.naam].filter(Boolean).join(' ') : (l.rol || cat || 'Materieel')) + (l.opm ? ' (' + l.opm + ')' : '');
+  };
+  const gelijk = (a, b) => String(a || '').toLocaleLowerCase('nl') === String(b || '').toLocaleLowerCase('nl');
+  function mwPast(id, l, datum) {
+    const m = data.mw.find(x => x.id === id); if (!m) return false;
+    return (!l.rol || gelijk(l.rol, m.functie)) && (!l.skill || (m.skills || []).some(s => gelijk(s.naam, l.skill) && (!s.geldigTot || s.geldigTot >= datum)));
+  }
+  function matPast(id, l) {
+    const t = data.mat.find(x => x.id === id); if (!t) return false;
+    if (l.materieelId) return l.materieelId === id;
+    if (l.materieelCategorieId) return l.materieelCategorieId === t.categorieId;
+    if (l.materieelGroepId) return l.materieelGroepId === t.groepId;
+    return !l.rol || gelijk(l.rol, t.type);
+  }
   function vulling(k) {
-    const nodig = k.nodig, ingezet = k.medewerkers.length + k.inhuur.length;
-    return { nodig, open: Math.max(0, nodig - ingezet), nodigMat: k.nodigMat, openMat: Math.max(0, k.nodigMat - k.materieel.length) };
+    const behoeften = (k.job && k.job.behoeften) || [];
+    let mensen = behoeften.filter(n => (n.soort || 'mens') === 'mens');
+    const mats = behoeften.filter(n => n.soort && n.soort !== 'mens');
+    if (!mensen.length && k.nodig) mensen = [{ aantal: k.nodig, soort: 'mens' }];
+    const aantal = l => +l.aantal || 0, spec = l => (l.skill ? 1 : 0) + (l.rol ? 1 : 0);
+    const used = new Set(), mres = mensen.map(line => ({ line, ids: [], afw: [] }));
+    mres.slice().sort((a, b) => spec(b.line) - spec(a.line)).forEach(x => {
+      for (const id of k.medewerkers) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; if (mwPast(id, x.line, k.datum)) { x.ids.push(id); used.add(id); } }
+    });
+    mres.forEach(x => {
+      for (const id of k.medewerkers) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; x.ids.push(id); x.afw.push(id); used.add(id); }
+    });
+    k.inhuur.forEach(x => { const r = mres.find(r => r.ids.length < aantal(r.line) && (!r.line.rol || gelijk(r.line.rol, x.rol))) || mres.find(r => r.ids.length < aantal(r.line)); if (r) r.ids.push('ext:' + x.id); });
+    const usedT = new Set(), tres = mats.map(line => ({ line, ids: [], afw: [] }));
+    tres.slice().sort((a, b) => (b.line.materieelId ? 2 : 0) + (b.line.materieelCategorieId || b.line.rol ? 1 : 0) - (a.line.materieelId ? 2 : 0) - (a.line.materieelCategorieId || a.line.rol ? 1 : 0)).forEach(x => {
+      for (const y of k.materieel) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; if (matPast(y.id, x.line)) { x.ids.push(y.id); usedT.add(y.id); } }
+    });
+    tres.forEach(x => {
+      for (const y of k.materieel) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; x.ids.push(y.id); x.afw.push(y.id); usedT.add(y.id); }
+    });
+    const nodig = mres.reduce((s, x) => s + aantal(x.line), 0), nodigMat = tres.reduce((s, x) => s + aantal(x.line), 0);
+    const open = mres.reduce((s, x) => s + Math.max(0, aantal(x.line) - x.ids.length), 0), openMat = tres.reduce((s, x) => s + Math.max(0, aantal(x.line) - x.ids.length), 0);
+    const uit = { nodig, open, nodigMat, openMat };
+    Object.defineProperties(uit, { mensen: { value: mres }, materieel: { value: tres }, afwijkend: { value: mres.reduce((s, x) => s + x.afw.length, 0) + tres.reduce((s, x) => s + x.afw.length, 0) } });
+    return uit;
+  }
+  /* Wat er nog open staat, per regel: "2× Grondwerker · VCA", "1× Graafmachine". */
+  function nogNodig(v) {
+    return [...v.mensen.filter(x => +x.line.aantal > x.ids.length).map(x => (+x.line.aantal - x.ids.length) + '× ' + lijnNaam(x.line)),
+      ...v.materieel.filter(x => +x.line.aantal > x.ids.length).map(x => (+x.line.aantal - x.ids.length) + '× ' + matLijnNaam(x.line))];
   }
   function vensterTijden({ datum, aanwezig, reisHeen, reisTerug, werk }) {
     const heen = Math.max(0, +reisHeen || 0) / 60, terug = Math.max(0, +reisTerug || 0) / 60;
@@ -256,7 +305,7 @@
       ]);
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, categorieId: m.categorieId, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
-      data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '' })).sort(byName);
+      data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
   }
@@ -805,22 +854,51 @@
   }
 
   /* ---------- kaarten: hover en klik ---------- */
-  function hkHTML(k) {
-    const v = vulling(k), regel = (ok, l, r) => `<div class="hkr ${ok ? 'ok' : 'mis'}"><span class="hki">${ok ? '✓' : '!'}</span><span class="hkl">${l}</span><span class="hkw">${r}</span></div>`;
-    const mens = k.medewerkers.map(m => regel(true, esc((data.mw.find(x => x.id === m) || {}).functie || 'Medewerker'), `<b>${esc(mwNaam(m))}</b>`)).join('') +
-      k.inhuur.map(x => regel(true, esc(x.rol || 'Inhuur'), `<b>${esc(x.naam)}</b>`)).join('') + (v.open ? regel(false, 'Mens', `<em>nog ${v.open} nodig</em>`) : '');
-    const mat = k.materieel.map(x => regel(true, 'Materieel', `<b>${esc(x.naam)}</b>`)).join('') + (v.openMat ? regel(false, 'Materieel', `<em>nog ${v.openMat} nodig</em>`) : '');
+  function hkHTML(k, mwId) {
+    const v = vulling(k);
+    const regel = (ok, l, r, cls = '') => `<div class="hkr ${ok ? 'ok' : 'mis'} ${cls}"><span class="hki">${ok ? '✓' : '!'}</span><span class="hkl">${l}</span><span class="hkw">${r}</span></div>`;
+    const naamT = id => matNaam(id);
+    const wieMee = id => { const x = k.materieel.find(y => y.id === id); return x && x.mw ? mwNaam(x.mw).split(' ')[0] : ''; };
+    const mijn = id => { const x = k.materieel.find(y => y.id === id); return !!(x && x.mw && x.mw === mwId); };
+    const ihNaam = id => (k.inhuur.find(x => 'ext:' + x.id === id) || {}).naam || 'Inhuur';
+    let mat = '', mens = '';
+    if (v.nodigMat || k.materieel.length) {
+      const gebruikt = new Set();
+      v.materieel.forEach(x => {
+        const n = +x.line.aantal || 0;
+        x.ids.forEach(id => { gebruikt.add(id); mat += regel(true, esc(matLijnNaam(x.line)), `<b class="${mijn(id) ? 'mijn' : ''}">${esc(naamT(id))}</b>${wieMee(id) ? ` <small>(${esc(wieMee(id))}${mijn(id) ? ', neemt mee' : ''})</small>` : ''}`, x.afw.includes(id) ? 'afw' : ''); });
+        for (let i = x.ids.length; i < n; i++) mat += regel(false, esc(matLijnNaam(x.line)), '<em>nog nodig</em>');
+      });
+      k.materieel.filter(y => !gebruikt.has(y.id)).forEach(y => { mat += regel(true, 'Extra', `<b class="${mijn(y.id) ? 'mijn' : ''}">${esc(y.naam || naamT(y.id))}</b>${wieMee(y.id) ? ` <small>(${esc(wieMee(y.id))})</small>` : ''}`); });
+    }
+    if (v.nodig) {
+      const gebruikt = new Set();
+      v.mensen.forEach(x => {
+        const n = +x.line.aantal || 0;
+        x.ids.forEach(id => { gebruikt.add(id); mens += regel(true, esc(lijnNaam(x.line)), `<b class="${id === mwId ? 'mijn' : ''}">${esc(id.startsWith('ext:') ? ihNaam(id) : mwNaam(id))}</b>${id.startsWith('ext:') ? ' <small>(inhuur)</small>' : ''}`, x.afw.includes(id) ? 'afw' : ''); });
+        for (let i = x.ids.length; i < n; i++) mens += regel(false, esc(lijnNaam(x.line)), '<em>nog nodig</em>');
+      });
+      k.medewerkers.filter(id => !gebruikt.has(id)).forEach(id => { mens += regel(true, 'Extra', `<b class="${id === mwId ? 'mijn' : ''}">${esc(mwNaam(id))}</b>`); });
+    } else {
+      k.medewerkers.forEach(id => { mens += regel(true, esc((data.mw.find(x => x.id === id) || {}).functie || 'Medewerker'), `<b class="${id === mwId ? 'mijn' : ''}">${esc(mwNaam(id))}</b>`); });
+      k.inhuur.forEach(x => { mens += regel(true, esc(x.rol || 'Inhuur'), `<b>${esc(x.naam)}</b> <small>(inhuur)</small>`); });
+    }
+    const arts = (k.job.materialen || k.order.materialen || []).map(x => { const a = data.artikelen.find(y => y.id === x.artikelId); return `<span>${esc(String(+x.aantal || 0).replace('.', ','))} ${esc(x.eenheid || (a && a.eenheid) || '')} ${esc(x.omschrijving || (a && a.naam) || '')}</span>`; });
+    const instr = String(k.order.instructies || '').trim();
     const adres = [k.order.werkadres, k.order.werkPlaats].filter(Boolean).join(', ');
     return `<div class="hkkop" style="--kc:${esc(k.kleur)}">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span>` : ''}<b>${esc(k.klant)}</b>${kopVan(k) ? `<small>${esc(kopVan(k))}</small>` : ''}</div>
-      ${isOptie(k) ? `<div class="hkoptie ${optieVerlopen(k) ? 'oud' : ''}"><b>${optieVerlopen(k) ? 'Optie verlopen' : 'Optie · nog niet bevestigd'}</b><small>${esc(optieTekst(k))}</small></div>` : ''}
+      ${isOptie(k) ? `<div class="hkoptie ${optieVerlopen(k) ? 'oud' : ''}"><b>${optieVerlopen(k) ? 'Optie verlopen' : 'Optie · nog niet bevestigd'}</b><small>${esc(optieTekst(k))}</small><small>Klik op de klus om definitief te maken</small></div>` : ''}
       <div class="hktijd">Vertrek <b>${tijdD(k.start)}</b> · op locatie <b>${tijd(k.aanwezig % 24)}–${tijdD(k.eindLoc)}</b>${adres ? `<br>📍 ${esc(adres)}` : ''}</div>
       ${mat ? `<div class="hksec"><h4>Materieel${v.nodigMat ? ` <em class="${v.openMat ? 'mis' : 'ok'}">${v.nodigMat - v.openMat}/${v.nodigMat}</em>` : ''}</h4>${mat}</div>` : ''}
-      ${mens ? `<div class="hksec"><h4>Mensen${v.nodig ? ` <em class="${v.open ? 'mis' : 'ok'}">${v.nodig - v.open}/${v.nodig}</em>` : ''}</h4>${mens}</div>` : ''}`;
+      ${mens ? `<div class="hksec"><h4>Mensen${v.nodig ? ` <em class="${v.open ? 'mis' : 'ok'}">${v.nodig - v.open}/${v.nodig}</em>` : ''}</h4>${mens}</div>` : ''}
+      ${arts.length ? `<div class="hksec"><h4>Materiaal</h4><div class="hkart">${arts.join('')}</div></div>` : ''}
+      ${instr ? `<div class="hksec"><h4>Instructies</h4><p>${esc(instr.slice(0, 160))}${instr.length > 160 ? '…' : ''}</p></div>` : ''}`;
   }
   function hoverKaart(el) {
     const k = data.klussen.find(x => x.id === (el && el.dataset.id)); const hk = ctx.container.querySelector('#hkaart');
     if (!k || !hk || !el.dataset.drag || el.dataset.drag !== 'blok') return;
-    hk.innerHTML = hkHTML(k); hk.hidden = false;
+    const tr = el.closest && el.closest('.track'), mw = tr && tr.dataset.mw && !['_none', '_ovz'].includes(tr.dataset.mw) ? tr.dataset.mw : null;
+    hk.innerHTML = hkHTML(mw ? kVoor(k, mw) : k, mw); hk.hidden = false;
     const r = el.getBoundingClientRect(), W = hk.offsetWidth, H = hk.offsetHeight;
     hk.style.left = Math.min(Math.max(8, r.left), window.innerWidth - W - 8) + 'px';
     hk.style.top = (r.bottom + 6 + H > window.innerHeight - 8 ? Math.max(8, r.top - H - 6) : r.bottom + 6) + 'px';
@@ -832,7 +910,7 @@
     const aant = m => k.materieel.filter(x => x.mw === m).length;
     const chip = m => `<span class="mwchip ${ui.pick === m ? 'pick-on' : ''} ${m === ui.snelMw ? 'mijn' : ''}" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(m)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">⋮⋮</i>${esc(mwNaam(m))}${aant(m) ? `<small>${aant(m)}</small>` : ''}</span>`;
     const rijen = k.materieel.map(x => `<div class="skrow"><span class="skmat"><b>${esc(x.naam)}</b></span><div class="matzone ${x.mw ? 'vol' : ''} ${ui.pick ? 'wacht' : ''}" ${kan ? `data-skzone="${esc(x.id)}" role="button" tabindex="0"` : ''} aria-label="Medewerker voor ${esc(x.naam)}">${x.mw ? `<span class="mwchip in" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(x.mw)}">${esc(mwNaam(x.mw))}${kan ? `<button type="button" class="x" data-sklos="${esc(x.id)}" aria-label="Loskoppelen">✕</button>` : ''}</span>` : `<span class="leegz">${ui.pick ? 'klik om ' + esc(mwNaam(ui.pick).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div></div>`).join('');
-    const nog = [v.open ? v.open + '× mens' : '', v.openMat ? v.openMat + '× materieel' : ''].filter(Boolean);
+    const nog = nogNodig(v);
     return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
         ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open ? 'mis' : 'ok'}">P ${v.nodig - v.open}/${v.nodig}</span><span class="${v.openMat ? 'mis' : 'ok'}">M ${v.nodigMat - v.openMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
@@ -903,13 +981,25 @@
     const status = windowData.status;
     const locked = !ctx.canEdit || status === 'voorbij';
     const started = status === 'bezig';
-    const needs = (windowData.behoefte || []).map(need => `
-      <article class="kw-need ${need.gevuld >= need.aantal ? 'ok' : 'open'}">
-        <div class="kw-between"><b>${need.aantal} × ${drawerEsc(need.label)}</b><span>${need.gevuld}/${need.aantal}</span></div>
-        <div>${(need.resources || []).map(resource => `<span class="kw-chip ${resource.pastNiet ? 'mismatch' : ''}">${drawerEsc(resource.naam)}${resource.pastNiet ? ' · past niet precies' : ''}</span>`).join('') || '<span class="kw-muted">Nog niemand gekoppeld</span>'}</div>
-        <div class="kw-suggestions">${(need.suggesties || []).slice(0, 8).map(item =>
-          `<button type="button" class="kw-sug ${item.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(item.id)}" data-kw-kind="${need.soort}" ${locked ? 'disabled' : ''}>+ ${drawerEsc(item.naam)}${item.status ? ' · ' + drawerEsc(item.status) : ''}</button>`).join('') || (need.gevuld < need.aantal ? '<span class="kw-muted">Geen passende suggesties</span>' : '')}</div>
-      </article>`).join('');
+    /* Behoefte van de klant, 1-op-1 als het prototype: eerst de regels mensen, dan de regels materieel. */
+    const needLine = need => {
+      const open = Math.max(0, need.aantal - need.gevuld), mens = need.soort === 'mens';
+      const wie = (need.resources || []).map(resource => resource.pastNiet
+        ? `<span class="afwijk" title="${mens ? 'Past niet precies bij ' + drawerEsc(need.label) : 'Ander type dan gevraagd'}">⚠ ${drawerEsc(resource.naam)}${mens ? ` (${drawerEsc(resource.functie || 'andere functie')})` : ''}</span>`
+        : drawerEsc(resource.naam)).join(', ');
+      const sug = need.suggesties || [];
+      return `<div class="need ${open ? 'open' : 'ok'}"><div class="nt"><b>${need.aantal} × ${drawerEsc(need.label)}</b><span>${need.gevuld}/${need.aantal}</span></div>
+        ${wie ? `<div class="who">${wie}</div>` : ''}
+        ${open ? (sug.length ? `<div class="sugs">${sug.slice(0, 8).map(item =>
+          `<button type="button" class="sug ${item.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(item.id)}" data-kw-kind="${need.soort}" ${locked ? 'disabled' : ''}>+ ${drawerEsc(item.naam)}${item.status ? ` <small>${drawerEsc(String(item.status).toLowerCase())}</small>` : ''}</button>`).join('')}</div>`
+          : `<div class="who">${mens ? 'Geen medewerker met deze functie en een geldig certificaat.' : 'Geen materieel van dit type beschikbaar.'}</div>`) : ''}</div>`;
+    };
+    const behoefte = windowData.behoefte || [];
+    const needs = [...behoefte.filter(need => need.soort === 'mens'), ...behoefte.filter(need => need.soort !== 'mens')].map(needLine).join('');
+    const needsOpen = behoefte.some(need => need.gevuld < need.aantal);
+    const klant = windowData.klant || {};
+    const besteller = order.bestellerNaam ? { naam: order.bestellerNaam, telefoon: order.bestellerTelefoon, email: order.bestellerEmail, eigen: true } : klant.standaardBesteller;
+    const kinfo = besteller || klant.adres || klant.opmerkingen ? `<div class="kinfo">${besteller ? `<div>${besteller.eigen ? 'Besteller: ' : ''}${drawerEsc(besteller.naam)}${besteller.telefoon ? ' · ' + drawerEsc(besteller.telefoon) : ''}${besteller.email ? ' · ' + drawerEsc(besteller.email) : ''}</div>` : ''}${klant.adres ? `<span>${drawerEsc(klant.adres)}</span>` : ''}${klant.opmerkingen ? `<span>${drawerEsc(klant.opmerkingen)}</span>` : ''}</div>` : '';
     const people = draft.people.map((person, index) => {
       const employee = data.mw.find(item => item.id === person.medewerkerId);
       const name = employee?.naam || (order.klussen || []).flatMap(item => item.inzetten || [])
@@ -939,13 +1029,14 @@
     const customers = (windowData.opties?.klanten || []).map(item =>
       `<option value="${item.id}" ${String(draft.klantId) === String(item.id) ? 'selected' : ''}>${drawerEsc(item.naam)}</option>`).join('');
     return `<div class="kw-scrim" data-kw-close></div><aside class="kw-drawer" role="dialog" aria-modal="true" aria-label="Klus bewerken">
-      <header class="kw-head"><div><h2>${drawerEsc(order.klant || 'Klus')}</h2><small>${drawerEsc(langeDatum(windowData.datumOpLocatie))} · ${drawerEsc(draft.start)}–${drawerEsc(draft.end)} · ${drawerEsc(order.nummer || '')}</small></div>
+      <header class="kw-head"><div><h2>${drawerEsc(order.klant || 'Klus')}</h2><small>${drawerEsc(langeDatum(windowData.datumOpLocatie))} · ${drawerEsc(String(draft.start || '').slice(0, 5))}–${drawerEsc(String(draft.end || '').slice(0, 5))}</small></div>
         <button type="button" class="btn ghost" data-kw-close aria-label="Sluiten">✕</button></header>
       <div class="kw-body" tabindex="0">
+        <div class="werkinfo"><span>Werkopdracht <span class="wonr">${drawerEsc(order.nummer || '')}</span> <b>${drawerEsc(order.korteWerkomschrijving || order.klant || '')}</b></span><button type="button" class="btn sm" data-kw-workorder ${locked ? 'disabled' : ''}>Werkopdracht bewerken</button></div>
         ${status === 'bezig' ? '<div class="kw-warning">Deze klus is al begonnen · Datum, starttijd en reistijd heen liggen vast.</div>' : ''}
         ${status === 'voorbij' ? '<div class="kw-warning">Deze klus is voorbij · De planning kan niet meer gewijzigd worden.</div>' : ''}
         ${warningHTML}
-        ${needs ? `<section class="kw-section"><div class="kw-between"><h3>Behoefte van de klant</h3>${windowData.klusVol ? '<span class="kw-chip">Volledig gepland</span>' : ''}</div>${needs}</section>` : ''}
+        ${needs ? `<section class="kw-section"><div class="kw-between"><h3>Behoefte van de klant</h3>${needsOpen ? '' : '<span class="chip ws-vol">volledig gepland</span>'}</div>${needs}</section>` : ''}
         <section class="kw-section"><div class="kw-between"><h3>Medewerkers op deze klus</h3><span>${draft.people.length}</span></div>
           ${people || '<p class="kw-muted">Nog niemand op deze klus.</p>'}
           <div class="kw-row"><select data-kw-add-person aria-label="Medewerker toevoegen" ${locked || started ? 'disabled' : ''}><option value="">+ Medewerker toevoegen…</option>${peopleOptions}</select></div>
@@ -957,7 +1048,9 @@
         </section>
         <section class="kw-section"><h3>Werkopdracht &amp; tijden</h3>
           <label class="kw-field">Klant<select data-kw-field="klantId" ${locked ? 'disabled' : ''}>${customers}</select></label>
+          ${kinfo}
           ${drawerField('Korte werkomschrijving', 'shortDescription', draft.shortDescription, 'text', locked ? 'disabled' : '')}
+          ${(order.ordernummers || []).length ? `<div class="kw-field">Ordernummer klant<span class="kw-muted">${drawerEsc(order.ordernummers.join(', '))}</span></div>` : ''}
           <div class="kw-row">${drawerField('Datum op locatie', 'date', draft.date, 'date', locked || started ? 'disabled' : '')}
             ${drawerField('Starttijd op locatie', 'start', draft.start, 'time', locked || started ? 'disabled' : '')}
             ${drawerField('Eindtijd op locatie', 'end', draft.end, 'time', locked ? 'disabled' : '')}</div>
@@ -967,6 +1060,10 @@
           ${drawerField('Werkadres (als anders)', 'address', draft.address, 'text', locked ? 'disabled' : '')}
           ${drawerField('Postcode', 'postcode', draft.postcode, 'text', locked ? 'disabled' : '')}
           ${drawerField('Plaats', 'city', draft.city, 'text', locked ? 'disabled' : '')}
+          ${drawerField('Google Maps-locatie', 'maps', draft.maps, 'text', `placeholder="Maps-link of coördinaten" ${locked ? 'disabled' : ''}`)}
+          <div class="bestel"><h3>Contactpersoon op locatie</h3>
+            <div class="kw-row">${drawerField('Naam', 'contactName', draft.contactName, 'text', locked ? 'disabled' : '')}
+              ${drawerField('Telefoon', 'contactPhone', draft.contactPhone, 'tel', `inputmode="tel" ${locked ? 'disabled' : ''}`)}</div></div>
           <label class="kw-field">Werkomschrijving<textarea data-kw-field="description" rows="3" ${locked ? 'disabled' : ''}>${drawerEsc(draft.description)}</textarea></label>
           <label class="kw-field">Instructies voor de ploeg<textarea data-kw-field="instructions" rows="2" ${locked ? 'disabled' : ''}>${drawerEsc(draft.instructions)}</textarea></label>
         </section>
@@ -977,7 +1074,6 @@
       </div>
       <footer class="kw-foot">${!locked && !started ? `<button type="button" class="btn danger" data-kw-delete ${drawer.saving ? 'disabled' : ''}>${drawer.confirmDelete ? 'Zeker?' : 'Deze dag verwijderen'}</button>` : ''}
         <button type="button" class="btn primary" data-kw-save ${locked || drawer.saving ? 'disabled' : ''}>${drawer.saving ? 'Opslaan…' : 'Opslaan'}</button>
-        <button type="button" class="btn" data-kw-workorder ${locked ? 'disabled' : ''}>Werkopdracht bewerken</button>
         <span class="kw-muted">${drawerDirty(drawer) ? 'Niet opgeslagen' : 'Alle wijzigingen opgeslagen'}</span></footer>
     </aside>`;
   }
@@ -1434,6 +1530,6 @@
 
   window.VsvkPlanbord = {
     open,
-    model: { ts, apiTijd, maakKlussen, vulling, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
   };
 }());

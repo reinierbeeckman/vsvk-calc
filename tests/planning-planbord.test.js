@@ -77,6 +77,27 @@ test('bezetting vult een behoefte alleen met een passend resource en telt nieman
   assert.equal(result.flatMap(item => item.gevuld).filter(resource => resource.id === 'm2').length, 0);
 });
 
+test('vulling toont per regel wat er voor mensen en materieel nodig is', () => {
+  const oud = { mw: m.data.mw, mat: m.data.mat, types: m.data.types };
+  m.data.mw = [{ id: 'm1', naam: 'Jan', functie: 'Uitvoerder', skills: [] }, { id: 'm2', naam: 'Piet', functie: 'Grondwerker', skills: [{ naam: 'VCA', geldigTot: '2027-01-01' }] }];
+  m.data.mat = [{ id: 'x1', naam: 'Minigraver', categorieId: 'c-graaf', type: 'Graafmachine', code: '' }];
+  m.data.types = [{ id: 'c-graaf', naam: 'Graafmachine' }, { id: 'c-auto', naam: 'Voertuig' }];
+  try {
+    const job = {
+      id: 'k9', datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:00:00',
+      behoeften: [{ aantal: 1, rol: 'Uitvoerder', soort: 'mens' }, { aantal: 2, skill: 'VCA', soort: 'mens' },
+        { aantal: 1, rol: 'Graafmachine', materieelCategorieId: 'c-graaf', soort: 'materieel' }, { aantal: 1, materieelCategorieId: 'c-auto', soort: 'materieel' }],
+      inzetten: [{ medewerkerId: 'm2' }, { medewerkerId: 'm1' }], materieelInzetten: [{ materieelId: 'x1', materieel: 'Minigraver' }]
+    };
+    const [k] = m.maakKlussen([{ ...order, klussen: [job] }]);
+    const v = m.vulling(k);
+    assert.deepEqual(plain({ nodig: v.nodig, open: v.open, nodigMat: v.nodigMat, openMat: v.openMat }), { nodig: 3, open: 1, nodigMat: 2, openMat: 1 });
+    assert.deepEqual(plain(v.mensen.map(x => [m.lijnNaam(x.line), x.ids])), [['Uitvoerder', ['m1']], ['VCA', ['m2']]]);
+    assert.deepEqual(plain(v.materieel.map(x => [m.matLijnNaam(x.line), x.ids])), [['Graafmachine', ['x1']], ['Voertuig', []]]);
+    assert.deepEqual(plain(m.nogNodig(v)), ['1× VCA', '1× Voertuig']);
+  } finally { Object.assign(m.data, oud); }
+});
+
 test('lanes zetten overlappende klussen onder elkaar', () => {
   const r = m.lanes([{ id: 'a', start: 7, duur: 4 }, { id: 'b', start: 8, duur: 2 }, { id: 'c', start: 12, duur: 1 }]);
   assert.equal(r.n, 2);

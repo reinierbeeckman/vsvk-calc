@@ -530,8 +530,7 @@ public sealed class PlanningKlusWindowRepository(
           .Take(8).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Code + " " + item.Item.Naam, item.Item.Categorie ?? item.Item.Type,
             item.Absence?.Type ?? (item.Busy ? "in gebruik" : null))).ToList();
-        result.Add(new("materieel", need.Rol ?? need.Skill ?? need.MaterieelId?.ToString() ?? need.MaterieelGroepId?.ToString() ?? "Materieel",
-          count, filled.Count(item => !item.PastNiet), filled, suggestions));
+        result.Add(new("materieel", MatLijnNaam(need, equipment), count, filled.Count, filled, suggestions));
       }
       else
       {
@@ -575,34 +574,55 @@ public sealed class PlanningKlusWindowRepository(
           .Take(8).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Naam, item.Item.Functie,
             item.Absence?.Type ?? (item.Busy ? "al gepland" : null))).ToList();
-        result.Add(new("mens", need.Rol ?? need.Skill ?? "Medewerker", count,
-          filled.Count(item => !item.PastNiet), filled, suggestions));
+        result.Add(new("mens", LijnNaam(need), count, filled.Count, filled, suggestions));
       }
     }
 
-    var humanNeed = result.FirstOrDefault(item => item.Soort == "mens");
-    if (humanNeed is not null)
-      foreach (var assignment in job.Inzetten)
-      {
-        var id = assignment.MedewerkerId ?? assignment.InhuurmedewerkerId;
-        if (!id.HasValue || used.Contains((assignment.MedewerkerId.HasValue ? "mw:" : "ext:") + id)) continue;
-        var person = employees.FirstOrDefault(item => item.Id == assignment.MedewerkerId);
-        humanNeed.Resources.Add(new(id.Value,
-          person?.Naam ?? assignment.Medewerker ?? assignment.Inhuurmedewerker ?? "Medewerker",
-          person?.Functie ?? assignment.Functie, null, true));
-      }
+    // Tweede ronde (zoals het prototype): wie er bewust op staat maar niet precies past, vult een open plek
+    // met een waarschuwing. Wie daarna overblijft, staat alleen in de lijst met medewerkers/materieel.
+    foreach (var assignment in job.Inzetten)
+    {
+      var id = assignment.MedewerkerId ?? assignment.InhuurmedewerkerId;
+      if (!id.HasValue || used.Contains((assignment.MedewerkerId.HasValue ? "mw:" : "ext:") + id)) continue;
+      var line = result.FirstOrDefault(regel => regel.Soort == "mens" && regel.Resources.Count < regel.Aantal);
+      if (line is null) break;
+      var person = employees.FirstOrDefault(candidate => candidate.Id == assignment.MedewerkerId);
+      line.Resources.Add(new(id.Value,
+        person?.Naam ?? assignment.Medewerker ?? assignment.Inhuurmedewerker ?? "Medewerker",
+        person?.Functie ?? assignment.Functie, null, true));
+    }
+    foreach (var assignment in job.MaterieelInzetten ?? [])
+    {
+      if (used.Contains("mat:" + assignment.MaterieelId)) continue;
+      var line = result.FirstOrDefault(regel => regel.Soort == "materieel" && regel.Resources.Count < regel.Aantal);
+      if (line is null) break;
+      var stuk = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
+      line.Resources.Add(new(assignment.MaterieelId,
+        stuk is null ? assignment.Materieel ?? "Materieel" : stuk.Code + " " + stuk.Naam,
+        stuk?.Categorie ?? stuk?.Type, null, true));
+    }
+    // Mensen eerst, dan materieel, net als in het prototype.
+    return result.Select(regel => regel with { Gevuld = regel.Resources.Count })
+      .OrderBy(regel => regel.Soort == "mens" ? 0 : 1).ToList();
+  }
 
-    var equipmentNeed = result.FirstOrDefault(item => item.Soort == "materieel");
-    if (equipmentNeed is not null)
-      foreach (var assignment in job.MaterieelInzetten ?? [])
-      {
-        if (used.Contains("mat:" + assignment.MaterieelId)) continue;
-        var item = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
-        equipmentNeed.Resources.Add(new(assignment.MaterieelId,
-          item is null ? assignment.Materieel ?? "Materieel" : item.Code + " " + item.Naam,
-          item?.Type, null, true));
-      }
-    return result;
+  /// <summary>Naam van een regel mensen zoals op het planbord: functie · vaardigheid.</summary>
+  internal static string LijnNaam(PlanningJobNeedDto need)
+  {
+    var delen = new[] { string.IsNullOrWhiteSpace(need.Rol) ? (string.IsNullOrWhiteSpace(need.Skill) ? "Medewerker" : null) : need.Rol, need.Skill }
+      .Where(value => !string.IsNullOrWhiteSpace(value));
+    return string.Join(" · ", delen);
+  }
+
+  /// <summary>Naam van een regel materieel: het gevraagde stuk, anders de categorie.</summary>
+  private static string MatLijnNaam(PlanningJobNeedDto need, List<EquipmentRow> equipment)
+  {
+    var stuk = need.MaterieelId.HasValue ? equipment.FirstOrDefault(item => item.Id == need.MaterieelId.Value) : null;
+    if (stuk is not null) return stuk.Code + " " + stuk.Naam;
+    if (!string.IsNullOrWhiteSpace(need.Rol)) return need.Rol;
+    var categorie = need.MaterieelCategorieId.HasValue
+      ? equipment.FirstOrDefault(item => item.CategorieId == need.MaterieelCategorieId)?.Categorie : null;
+    return categorie ?? "Materieel";
   }
 
   private static void AddAssignedWarnings(

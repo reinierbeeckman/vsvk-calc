@@ -533,3 +533,23 @@
 #planbord-scherm .seg button[aria-pressed="true"]{background:rgba(255,78,2,.09);color:var(--ink);border-color:var(--signal);box-shadow:inset 0 -3px 0 var(--signal);font-weight:700;position:relative;z-index:1}
 #planbord-scherm .ocstap.nb{--oc:var(--muted);border-style:dashed;background:var(--surface-2)}
 #planbord-scherm .ocstap.nb .ocwat b{color:var(--muted);font-weight:600}
+/* Klusvenster en kaarten: behoefte per regel, klantinfo en contact op locatie (1-op-1 uit het prototype). */
+#planbord-scherm .need .nt{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+#planbord-scherm .need .nt b{font-size:13.5px}
+#planbord-scherm .need .nt span{font:600 12px var(--f-mono)}
+#planbord-scherm .need .who{font-size:12.5px;color:var(--muted)}
+#planbord-scherm .sugs{display:flex;flex-wrap:wrap;gap:5px}
+#planbord-scherm .sug{font:600 12px var(--f-body);border:1.5px dashed var(--muted);background-color:transparent;color:var(--ink);padding:3px 8px;cursor:pointer}
+#planbord-scherm .sug:hover{border-style:solid;border-color:var(--signal);background-color:var(--signal-soft)}
+#planbord-scherm .sug.busy{opacity:.55}
+#planbord-scherm .sug small{font-weight:400;color:var(--muted)}
+#planbord-scherm .afwijk{color:var(--warn);font-weight:700}
+#planbord-scherm .kinfo{background-color:var(--surface-2);padding:8px 10px;font-size:13px;display:grid;gap:2px}
+#planbord-scherm .kinfo span{color:var(--muted)}
+#planbord-scherm .hkr.afw .hkw::after{content:' ⚠';color:var(--warn)}
+#planbord-scherm .hkart{display:flex;flex-wrap:wrap;gap:4px}
+#planbord-scherm .hkart span{padding:1px 6px;background-color:var(--surface-2);border:1px solid var(--line-soft)}
+#planbord-scherm .chip.ws-vol{border-color:var(--ok);color:var(--ok);background-color:var(--ok-soft)}
+#planbord-scherm .werkinfo{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;background-color:var(--beige-light);border-left:4px solid var(--signal);padding:8px 10px;font-size:13px}
+#planbord-scherm .bestel{display:grid;gap:8px;background-color:var(--surface-2);padding:10px;border-left:4px solid var(--signal)}
+#planbord-scherm .bestel h3{margin:0}
