@@ -87,11 +87,14 @@
       const showsWorkOrders = section === 'Werkopdrachten';
       const showsWorkBoard = section === 'Planbord';
       const showsWorkSlips = section === 'Werkbonnen';
+      const showsTeam = section === 'Team';
       document.querySelector('#werkopdrachten-panel').hidden = !showsWorkOrders;
       document.querySelector('#planbord-scherm').hidden = !showsWorkBoard;
       document.querySelector('#werkbonnen-scherm').hidden = !showsWorkSlips;
-      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkBoard || showsWorkSlips;
-      const showsPlanningPage = ['Overzicht', 'Team'].includes(section);
+      document.querySelector('#team-scherm').hidden = !showsTeam;
+      if (!showsTeam) window.VsvkTeam?.stop();
+      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkBoard || showsWorkSlips || showsTeam;
+      const showsPlanningPage = section === 'Overzicht';
       document.querySelector('#planbord-panel').hidden = true;
       document.querySelector('#planning-pages-panel').hidden = !showsPlanningPage;
       if (section === 'Lijsten') { refreshCounts(current); return load(current); }
@@ -121,11 +124,18 @@
         });
         return;
       }
+      if (showsTeam) {
+        window.VsvkTeam.open({
+          container: document.querySelector('#team-scherm'), request,
+          navigate: (target, extra) => showSection(target, extra || {}),
+          permissions: currentUser.then(user => user?.permissions || {})
+        });
+        return;
+      }
       if (showsPlanningPage) {
         const descriptions = {
           Overzicht: 'Wat vraagt aandacht en welke werkopdrachten lopen in de gekozen periode?',
-          Werkbonnen: 'Werkbonnen maken, uitreiken, binnenmelden en door de keten verwerken.',
-          Team: 'Beschikbaarheid, certificaten, keuringen en teamgegevens.'
+          Werkbonnen: 'Werkbonnen maken, uitreiken, binnenmelden en door de keten verwerken.'
         };
         document.querySelector('#description').textContent = descriptions[section];
         window.VsvkPlanningPages.open({
@@ -150,6 +160,8 @@
       document.querySelector('#werkopdrachten-panel').hidden = true;
       document.querySelector('#planbord-scherm').hidden = true;
       document.querySelector('#werkbonnen-scherm').hidden = true;
+      document.querySelector('#team-scherm').hidden = true;
+      window.VsvkTeam?.stop();
       document.querySelector('#global-pagehead').hidden = false;
       document.querySelector('#planning-pages-panel').hidden = true;
       if (!definition.path) return;
