@@ -109,7 +109,7 @@
     return {
       _isNew: true, id: null, nummer: '', klantId: '', vestigingId: opties?.vestigingId || (refs.vestigingen.length === 1 ? refs.vestigingen[0].id : ''),
       soort: 'regie', internNr: '', optie: false, optieNoot: '', optieTot: '', van: opties?.van || t, tot: opties?.van || t,
-      skip: true, uitDagen: [], voorraad: false, schatUren: '', uiterlijk: '', prio: 'normaal',
+      skip: false, uitDagen: [], voorraad: false, schatUren: '', uiterlijk: '', prio: 'normaal',
       kop: '', omschrijving: '', instructies: '', locatie: '', maps: '', contactLocatie: '', contactLocatieTel: '',
       kleur: KLEUREN[0], besteller: { naam: '', telefoon: '', email: '', _keuze: '' }, ordernrs: [''],
       pauze: 30, multi: false, diensten: [], mensen: [], materieel: [], artikelen: [],

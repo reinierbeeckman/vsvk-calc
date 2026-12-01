@@ -2,7 +2,7 @@
     const definitions = {
       medewerkers: { title: 'Medewerkers', singular: 'Medewerker', description: 'Contactgegevens en vaardigheden. Open een medewerker voor certificaten en vervaldata. Zet iemand uit om hem of haar van het planbord te halen.', path: '/api/planning/medewerkers', columns: [['Actief','actief'],['Personeelsnr','personeelsnummer'],['Naam','naam'],['Functie','functie'],['Telefoon','telefoon'],['E-mail','email'],['Vestiging','vestiging'],['Vaardigheden','skills']] },
       klanten: { title: 'Klanten', singular: 'Klant', description: 'Klantgegevens en contactpersonen. Open een klant voor de volledige beschikbare gegevens.', path: '/api/planning/klanten', columns: [['Actief','actief'],['Debiteurnr','debiteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats'],['Standaard besteller','standaardBesteller']] },
-      materieel: { title: 'Materieel', singular: 'Materieel', description: 'Machines, voertuigen en gereedschap. Deel elke machine in een categorie in; de planning vraagt materieel per categorie.', path: '/api/planning/materieel', columns: [['Omschrijving','omschrijving'],['Categorie','materieelcategorie'],['Groep','materieelgroep'],['Vestiging','standplaats'],['Kenteken','kenteken'],['Merk','merk'],['Zoeknaam','zoeknaam'],['Serienummer','serienummer']] },
+      materieel: { title: 'Materieel', singular: 'Materieel', description: 'Machines, voertuigen en gereedschap. Deel elke machine in een categorie in; de planning vraagt materieel per categorie.', path: '/api/planning/materieel', columns: [['Actief','actief'],['Omschrijving','omschrijving'],['Categorie','materieelcategorie'],['Groep','materieelgroep'],['Vestiging','standplaats'],['Kenteken','kenteken'],['Merk','merk'],['Zoeknaam','zoeknaam'],['Serienummer','serienummer']] },
       artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief'],['Actief','actief']] },
       tarieven: { title: 'Tarieven', singular: 'Tarief', description: 'Actuele standaardtarieven per functie. Klantspecifieke afwijkingen beheer je in het klantvenster.', path: '/api/planning/tarieven', columns: [['Actief','actief'],['Functie','functie'],['Prijs','prijs'],['Eenheid','eenheid'],['Geldig vanaf','geldigVanaf']] },
       leveranciers: { title: 'Leveranciers', singular: 'Leverancier', description: 'Leveranciersgegevens uit de bestaande leverancierstabel.', path: '/api/planning/leveranciers', columns: [['Actief','actief'],['Crediteurnr','crediteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats']] },
@@ -535,14 +535,14 @@
           const references = await request('/api/planning/materieel/referenties');
           if (sequence !== detailNumber || !detail.open) return;
           const options = entries => entries.map(entry => ({ value: entry.id, label: entry.naam }));
-          const fields = [{ key: 'omschrijving', label: 'Omschrijving', required: true },
+          const fields = [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'omschrijving', label: 'Omschrijving', required: true },
             { key: 'materieelCategorieId', label: 'Categorie', type: 'select', options: options(references.categorieen || []) },
             { key: 'materieelGroepId', label: 'Groep', type: 'select', options: options(references.groepen) },
             { key: 'standplaatsId', label: 'Vestiging', type: 'select', options: options(references.vestigingen) },
             { key: 'kenteken', label: 'Kenteken' }, { key: 'merk', label: 'Merk' },
             { key: 'zoeknaam', label: 'Zoeknaam' }, { key: 'serienummer', label: 'Serienummer' }];
           detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
-            endpoint: '/api/planning/materieel', request, item: { omschrijving: '', materieelCategorieId: null, materieelGroepId: null, standplaatsId: null, kenteken: null, merk: null, zoeknaam: null, serienummer: null },
+            endpoint: '/api/planning/materieel', request, item: { actief: true, omschrijving: '', materieelCategorieId: null, materieelGroepId: null, standplaatsId: null, kenteken: null, merk: null, zoeknaam: null, serienummer: null },
             fields, isCurrent: () => sequence === detailNumber && detail.open,
             onSaved: () => { detailDraft = null; detail.close(); if (current === list) load(list); } });
         } else {
@@ -673,7 +673,7 @@
           } else if (list === 'materieel') {
             endpoint = '/api/planning/materieel/' + encodeURIComponent(item.id); readEndpoint = endpoint;
             [record, references] = await Promise.all([request(endpoint), request('/api/planning/materieel/referenties')]);
-            fields = [{ key: 'omschrijving', label: 'Omschrijving' }, { key: 'materieelCategorieId', label: 'Categorie', type: 'select', options: options(references.categorieen || []) },
+            fields = [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'omschrijving', label: 'Omschrijving' }, { key: 'materieelCategorieId', label: 'Categorie', type: 'select', options: options(references.categorieen || []) },
               { key: 'materieelGroepId', label: 'Groep', type: 'select', options: options(references.groepen) },
               { key: 'standplaatsId', label: 'Vestiging', type: 'select', options: options(references.vestigingen) }, { key: 'kenteken', label: 'Kenteken' },
               { key: 'merk', label: 'Merk' }, { key: 'zoeknaam', label: 'Zoeknaam' }, { key: 'serienummer', label: 'Serienummer' }];
