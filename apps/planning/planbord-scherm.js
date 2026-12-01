@@ -59,7 +59,7 @@
     toon: 'alle', dicht: {}, max: null, uitleg: false, pool: lees('vsvk-pb-pool', 'medewerkers'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
     plEdit: null, plDel: null, oc: null, drawer: null
   };
-  const data = { klussen: [], orders: new Map(), mw: [], mat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null };
+  const data = { klussen: [], orders: new Map(), mw: [], mat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
   let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null, recalcTimer = null;
 
   const PBA = () => ui.nacht ? 12 : 0, PBE = () => ui.nacht ? 36 : 30, PBN = () => PBE() - PBA();
@@ -285,13 +285,39 @@
   const optieVerlopen = k => !!(k.order && k.order.isOptie && k.order.optieTot && k.order.optieTot < vandaag());
   const dienstK = k => { const v = ((k.aanwezig % 24) + 24) % 24; return (v >= 18 || v < 6) && k.eindLoc - k.aanwezig > 0 && (k.eindLoc > 24 || v >= 18 || v < 6) ? 'nacht' : 'dag'; };
   const kopVan = k => k.titel;
+  /* ---------- afwezigheid, 1-op-1 als het prototype ---------- */
+  const AFW_KLEUR = { 'Verlof': 'k2', 'Ziek': 'danger', 'Cursus': 'k4', 'Bijzonder verlof': 'k5', 'Vrije dag / ATV': 'k7', 'Onderhoud': 'k5', 'Reparatie': 'danger', 'Verhuurd': 'k2', 'Keuring': 'k4' };
+  const afwKleur = t => AFW_KLEUR[t] || 'k8';
+  function afwInterval(a, d) {
+    if (!(a.van <= d && (a.tot || a.van) >= d)) return null;
+    if (a.hele !== false) return [0, 24];
+    const st = +a.start || 0, e = +a.eind; return [st, e > st ? e : 24];
+  }
+  const afwOp = (id, d) => data.afwLijst.filter(a => a.wie === id && afwInterval(a, d));
+  function afwBands(id, d) {
+    return afwOp(id, d).map(a => { const [st, e] = afwInterval(a, d); return `<div class="afwband" style="left:${st * HW()}px;width:${(e - st) * HW()}px;--kc:var(--${afwKleur(a.type)})"><span>${esc(a.type)}${a.opm ? ' · ' + esc(a.opm) : ''}</span></div>`; }).join('');
+  }
+  const SIGNAAL_DAGEN = 60;
+  function certStatus(dt, ref) { if (!dt) return 'geen'; ref = ref || vandaag(); if (dt < ref) return 'verlopen'; if (dt <= addDays(ref, SIGNAAL_DAGEN)) return 'binnenkort'; return 'ok'; }
+  function certSig(m, ref) {
+    let st = null; const txt = [];
+    (m.skills || []).forEach(s => { if (!s.geldigTot) return; const c = certStatus(s.geldigTot, ref); if (c === 'verlopen') { st = 'verlopen'; txt.push(s.naam + ' verlopen op ' + datumKort(s.geldigTot)); } else if (c === 'binnenkort') { if (!st) st = 'binnenkort'; txt.push(s.naam + ' verloopt ' + datumKort(s.geldigTot)); } });
+    return st ? { st, txt: txt.join(', ') } : null;
+  }
+  function keurSig(t, ref) {
+    const kt = (data.matInfo.get(t.id) || {}).keuringTot; if (!kt) return null;
+    const c = certStatus(kt, ref);
+    return c === 'verlopen' ? { st: c, txt: 'Keuring verlopen op ' + datumKort(kt) } : c === 'binnenkort' ? { st: c, txt: 'Keuring verloopt ' + datumKort(kt) } : null;
+  }
   function mwStand(m, d) {
-    const ks = dagKlussen(d).filter(k => k.medewerkers.includes(m.id)), u = ks.reduce((s, k) => s + kVoor(k, m.id).duur, 0);
+    const ks = dagKlussen(d).filter(k => k.medewerkers.includes(m.id)), u = ks.reduce((s, k) => s + kVoor(k, m.id).duur, 0), af = afwOp(m.id, d)[0];
+    if (af) return { cls: 'st-afw', txt: 'Afwezig · ' + af.type + (af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''), u: 0 };
     if (!u) return { cls: 'st-besch', txt: 'Beschikbaar', u: 0 };
     return { cls: 'st-gepland', txt: 'Gepland: ' + ks.map(k => kVoor(k, m.id)).sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', '), u };
   }
   function matStand(t, d) {
-    const used = dagKlussen(d).filter(k => k.materieel.some(x => x.id === t.id));
+    const used = dagKlussen(d).filter(k => k.materieel.some(x => x.id === t.id)), af = afwOp(t.id, d)[0];
+    if (af) return { cls: 'st-afw', txt: 'Niet beschikbaar · ' + af.type };
     return used.length ? { cls: 'st-gepland', txt: 'In gebruik: ' + used.map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') } : { cls: 'st-besch', txt: 'Beschikbaar' };
   }
 
@@ -305,7 +331,7 @@
       ]);
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, categorieId: m.categorieId, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
-      data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
+      data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
   }
@@ -320,7 +346,8 @@
         ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot),
         ctx.request('/api/planning/ploegen').catch(() => null),
         laadRefs(),
-        laadTeam()
+        laadTeam(),
+        laadBeschikbaarheid(van, tot)
       ]);
       if (seq !== loadSeq) return;
       data.van = van; data.tot = tot;
@@ -331,6 +358,13 @@
       if (seq === loadSeq) ui.fout = 'Planbord laden mislukt: ' + error.message;
     } finally { if (seq === loadSeq) ui.loading = false; eind(); }
     if (seq === loadSeq) render();
+  }
+
+  // Afwezigheid (ziek, verlof, onderhoud …) en materieelgegevens voor de uitgeblokte rijen en de hoverkaarten.
+  async function laadBeschikbaarheid(van, tot) {
+    const res = await ctx.request('/api/planning/planbord/beschikbaarheid?from=' + van + '&to=' + tot).catch(() => null);
+    data.afwLijst = res ? (res.afwezigheden || []).map(a => ({ id: a.id, soort: a.soort, wie: a.wie, type: a.type, van: a.van, tot: a.tot || a.van, hele: a.hele !== false, start: a.start, eind: a.eind, opm: a.opmerking || '' })) : [];
+    data.matInfo = new Map(res ? (res.materieel || []).map(t => [t.id, t]) : []);
   }
 
   /* ---------- wijzigen via de werkopdracht (If-Match, geen automatische herhaling) ---------- */
@@ -551,9 +585,10 @@
     if (ui.pool === 'klanten') {
       items = data.klanten.slice().sort(byName).filter(k => match([k.naam, k.plaats, k.debiteurnummer].join(' '))).map(k => `<div class="pi" data-drag="klant" data-id="${esc(k.id)}"><b>${esc(k.naam || 'Klant')}</b><small>${esc([k.straat, k.plaats].filter(Boolean).join(', ') || 'Geen adres')}</small></div>`).join('');
     } else if (ui.pool === 'medewerkers') {
-      items = data.mw.filter(m => match([m.naam, m.functie].join(' '))).sort((a, b) => byName(a, b)).map(m => {
-        const st = mwStand(m, d);
-        return `<div class="pi pimw ${st.u ? 'busy' : ''}" data-drag="mw" data-id="${esc(m.id)}"><b>${esc(m.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${esc(st.txt)}</small></div>`;
+      const afd = id => afwOp(id, d).length ? 1 : 0;
+      items = data.mw.filter(m => match([m.naam, m.functie, ...(m.skills || []).map(x => x.naam)].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(m => {
+        const st = mwStand(m, d), af = afwOp(m.id, d)[0], cs = certSig(m, d);
+        return `<div class="pi pimw ${st.u ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mw" data-id="${esc(m.id)}"><b>${cs ? `<i class="sig ${cs.st}" title="${esc(cs.txt)}"></i>` : ''}${esc(m.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${esc(st.txt)}</small></div>`;
       }).join('');
     } else if (ui.pool === 'materiaal') {
       const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
@@ -576,9 +611,10 @@
         (data.ploegFout ? `<p class="hint">${esc(data.ploegFout)}</p>` : '') + lijst.map(p => ploegHTML(p, bezet, d)).join('') +
         (lijst.length || data.ploegFout ? '' : `<div class="empty">${data.ploegen.length ? 'Niets gevonden.' : 'Nog geen ploegen. Maak er een met “+ Nieuwe ploeg”, of klik een klus en kies “Bewaar als ploeg”.'}</div>`);
     } else {
-      items = data.mat.filter(t => match([t.naam, t.type].join(' '))).sort((a, b) => byName(a, b)).map(t => {
-        const used = ks.filter(k => k.materieel.some(x => x.id === t.id)), st = matStand(t, d);
-        return `<div class="pi pimat ${used.length ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}"><b>${esc(t.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${esc(st.txt)}</small></div>`;
+      const afd = id => afwOp(id, d).length ? 1 : 0;
+      items = data.mat.filter(t => match([t.naam, t.type, (data.matInfo.get(t.id) || {}).kenteken].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(t => {
+        const used = ks.filter(k => k.materieel.some(x => x.id === t.id)), st = matStand(t, d), af = afwOp(t.id, d)[0], ks2 = keurSig(t, d);
+        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(t.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${esc(st.txt)}</small></div>`;
       }).join('');
     }
     const lbl = {
@@ -620,8 +656,8 @@
     const rows = dicht.mw ? '' : mwsZ.map(m => {
       const mine = st.filter(k => k.medewerkers.includes(m.id)).map(k => kVoor(k, m.id)), L = lanes(mine);
       const u = mine.reduce((s, k) => s + Math.min(24, k.start + k.duur) - Math.max(0, k.start), 0), stand = mwStand(m, d);
-      return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mw" data-id="${esc(m.id)}" title="${esc(m.naam)}${m.functie ? ' · ' + esc(m.functie) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(m.naam)}</b><small><span class="rhst ${stand.cls}">${esc(stand.txt)}</span>${u > 10 ? `<span class="u over" title="Meer dan 10 uur ingepland op deze dag">⚠ ${uren(u)} u</span>` : ''}</small></div>
-        <div class="track" data-drop="mw" data-mw="${esc(m.id)}" style="--lanes:${L.n}">${nowL}${mine.map(k => blokHTML(k, m.id, L.map.get(k.id), mwC.has(k.id), matC.has(k.id), matPair)).join('')}</div></div>`;
+      return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mw" data-id="${esc(m.id)}" title="${esc(m.naam)}${m.functie ? ' · ' + esc(m.functie) : ''} · ${esc(stand.txt)}${certSig(m, d) ? ' · ' + esc(certSig(m, d).txt) : ''} · sleep op een klus"><b>${certSig(m, d) ? `<i class="sig ${certSig(m, d).st}"></i>` : ''}${esc(m.naam)}</b><small><span class="rhst ${stand.cls}">${esc(stand.txt)}</span>${u > 10 ? `<span class="u over" title="Meer dan 10 uur ingepland op deze dag">⚠ ${uren(u)} u</span>` : ''}</small></div>
+        <div class="track" data-drop="mw" data-mw="${esc(m.id)}" style="--lanes:${L.n}">${nowL}${afwBands(m.id, d)}${mine.map(k => blokHTML(k, m.id, L.map.get(k.id), mwC.has(k.id), matC.has(k.id), matPair)).join('')}</div></div>`;
     }).join('');
     const actief = new Set(mws.map(m => m.id));
     const los = st.filter(k => !k._vervolg && (!k.medewerkers.some(m => actief.has(m)) || vulling(k).open > 0 || vulling(k).openMat > 0));
@@ -630,7 +666,7 @@
     const matRows = dicht.mat ? '' : matsZ.map(t => {
       const mine = st.filter(k => k.materieel.some(x => x.id === t.id)), L = lanes(mine), stand = matStand(t, d);
       return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small><span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
-        <div class="track mat" style="--lanes:${L.n}">${nowL}${mine.map(k => `<div class="blok matb ${matPair.has(t.id) ? 'conflict' : ''}" data-open="${esc(k.id)}" data-drag="matblok" data-id="${esc(k.id)}" data-t="${esc(t.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * MLN())}" title="${esc(k.klant + ' · ' + tijdD(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur))}"><b>${esc(k.klant)}</b></div>`).join('')}</div></div>`;
+        <div class="track mat" style="--lanes:${L.n}">${nowL}${afwBands(t.id, d)}${mine.map(k => `<div class="blok matb ${matPair.has(t.id) ? 'conflict' : ''}" data-open="${esc(k.id)}" data-drag="matblok" data-id="${esc(k.id)}" data-t="${esc(t.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * MLN())}" title="${esc(k.klant + ' · ' + tijdD(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur))}"><b>${esc(k.klant)}</b></div>`).join('')}</div></div>`;
     }).join('');
     const ihItems = []; st.forEach(k => k.inhuur.forEach(x => ihItems.push({ k, x })));
     const ihMens = dicht.mw || !ihItems.length ? '' : `<div class="grow ihkopregel"><div class="rh"><b>Inhuur personeel</b><small><span>${ihItems.length} ${ihItems.length === 1 ? 'kracht' : 'krachten'} ingehuurd</span></small></div><div class="track"></div></div>` + ihItems.map(({ k, x }) =>
@@ -894,6 +930,35 @@
       ${arts.length ? `<div class="hksec"><h4>Materiaal</h4><div class="hkart">${arts.join('')}</div></div>` : ''}
       ${instr ? `<div class="hksec"><h4>Instructies</h4><p>${esc(instr.slice(0, 160))}${instr.length > 160 ? '…' : ''}</p></div>` : ''}`;
   }
+  function hkMwHTML(id) {
+    const m = data.mw.find(x => x.id === id); if (!m) return '';
+    const d = ui.datum, ks = dagKlussen(d).filter(k => k.medewerkers.includes(id)).map(k => kVoor(k, id)).sort((a, b) => a.start - b.start), af = afwOp(id, d)[0];
+    const u = ks.reduce((a, k) => a + k.duur, 0);
+    const sk = (m.skills || []).map(x => { const st = x.geldigTot ? certStatus(x.geldigTot) : ''; return `<span class="chip ${st === 'verlopen' ? 'ws-open' : st === 'binnenkort' ? 'ws-deels' : ''}" title="${x.geldigTot ? 'geldig t/m ' + esc(datumKort(x.geldigTot)) : ''}">${esc(x.naam)}</span>`; }).join(' ');
+    return `<div class="hkkop" style="--kc:var(--k8)"><b>${esc(m.naam)}</b><small>${esc([m.functie, m.vestiging].filter(Boolean).join(' · '))}</small></div>
+      <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig · ${esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${m.telefoon ? `<br>📞 ${esc(m.telefoon)}` : ''}</div>
+      ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
+      ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;
+  }
+  function hkMatHTML(id) {
+    const t = data.mat.find(x => x.id === id); if (!t) return '';
+    const info = data.matInfo.get(id) || {}, d = ui.datum, ks = dagKlussen(d).filter(k => k.materieel.some(x => x.id === id)).sort((a, b) => a.start - b.start), af = afwOp(id, d)[0], ks2 = keurSig(t, d);
+    const code = info.kenteken || info.serienummer || '';
+    return `<div class="hkkop" style="--kc:var(--k2)"><b>${code ? esc(code) + ' · ' : ''}${esc(t.naam)}</b><small>${esc([t.type, info.standplaats].filter(Boolean).join(' · '))}</small></div>
+      <div class="hktijd">${af ? `<b style="color:var(--danger)">Niet beschikbaar · ${esc(af.type)}</b>${af.opm ? ' · ' + esc(af.opm) : ''}` : ks.length ? `In gebruik op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${info.keuringTot ? `<br>Keuring t/m <b style="color:${ks2 && ks2.st === 'verlopen' ? 'var(--danger)' : ks2 ? 'var(--warn)' : 'inherit'}">${esc(datumKort(info.keuringTot))}</b>` : ''}</div>
+      ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => { const x = k.materieel.find(y => y.id === id); return `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b> <small>${x && x.mw ? esc(mwNaam(x.mw)) : 'geen bediener'}</small></span></div>`; }).join('')}</div>` : ''}
+      ${info.merk || info.serienummer ? `<div class="hksec"><h4>Gegevens</h4>${info.merk ? `<p>${esc(info.merk)}</p>` : ''}${info.serienummer ? `<p>Kenteken / serienr: <b>${esc(info.serienummer)}</b></p>` : ''}</div>` : ''}`;
+  }
+  function plaatsHover(hk, x, y) {
+    const r = hk.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+    let L = x + 16, T = y + 18; if (L + r.width > W - 8) L = Math.max(8, x - r.width - 16); if (T + r.height > H - 8) T = Math.max(8, y - r.height - 14);
+    hk.style.left = L + 'px'; hk.style.top = T + 'px';
+  }
+  function hoverResource(el, x, y) {
+    const hk = ctx.container.querySelector('#hkaart'); if (!hk || !el.isConnected) return;
+    const h = el.classList.contains('pimat') ? hkMatHTML(el.dataset.id) : hkMwHTML(el.dataset.id); if (!h) return;
+    hk.innerHTML = h; hk.hidden = false; plaatsHover(hk, x, y);
+  }
   function hoverKaart(el) {
     const k = data.klussen.find(x => x.id === (el && el.dataset.id)); const hk = ctx.container.querySelector('#hkaart');
     if (!k || !hk || !el.dataset.drag || el.dataset.drag !== 'blok') return;
@@ -903,7 +968,7 @@
     hk.style.left = Math.min(Math.max(8, r.left), window.innerWidth - W - 8) + 'px';
     hk.style.top = (r.bottom + 6 + H > window.innerHeight - 8 ? Math.max(8, r.top - H - 6) : r.bottom + 6) + 'px';
   }
-  function verbergHover() { clearTimeout(hoverT); const hk = ctx && ctx.container.querySelector('#hkaart'); if (hk) hk.hidden = true; }
+  function verbergHover() { clearTimeout(hoverT); if (ctx && !ctx.container.querySelector('.pi.pimw:hover,.pi.pimat:hover')) ui.hoverEl = null; const hk = ctx && ctx.container.querySelector('#hkaart'); if (hk) hk.hidden = true; }
 
   function snelHTML(k) {
     const v = vulling(k), kan = ctx.canEdit && klusStatus(k) !== 'voorbij';
@@ -1479,10 +1544,20 @@
     container.addEventListener('dragleave', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (z) z.classList.remove('over'); });
     container.addEventListener('drop', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (!z) return; e.preventDefault(); const mw = e.dataTransfer && e.dataTransfer.getData('text/plain'), k = data.klussen.find(x => x.id === ui.snel); if (k && mw) koppelBediener(k, z.dataset.skzone, mw); });
     container.addEventListener('mouseover', e => {
+      const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat') : null;
+      if (p) { if (drag || ui.snel || p === ui.hoverEl) return; verbergHover(); ui.hoverEl = p; const x = e.clientX, y = e.clientY; hoverT = setTimeout(() => { if (!drag && ui.hoverEl === p) hoverResource(p, ui.muisX ?? x, ui.muisY ?? y); }, 350); return; }
       const b = e.target.closest ? e.target.closest('.blok[data-drag="blok"]') : null;
       if (!b || drag || ui.snel) return; clearTimeout(hoverT); hoverT = setTimeout(() => hoverKaart(b), 350);
     });
-    container.addEventListener('mouseout', e => { const b = e.target.closest ? e.target.closest('.blok[data-drag="blok"]') : null; if (b) verbergHover(); });
+    container.addEventListener('mousemove', e => {
+      ui.muisX = e.clientX; ui.muisY = e.clientY;
+      const hk = ui.hoverEl && container.querySelector('#hkaart'); if (hk && !hk.hidden) plaatsHover(hk, e.clientX, e.clientY);
+    });
+    container.addEventListener('mouseout', e => {
+      const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat') : null;
+      if (p) { if (e.relatedTarget && p.contains(e.relatedTarget)) return; ui.hoverEl = null; verbergHover(); return; }
+      const b = e.target.closest ? e.target.closest('.blok[data-drag="blok"]') : null; if (b) verbergHover();
+    });
     document.addEventListener('pointermove', e => {
       if (!drag) return;
       if (!drag.started) {

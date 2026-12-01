@@ -185,3 +185,15 @@ public sealed record TimelineTotalDto(int Werkopdrachten);
 public sealed record TimelineViewModel(
   TimelinePeriodDto Periode, List<TimelineDayDto> Dagen,
   List<TimelineGroupDto> Groepen, TimelineTotalDto Totaal);
+
+/// <summary>Afwezigheid op het planbord: de rij van de medewerker of het materieel wordt over die uren uitgeblokt.</summary>
+public sealed record PlanningBoardAbsenceDto(
+  Guid Id, string Soort, Guid Wie, string Type, DateOnly Van, DateOnly Tot, bool Hele,
+  decimal? Start, decimal? Eind, string? Opmerking);
+
+/// <summary>Gegevens van een materieelstuk voor de hoverkaart op het planbord.</summary>
+public sealed record PlanningBoardEquipmentInfoDto(
+  Guid Id, string? Kenteken, string? Serienummer, string? Merk, DateOnly? KeuringTot, string? Standplaats);
+
+public sealed record PlanningBoardAvailabilityDto(
+  List<PlanningBoardAbsenceDto> Afwezigheden, List<PlanningBoardEquipmentInfoDto> Materieel);

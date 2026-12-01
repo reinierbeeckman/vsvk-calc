@@ -47,6 +47,26 @@ public static class PlanningBoardEndpoints
     }).WithSummary("Werkopdrachten voor de planbordperiode ophalen")
       .Produces<List<PlanningBoardWorkOrderDto>>(200).Produces(400).Produces(401).Produces(403);
 
+    group.MapGet("/planbord/beschikbaarheid", async (
+      DateOnly from, DateOnly to, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
+    {
+      if (to < from || to.DayNumber - from.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
+      var absences = await db.Afwezigheden.AsNoTracking()
+        .Where(item => item.Van <= to && item.Tot >= from && (item.MedewerkerId != null || item.MaterieelId != null))
+        .OrderBy(item => item.Van)
+        .Select(item => new PlanningBoardAbsenceDto(item.Id, item.MaterieelId != null ? "mat" : "mw",
+          item.MaterieelId ?? item.MedewerkerId!.Value, item.Type, item.Van, item.Tot, item.HeleDag,
+          item.StartUur, item.EindUur, item.Opmerking))
+        .ToListAsync(cancellationToken);
+      var equipment = await db.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
+        .Select(item => new PlanningBoardEquipmentInfoDto(item.Id, item.Kenteken, item.Serienummer, item.Merk,
+          item.KeuringGeldigTot, item.Standplaats == null ? null : item.Standplaats.Naam))
+        .ToListAsync(cancellationToken);
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(new PlanningBoardAvailabilityDto(absences, equipment));
+    }).WithSummary("Afwezigheid en materieelgegevens voor het planbord")
+      .Produces<PlanningBoardAvailabilityDto>(200).Produces(400).Produces(401).Produces(403);
+
     group.MapGet("/planbord/klussen/{id:guid}/venster", async (
       Guid id, ClaimsPrincipal user, HttpContext http, VsvkDbContext db,
       PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
