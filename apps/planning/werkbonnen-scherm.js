@@ -355,6 +355,122 @@
     <div class="foot"><span>VSVK · Werkbon ${esc(w.nummer)}</span><span>Lever deze bon na afloop in bij de planning</span></div>
   </div>`;
   }
+  /* ---------- PDF downloaden (jsPDF, zelfde opmaak als het prototype) ---------- */
+  let jspdfLaden = null, logoPng;
+  function laadJsPdf() {
+    if (window.jspdf) return Promise.resolve(true);
+    if (!jspdfLaden) jspdfLaden = new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; sc.onload = () => res(!!window.jspdf); sc.onerror = () => { jspdfLaden = null; res(false); }; document.head.appendChild(sc); });
+    return jspdfLaden;
+  }
+  function maakLogoPng() {
+    return new Promise(res => {
+      if (logoPng !== undefined) return res(logoPng);
+      try {
+        const n = document.querySelector('.logo-svg'); if (!n) { logoPng = null; return res(null); }
+        let svg = n.outerHTML.replace(/var\(--logo-ink\)/g, '#1a1a1a'); if (!svg.includes('xmlns')) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+        const img = new Image();
+        img.onload = () => { const c = document.createElement('canvas'); c.width = 1400; c.height = 260; c.getContext('2d').drawImage(img, 0, 0, 1400, 260); try { logoPng = c.toDataURL('image/png'); } catch { logoPng = null; } res(logoPng); };
+        img.onerror = () => { logoPng = null; res(null); };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      } catch { logoPng = null; res(null); }
+    });
+  }
+  function bcRuns(txt) { const runs = []; let x = 0, bar = true; for (const ch of code128B(txt)) { const w = +ch; if (bar) runs.push([x, w]); x += w; bar = !bar; } return { runs, total: x }; }
+  function pdfPagina(pdf, w, order, logoImg) {
+    const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
+    const j = hit ? hit.j : null, i = hit ? hit.i : null, o = order || {}, rg = regVan(w) || {}, dag = String(w.datum).slice(0, 10);
+    const L = 14, R = 196, W = R - L, OR = [255, 78, 2], BE = [219, 215, 205], BL = [237, 235, 230];
+    let y = 12;
+    const txt = (t, x, yy, op = {}) => { pdf.setFont('helvetica', op.b ? 'bold' : 'normal'); pdf.setFontSize(op.s || 9.5); pdf.setTextColor(...(op.c || [17, 17, 17])); pdf.text(String(t ?? ''), x, yy, op.a ? { align: op.a } : undefined); };
+    const lbl = (t, x, yy) => txt(t.toUpperCase(), x, yy, { s: 7, b: true, c: [93, 90, 84] });
+    const voet = () => { pdf.setDrawColor(...OR); pdf.setLineWidth(.8); pdf.line(L, 286, R, 286); txt('VSVK · Werkbon ' + w.nummer, L, 291, { s: 7.5, c: [93, 90, 84] }); txt('Lever deze bon na afloop in bij de planning', R, 291, { s: 7.5, c: [93, 90, 84], a: 'right' }); };
+    const need = h => { if (y + h > 284) { voet(); pdf.addPage(); y = 16; } };
+    const sec = t => { need(12); y += 4; pdf.setFillColor(...OR); pdf.rect(L, y - 3.6, 1.4, 4.6, 'F'); txt(t.toUpperCase(), L + 3.5, y, { s: 9.5, b: true }); y += 3; };
+    const tabel = (heads, widths, rows, rh = 6.5) => {
+      need(rh * (rows.length + 1) + 2);
+      pdf.setFillColor(...BE); pdf.rect(L, y, W, 5.5, 'F'); let x = L; heads.forEach((h, n) => { txt(h.toUpperCase(), x + 1.5, y + 3.8, { s: 7, b: true }); x += widths[n]; }); y += 5.5;
+      pdf.setDrawColor(...BE); pdf.setLineWidth(.25);
+      rows.forEach(r => { let x2 = L; r.forEach((c, n) => { pdf.rect(x2, y, widths[n], rh); const t = pdf.splitTextToSize(String(c ?? ''), widths[n] - 3)[0] || ''; txt(t, x2 + 1.5, y + rh / 2 + 1.3, { s: 8.5, b: !!r.b, c: r.dun ? [107, 103, 95] : undefined }); x2 += widths[n]; }); y += rh; });
+    };
+    // kop: logo, streepjescode, WERKBON + nummer + werkopdracht + datum
+    if (logoImg) pdf.addImage(logoImg, 'PNG', L, y, 52, 52 * 130 / 700); else txt('VSVK', L, y + 8, { s: 20, b: true });
+    { const { runs, total } = bcRuns(w.nummer), mw = Math.min(.3, 62 / total), bx = (L + R) / 2 - total * mw / 2 - 6; pdf.setFillColor(0, 0, 0); runs.forEach(([x, ww]) => pdf.rect(bx + x * mw, y, ww * mw, 11, 'F')); txt(w.nummer, bx + total * mw / 2, y + 14.5, { s: 7.5, a: 'center' }); }
+    txt('WERKBON', R, y + 6, { s: 18, b: true, a: 'right' }); txt(w.nummer, R, y + 12, { s: 11, a: 'right' });
+    if (w.wo) txt('Werkopdracht ' + w.wo, R, y + 17, { s: 10, b: true, a: 'right', c: OR });
+    txt(korteDatum(w.datum), R, y + (w.wo ? 22 : 17), { s: 9.5, a: 'right', c: [93, 90, 84] });
+    if (o.internProjectnummer) { lbl('Projectnummer VSVK', L, y + 17); txt(String(o.internProjectnummer), L, y + 21.5, { s: 10, b: true }); }
+    y += Math.max(w.wo ? 26 : 21, o.internProjectnummer ? 25 : 0); pdf.setFillColor(...OR); pdf.rect(L, y, W, 1.2, 'F'); y += 5;
+    // drie vakken: medewerker, klant, planning
+    const cw = (W - 8) / 3, adres = [o.werkadres, [o.werkPostcode, o.werkPlaats].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const vertrek = w.start != null ? w.start - (uur(j && j.reisHeen) || 0) : null;
+    const boxes = [
+      ['Medewerker', [[w.mw, 1], [w.functie], [data.tel.get(i && (i.medewerkerId || (i.inhuurmedewerkerId ? 'ih:' + i.inhuurmedewerkerId : ''))) || '']]],
+      ['Klant', [[w.klant, 1], ...(w.wo ? [['Werkopdracht ' + w.wo, 1]] : []), [o.bestellerNaam ? 'Besteller: ' + [o.bestellerNaam, o.bestellerTelefoon].filter(Boolean).join(' · ') : ''], [o.bestellerEmail || '']]],
+      ['Planning', [[langeDatum(w.datum), 1], ['Vertrek VSVK ' + (vertrek != null ? tijdD(vertrek) : '—')], ['Aankomst locatie ' + (w.start != null ? tijdD(w.start) : '—')], ...(adres ? pdf.splitTextToSize('Werkadres: ' + adres, cw - 5).map(x => [x, 1]) : [])]]
+    ];
+    const bh = 35;
+    boxes.forEach(([t, lines], n) => { const x = L + n * (cw + 4); pdf.setFillColor(...BL); pdf.rect(x, y, cw, bh, 'F'); lbl(t, x + 2.5, y + 4.5); let yy = y + 9.5; lines.filter(l => l[0]).slice(0, 6).forEach(l => { txt(pdf.splitTextToSize(String(l[0]), cw - 5)[0], x + 2.5, yy, { s: 9, b: !!l[1] }); yy += 4.4; }); });
+    y += bh + 3;
+    sec('Werkomschrijving & locatie');
+    { const LW = 46; pdf.setDrawColor(...BE); pdf.setLineWidth(.25);
+      const maps = adres || o.gpsLocatie ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(adres || o.gpsLocatie) : '';
+      [['Korte werkomschrijving', o.korteWerkomschrijving || w.oms || '—', 1], ['Ordernummer klant', (o.ordernummers || []).join(', ') || '—'],
+        ['Wat moet er gebeuren', o.werkInhoud || '—'], ['Werkadres', adres || '—'], ...(maps ? [['Google Maps', maps, 0, 1]] : []),
+        ['Contactpersoon op locatie', [o.contactLocatieNaam, o.contactLocatieTelefoon].filter(Boolean).join(' · ') || '—'], ...(o.instructies ? [['Instructies', o.instructies, 1]] : [])
+      ].forEach(([l, v, b, lnk]) => {
+        pdf.setFont('helvetica', b ? 'bold' : 'normal'); pdf.setFontSize(9); const ls = pdf.splitTextToSize(String(v), W - LW - 4), h = Math.max(6.5, ls.length * 4 + 2.6); need(h);
+        pdf.setFillColor(...BL); pdf.rect(L, y, LW, h, 'F'); pdf.rect(L, y, W, h); lbl(l, L + 1.5, y + 4.2);
+        pdf.setFont('helvetica', b ? 'bold' : 'normal'); pdf.setFontSize(9);
+        if (lnk && typeof pdf.textWithLink === 'function') { pdf.setTextColor(30, 90, 170); pdf.textWithLink('Open route in Google Maps', L + LW + 2, y + 4.3, { url: String(v) }); } else { pdf.setTextColor(17, 17, 17); pdf.text(ls, L + LW + 2, y + 4.3); }
+        y += h;
+      });
+      y += 2; }
+    // ploeg op deze klus
+    const ploeg = j ? (j.inzetten || []).filter(x => !x.datum || String(x.datum).slice(0, 10) === dag).map(x => {
+      const key = x.medewerkerId || (x.inhuurmedewerkerId ? 'ih:' + x.inhuurmedewerkerId : ''), st = uur(x.startTijd ?? j.startTijd);
+      const mats = (j.materieelInzetten || []).filter(m => (!m.datum || m.datum === dag) && ((x.medewerkerId && m.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && m.inhuurmedewerkerId === x.inhuurmedewerkerId))).map(m => m.materieel || 'Materieel');
+      const r = [(x.medewerker || x.inhuurmedewerker || '') + (i && x.id === i.id ? ' (jij)' : !x.medewerkerId ? ' (inhuur)' : ''), data.tel.get(key) || '—', st != null ? tijdD(st - (uur(j.reisHeen) || 0)) : '—', mats.join(', ') || '—'];
+      if (i && x.id === i.id) r.b = true; return r;
+    }).filter(r => r[0].trim()) : [];
+    if (ploeg.length) { sec('Ploeg op deze klus'); tabel(['Naam', 'Telefoon', 'Vertrek VSVK', 'Materieel'], [55, 35, 27, 65], ploeg); }
+    const mat = j ? (j.materieelInzetten || []).filter(m => !m.datum || m.datum === dag) : [];
+    if (mat.length) {
+      sec('Materieel');
+      tabel(['Omschrijving', 'Bij'], [130, 52], mat.map(x => {
+        const eigen = i && ((x.medewerkerId && x.medewerkerId === i.medewerkerId) || (x.inhuurmedewerkerId && x.inhuurmedewerkerId === i.inhuurmedewerkerId));
+        const wie = (j.inzetten || []).find(z => (x.medewerkerId && z.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && z.inhuurmedewerkerId === x.inhuurmedewerkerId));
+        const verh = window.VsvkBediener && window.VsvkBediener.isVerhuur(order, x, data.groepen);
+        const r = [x.materieel || '', eigen ? 'Jij' : verh ? 'losse verhuur' : wie ? (wie.medewerker || wie.inhuurmedewerker || '') : '—']; if (eigen) r.b = true; else r.dun = true; return r;
+      }));
+    }
+    const materialen = o.materialen || [];
+    if (materialen.length) { sec('Geplande materialen'); tabel(['Omschrijving', 'Aantal', 'Eenheid'], [122, 30, 30], materialen.map(x => [x.omschrijving || '', String(x.aantal ?? '').replace('.', ','), x.eenheid || ''])); }
+    sec('Uren');
+    const tot = regTotaal(rg);
+    tabel(['Datum', 'Starttijd', 'Reistijd', 'Pauze', 'Eindtijd', 'Totaal'], [32, 30, 30, 30, 30, 30], [[korteDatum(w.datum), rg.start || '', rg.reis || '', rg.pauze ? rg.pauze + ' min' : '', rg.eind || '', tot != null ? urenTxt(tot) + ' u' : ''], ['', '', '', '', '', '']], 9);
+    sec('Extra meegenomen materialen');
+    const ruimte = Math.floor((283 - y - 7 - 20) / 7), nLeeg = Math.max(2, Math.min(5, ruimte));
+    const ex = (rg.extra || []).map(x => [x.omschr, x.aantal, x.eenheid]); while (ex.length < nLeeg) ex.push(['', '', '']);
+    tabel(['Omschrijving', 'Aantal', 'Eenheid'], [122, 30, 30], ex, 7);
+    need(20); sec('Opmerkingen'); const hOpm = Math.max(10, Math.min(16, 283 - y)); pdf.setDrawColor(...BE); pdf.rect(L, y, W, hOpm); if (rg.opmerking) txt(pdf.splitTextToSize(rg.opmerking, W - 4)[0], L + 2, y + 5, { s: 9 }); y += hOpm + 3;
+    voet();
+  }
+  /* Download: één PDF-bestand (meerdere bonnen = één pagina per bon, gesorteerd per medewerker). Verandert de status niet. */
+  async function pdfDownload(slips, naam) {
+    if (!slips.length) return false;
+    if (!await laadJsPdf()) { toast('De PDF-bibliotheek kon niet laden. Controleer je verbinding en probeer opnieuw.', true); return false; }
+    const orders = new Map();
+    for (const w of slips) if (!orders.has(w.woId)) { try { orders.set(w.woId, await orderVan(w.woId)); } catch { orders.set(w.woId, null); } }
+    const gesorteerd = [...slips].sort((a, b) => nl(a.mw, b.mw) || a.datum.localeCompare(b.datum) || (a.start ?? 0) - (b.start ?? 0));
+    const logoImg = await maakLogoPng(), pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    gesorteerd.forEach((w, n) => { if (n) pdf.addPage(); pdfPagina(pdf, w, orders.get(w.woId), logoImg); });
+    const bestand = (naam || (gesorteerd.length === 1 ? 'Werkbon ' + gesorteerd[0].nummer + (gesorteerd[0].mw ? ' ' + gesorteerd[0].mw : '') : 'Werkbonnen ' + korteDatum(gesorteerd[0].datum))).replace(/[\\/:*?"<>|]+/g, '-') + '.pdf';
+    const url = URL.createObjectURL(pdf.output('blob')), a = document.createElement('a');
+    a.href = url; a.download = bestand; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('PDF gedownload: ' + bestand);
+    return true;
+  }
   async function orderVan(woId) {
     if (data.orders.has(woId) && data.orders.get(woId).__vol) return data.orders.get(woId);
     const order = await ctx.request('/api/planning/werkopdrachten/' + woId);
@@ -474,7 +590,7 @@
         <td class="ell">${klantCel(w)}${wijzHTML(w)}${open ? mistRegel(w) : ''}</td>
         <td class="nw num">${wbAlle ? `<small class="gpdag">${datumKort(w.datum)}</small>` : ''}${gepland(w)}</td>
         <td class="nw">${chip(w)}</td>
-        <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open && geblokt(w) ? koppelKnop(w) : open ? `<button class="btn sm" data-wbpdf="${w.id}" title="Print deze werkbon of bewaar hem als PDF">PDF</button>` : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
+        <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open && geblokt(w) ? koppelKnop(w) : open ? `<button class="btn sm" data-wbpdf="${w.id}" title="Download deze werkbon als PDF">PDF</button>` : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
       </tr>`;
     };
     return `<div class="panel">
@@ -787,7 +903,7 @@
     if (d.wbview) { await bekijk(d.wbview); return; }
     if (d.wbtijd) { await openTijd(d.wbtijd); return; }
     if (d.wbwa) { const w = data.slips.find(x => x.id === d.wbwa); if (w) await waVersturen(w); return; }
-    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w && geblokt(w)) { meldGeblokt([w]); return; } if (w) { await printBonnen([w]); await naPrinten([w]); } return; }
+    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w && geblokt(w)) { meldGeblokt([w]); return; } if (w && await pdfDownload([w])) await naPrinten([w]); return; }
     if (d.wbdel) {
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Zeker?'; setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = '✕'; } }, 3000); return; }
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
