@@ -185,6 +185,7 @@
           container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workSlipPermissions,
           stappen: mijnRechten.then(rechten => Object.fromEntries(['maak', 'binnen', 'inkoop', 'verkoop', 'proforma', 'selfbill']
             .map(stap => [stap, recht(rechten, 'wb.' + stap)]))),
+          afronden: mijnRechten.then(rechten => !!(rechten && (rechten.beheerder || (rechten.rollen || []).some(rol => ['bedrijfsleider', 'administratie', 'hoofdadministratie'].includes(String(rol).toLocaleLowerCase('nl')))))),
           navigate: (target, extra) => showSection(target, extra || {}), view: options.view
         });
         return;

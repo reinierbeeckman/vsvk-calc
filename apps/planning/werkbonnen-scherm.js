@@ -53,7 +53,7 @@
   /* ---------- toestand ---------- */
   const ui = {
     view: 'alle', dag: null, filter: { status: '', mw: '', q: '' }, sel: new Set(), printSel: new Set(), printSelDag: '',
-    scanLog: [], busy: false, modal: null, fout: '', loading: false
+    scanLog: [], busy: false, modal: null, fout: '', loading: false, wk: {}, ikWO: null, ikConflict: null
   };
   const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map(), groepen: new Map(), mist: new Map(), bonKlus: new Map(), afw: [], tel: new Map() };
   /* bediener bij materieel: zonder bediener geen werkbonnen voor die klus (zie planning/bediener.js) */
@@ -130,7 +130,10 @@
       opmerking: r.opmerking || '', extra: (r.extra || []).map(x => ({ omschr: x.omschrijving || '', aantal: x.aantal || '', eenheid: x.eenheid || '' })),
       overgenomen: r.overgenomenOp ? { door: r.overgenomenDoor || '', op: r.overgenomenOp } : null,
       origineel: r.origineel ? { start: hhmm(r.origineel.start), eind: hhmm(r.origineel.eind), reis: minHm(r.origineel.reistijdMin), pauze: r.origineel.pauzeMin == null ? '' : String(r.origineel.pauzeMin) } : null,
-      version: r.version
+      version: r.version,
+      uren: r.uren ? { vertrek: hhmm(r.uren.vertrek), aankomst: hhmm(r.uren.aankomst), vertrekWerk: hhmm(r.uren.vertrekWerk), terug: hhmm(r.uren.terug),
+        inkoopMin: r.uren.inkoopMin, inkoopReden: r.uren.inkoopReden || '', vastOp: r.uren.inkoopVastOp || null, vastDoor: r.uren.inkoopVastDoor || '', vastMin: r.uren.inkoopVastMin } : null,
+      pauzeMin: r.pauzeMin
     };
   }
   const regVan = w => (data.dig.get(w.id) || {}).reg || null;
@@ -675,6 +678,217 @@
     ${binnen.length ? `<div class="scroll"><table class="rijen wbt">${colgroup}<thead><tr><th class="c"></th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>${binnen.map(w => `<tr><td class="c"></td><td class="nw num"><b>${esc(w.nummer)}</b></td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}</td><td class="nw num"><small class="gpdag">${datumKort(w.datum)}</small>${gepland(w)}</td><td class="nw">${chip(w)}</td><td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Geen werkbonnen die binnen zijn.</div>'}</div>`;
   }
 
+  /* ===== stap 3: Inkoop vaststellen per werkopdracht, per werkbon (1-op-1 het prototype) =====
+   * Gegevens: /planbord (klussen, inzet, geplande tijden), /werkbonnen (status) en /werkbonnen/digitaal (tijden,
+   * vaststelling). Schrijven: PUT .../uren, POST .../inkoop/vaststellen en .../inkoop/heropen (versie per bon). */
+  const tMin = x => { x = String(x ?? '').trim().replace(/\s/g, ''); if (!x) return null; let m = /^(\d{1,2})[:.,u](\d{2})$/.exec(x) || /^(\d{1,2})(\d{2})$/.exec(x); if (m) { const h = +m[1], mi = +m[2]; return h <= 24 && mi < 60 ? h * 60 + mi : null; } m = /^(\d{1,2})$/.exec(x); return m && +m[1] <= 24 ? +m[1] * 60 : null; };
+  const kTxt = m => m == null ? '' : pad(Math.floor((((m % 1440) + 1440) % 1440) / 60)) + ':' + pad((((m % 1440) + 1440) % 1440) % 60);
+  const dTxt = m => hmu((+m || 0) / 60);
+  const wkStand = k => { const st = (ui.wk || {})[k]; return st === 'alle' ? 'alle' : (st || maandag(vandaag())); };
+  const isoJaar = s => { const d = parseD(s); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); return d.getFullYear(); };
+  const wkLabelJ = m => `Week ${weeknr(m)}${isoJaar(m) !== isoJaar(vandaag()) ? ' · ' + isoJaar(m) : ''} <span>${esc(datumKort(m))} – ${esc(datumKort(addDays(m, 6)))}</span>`;
+  function weekBar(k, n, woord) {
+    const st = wkStand(k), alle = st === 'alle', nu = st === maandag(vandaag());
+    return `<div class="wkbar">
+    <div class="wknav"><button class="btn" data-act="wk" data-k="${k}" data-n="-1" aria-label="Vorige week" ${alle ? 'disabled' : ''}>◀</button><div class="wklbl">${alle ? 'Alle weken' : wkLabelJ(st)}</div><button class="btn" data-act="wk" data-k="${k}" data-n="1" aria-label="Volgende week" ${alle ? 'disabled' : ''}>▶</button></div>
+    <button class="btn sm" data-act="wk" data-k="${k}" data-n="0" ${nu ? 'disabled' : ''}>Deze week</button><span class="swl"><button class="sw" role="switch" aria-checked="${st === 'alle'}" data-act="wkalle" data-k="${k}" aria-label="Alle weken tonen"></button>Alle weken</span>
+    <span class="hint wkn">${n} ${woord}</span></div>`;
+  }
+  const magAfronden = () => !!(ctx && ctx.afronden);
+  function ikBereik() { const st = wkStand('ik'), v = vandaag(); return st === 'alle' ? { st, van: addDays(v, -62), tot: v, alle: true } : { st, van: st, tot: addDays(st, 6), alle: false }; }
+  async function laadInkoop(force) {
+    const b = ikBereik(), key = b.van + '|' + b.tot;
+    if (!force && data.ik && data.ik.key === key) return;
+    data.ik = { key, orders: (data.ik && data.ik.key === key && data.ik.orders) || [], laden: true, fout: '' }; render();
+    const eind = window.VsvkLoading?.begin?.() || (() => {});
+    try {
+      const [orders] = await Promise.all([ctx.request('/api/planning/planbord?from=' + b.van + '&to=' + b.tot), force ? laadDigitaal() : null]);
+      if (data.ik.key === key) data.ik = { key, orders: orders || [], laden: false, fout: '' };
+    } catch (error) { if (data.ik.key === key) data.ik = { key, orders: [], laden: false, fout: 'Inkoop laden mislukt: ' + error.message }; }
+    finally { eind(); }
+    render();
+  }
+  function bonTijden(reg) {
+    const u = reg && reg.uren; if (!u) return null;
+    let v = tMin(u.vertrek), a = tMin(u.aankomst), e = tMin(u.vertrekWerk), t = tMin(u.terug); if (v == null || t == null) return null;
+    if (a == null) a = v; if (e == null) e = t; const q = [v, a, e, t]; for (let i = 1; i < 4; i++) { while (q[i] < q[i - 1]) q[i] += 1440; } [v, a, e, t] = q;
+    const pauze = Math.max(0, Math.round(+reg.pauzeMin || 0)), bruto = t - v, tot = Math.max(0, bruto - pauze), reis = (a - v) + (t - e);
+    return { v, a, e, t, pauze, bruto, tot, reis };
+  }
+  /* per werkopdracht de dagen met klussen (t/m vandaag) en de werkbonnen van eigen medewerkers */
+  function ikLijst() {
+    const b = ikBereik(), v = vandaag(), perNummer = new Map(data.slips.map(w => [w.nummer, w])), m = new Map();
+    for (const o of (data.ik && data.ik.orders) || []) for (const j of o.klussen || []) {
+      const d = String(j.datum || j.startDatum || '').slice(0, 10); if (!d || d < b.van || d > b.tot || d > v) continue;
+      const key = 'w_' + o.id; if (!m.has(key)) m.set(key, { key, wo: o, dagen: new Map(), bon: [] });
+      const x = m.get(key); if (!x.dagen.has(d)) x.dagen.set(d, []); x.dagen.get(d).push(j);
+      const rh = Math.round((uur(j.reisHeen) || 0) * 60), rt = Math.round((uur(j.reisTerug) || 0) * 60);
+      for (const i of j.inzetten || []) {
+        if (!i.werkbon || !i.medewerkerId || (i.datum && String(i.datum).slice(0, 10) !== d)) continue;
+        const w = perNummer.get(i.werkbon.nummer); if (!w || w.status === 'Vervallen') continue;
+        const st0 = Math.round((uur(i.startTijd ?? j.startTijd) ?? 7) * 60), e0 = Math.round((uur(i.eindTijd ?? j.eindTijd) ?? 15) * 60);
+        const pv = st0 - rh, pt = (e0 <= st0 ? e0 + 1440 : e0) + rt;
+        x.bon.push({ w, j, i, datum: d, pv, pt, reg: regVan(w) });
+      }
+    }
+    let ws = [...m.values()].map(x => {
+      x.dagen = [...x.dagen.entries()].sort((a, c) => a[0].localeCompare(c[0])).map(([datum, ks]) => ({ datum, ks }));
+      x.van = x.dagen[0].datum;
+      x.bon.forEach(o => { o.bt = bonTijden(o.reg); o.st = ikStaat(o); });
+      x.bon.sort((a, c) => a.datum.localeCompare(c.datum) || a.pv - c.pv || nl(a.w.mw, c.w.mw));
+      x.tel = {}; x.bon.forEach(o => { x.tel[o.st] = (x.tel[o.st] || 0) + 1; });
+      x.sig = x.bon.filter(o => o.st === 'open' && ikSignalen(o, x).length).length;
+      x.klaar = x.bon.length > 0 && x.bon.every(o => o.st === 'vast');
+      return x;
+    }).filter(x => x.bon.length);
+    if (b.alle) ws = ws.filter(x => !x.klaar);
+    return ws.sort((a, c) => a.van.localeCompare(c.van) || nl(a.wo.nummer || '~', c.wo.nummer || '~'));
+  }
+  const ikVast = o => !!((o.reg && o.reg.uren && o.reg.uren.vastOp) || o.w.status === 'Verwerkt');
+  function ikStaat(o) { if (ikVast(o)) return 'vast'; if (o.w.status === 'Aangemaakt' || o.w.status === 'Uitgereikt') return 'buiten'; if (!o.bt) return 'tik'; return 'open'; }
+  const IK_ST = { vast: ['✓ vastgesteld', 'ok'], open: ['controleren', 'klaar'], tik: ['nog digitaliseren', 'open'], buiten: ['nog niet binnen', 'wacht'] };
+  function ikVerschil(a, b) { let d = ((a - b) % 1440 + 1440) % 1440; if (d > 720) d -= 1440; return d; }
+  const ikTxt = d => (d > 0 ? '+' : '−') + dTxt(Math.abs(d));
+  const absMin = (datum, m) => Math.round(parseD(datum).getTime() / 6e4) + m;
+  function ikSignalen(o, x) {
+    const bt = o.bt; if (!bt) return []; const out = [];
+    const dv = ikVerschil(bt.v, o.pv), dt = ikVerschil(bt.t, o.pt);
+    if (Math.abs(dv) > 15) out.push({ n: Math.abs(dv) > 60 ? 2 : 1, t: `vertrek ${ikTxt(dv)} t.o.v. planning (${kTxt(o.pv)})` });
+    if (Math.abs(dt) > 15) out.push({ n: Math.abs(dt) > 60 ? 2 : 1, t: `terug ${ikTxt(dt)} t.o.v. planning (${kTxt(o.pt)})` });
+    for (const c of x.bon) {
+      if (c === o || c.j.id !== o.j.id || !c.bt) continue;
+      if (Math.abs(ikVerschil(bt.v, c.bt.v)) > 15 || Math.abs(ikVerschil(bt.t, c.bt.t)) > 15) out.push({ n: 1, t: `andere tijden dan ${c.w.mw} (${kTxt(c.bt.v)}–${kTxt(c.bt.t)})` });
+    }
+    if (bt.tot > 600) out.push({ n: 2, t: `lange dag: ${dTxt(bt.tot)}` });
+    if (!bt.pauze && bt.tot - bt.reis > 330) out.push({ n: 1, t: 'geen pauze geschreven' });
+    const mijn = { s: absMin(o.datum, bt.v), e: absMin(o.datum, bt.t) };
+    for (const y of ikLijst.cache || []) for (const c of y.bon) {
+      if (c === o || c.i.medewerkerId !== o.i.medewerkerId || !c.bt) continue;
+      const s2 = absMin(c.datum, c.bt.v), e2 = absMin(c.datum, c.bt.t);
+      if (mijn.s < e2 && s2 < mijn.e) out.push({ n: 2, t: `overlapt met ${c.w.nummer}` });
+    }
+    return out;
+  }
+  function ikStip(x, d) {
+    const bs = x.bon.filter(o => o.datum === d.datum), c = !bs.length ? 'nog' : bs.every(o => o.st === 'vast') ? 'ok' : bs.some(o => o.st === 'open') ? 'klaar' : bs.some(o => o.st === 'tik') ? 'open' : 'wacht';
+    return `<span class="wlstip wl-${c}" title="${esc(dagVol(d.datum))}">${esc(DAG[parseD(d.datum).getDay()].slice(0, 2))}</span>`;
+  }
+  const woKop = o => o.korteWerkomschrijving || o.omschrijving || '';
+  function inkoopHTML() {
+    if (!data.ik || data.ik.key !== ikBereik().van + '|' + ikBereik().tot) { setTimeout(() => laadInkoop(), 0); return '<div class="panel"><div class="empty">Inkoop laden…</div></div>'; }
+    if (data.ik.fout) return `<div class="panel"><div class="empty">${esc(data.ik.fout)}</div></div>`;
+    ikLijst.cache = null; const ws = ikLijst(); ikLijst.cache = ws; const b = ikBereik();
+    ws.forEach(x => { x.sig = x.bon.filter(o => o.st === 'open' && ikSignalen(o, x).length).length; });
+    if (ui.ikWO) { const i = ws.findIndex(x => x.key === ui.ikWO); if (i >= 0) return ikWoHTML(ws, i); ui.ikWO = null; }
+    const bon = ws.flatMap(x => x.bon), vast = bon.filter(o => o.st === 'vast').length;
+    return `<div class="panel">${weekBar('ik', ws.length, ws.length === 1 ? 'werkopdracht' : 'werkopdrachten')}
+    <div class="wbstrook ${vast < bon.length ? 'open' : 'klaar'}"><span><b>Inkoop vaststellen</b><br><span class="hint">Per werkopdracht de geschreven tijden van elke werkbon naast de planning en de collega's. Klopt het, dan stel je de inkoop vast: die uren gaan naar loon en self-bill.</span></span><span class="wbstrook-tel"><b>${vast}</b> van <b>${bon.length}</b> bonnen vastgesteld</span></div>
+    ${data.ik.laden ? '<div class="empty">Laden…</div>' : ws.length ? `<div class="wllijst">${ws.map(x => {
+      const st = x.klaar ? 'ok' : x.tel.open ? 'klaar' : x.tel.tik ? 'open' : 'wacht', kop = woKop(x.wo);
+      return `<button class="wlrij wlr-${st}" data-act="ikopen" data-k="${esc(x.key)}"><span class="wlwo"><span class="wonr">${esc(x.wo.nummer || 'Losse klus')}</span><b>${esc(x.wo.klant || '')}</b>${kop ? `<small>${esc(kop)}</small>` : ''}</span>
+        <span class="wlstippen">${x.dagen.map(d => ikStip(x, d)).join('')}</span>
+        <span class="wlinfo">${x.bon.length} bon${x.bon.length === 1 ? '' : 'nen'}<small>${x.klaar ? '✓ inkoop vast' : [x.tel.open ? x.tel.open + ' controleren' : '', x.sig ? x.sig + ' met signaal' : '', x.tel.tik ? x.tel.tik + ' nog digitaliseren' : '', x.tel.buiten ? x.tel.buiten + ' niet binnen' : ''].filter(Boolean).join(' · ')}</small></span><span class="wlpijl" aria-hidden="true">›</span></button>`;
+    }).join('')}</div>
+      <p class="hint wllegenda"><span class="wlstip wl-klaar">ma</span> controleren <span class="wlstip wl-open">ma</span> nog digitaliseren <span class="wlstip wl-wacht">ma</span> niet binnen <span class="wlstip wl-ok">ma</span> inkoop vast</p>` : `<div class="empty">${b.alle ? 'Alle inkoop is vastgesteld.' : 'Geen werkbonnen in deze week.'}</div>`}</div>`;
+  }
+  function ikWoHTML(ws, i) {
+    const x = ws[i], volg = ws.slice(i + 1).concat(ws.slice(0, i)).find(y => !y.klaar && y.key !== x.key), kan = magAfronden() && stapRecht('inkoop') === 'bewerk';
+    const rijen = x.bon.map(o => ({ ...o, sig: o.st === 'open' || o.st === 'vast' ? ikSignalen(o, x) : [] }));
+    const open = rijen.filter(o => o.st === 'open'), zonder = open.filter(o => !o.sig.length);
+    const u = o => (o.reg && o.reg.uren) || {};
+    const conflict = ui.ikConflict;
+    const ti = (o, f) => `<input id="ik_${o.w.id}_${f}" class="tijdin uki" data-uk="${o.w.id}|${f}" value="${esc(u(o)[f] ?? '')}" placeholder="uu:mm" inputmode="numeric" ${o.st !== 'open' || !kan ? 'disabled' : ''} aria-label="${esc(f)}">`;
+    const mi = o => `<input id="ik_${o.w.id}_pauze" class="tijdin uki ikmin" data-uk="${o.w.id}|pauze" value="${esc(o.reg && o.reg.pauzeMin != null ? o.reg.pauzeMin : '')}" placeholder="0" inputmode="numeric" ${o.st !== 'open' || !kan ? 'disabled' : ''} aria-label="pauze">`;
+    let vorigeDag = '';
+    const body = rijen.map(o => {
+      const aanp = u(o).inkoopMin != null && u(o).inkoopMin !== '', iMin = o.st === 'vast' && u(o).vastMin != null ? u(o).vastMin : aanp ? +u(o).inkoopMin : (o.bt ? o.bt.tot : null), niv = o.sig.reduce((a, z) => Math.max(a, z.n), 0);
+      const dagkop = o.datum !== vorigeDag ? `<tr class="ikdag"><td colspan="11">${esc(langeDatum(o.datum))}</td></tr>` : ''; vorigeDag = o.datum;
+      const heropen = kan && u(o).vastOp && o.w.status !== 'Verwerkt';
+      return dagkop + `<tr class="ikrij ik-${o.st} ${niv === 2 ? 'ik-rood' : niv === 1 ? 'ik-oranje' : ''}" data-ukbon="${o.w.id}">
+      <td><b>${esc(o.w.mw)}</b><small class="num">${esc(o.w.nummer)}</small></td>
+      <td class="nw num ikplan">${kTxt(o.pv)}–${kTxt(o.pt)}</td>
+      ${o.st === 'tik' || o.st === 'buiten' ? `<td colspan="6"><span class="chip ikst-${IK_ST[o.st][1]}">${IK_ST[o.st][0]}</span>${o.st === 'tik' && stapRecht('binnen') === 'bewerk' ? ` <button class="btn sm" data-wbtijd="${o.w.id}">Digitaliseren</button>` : ''}</td>`
+        : `<td>${ti(o, 'vertrek')}</td><td>${ti(o, 'aankomst')}</td><td>${ti(o, 'vertrekWerk')}</td><td>${ti(o, 'terug')}</td><td class="r">${mi(o)}</td><td class="r num">${o.bt ? dTxt(o.bt.reis) : '—'}</td>`}
+      <td class="r">${o.st === 'open' && kan ? `<input id="ik_${o.w.id}_inkoopMin" class="tijdin uki ${aanp ? 'aanp' : ''}" data-ukd="${o.w.id}|inkoopMin" value="${aanp ? dTxt(iMin) : ''}" placeholder="${o.bt ? dTxt(o.bt.tot) : 'u:mm'}" aria-label="Inkoopuren">${aanp ? `<input id="ik_${o.w.id}_inkoopReden" class="uki ivreden ${u(o).inkoopReden ? '' : 'fout'}" data-uk="${o.w.id}|inkoopReden" value="${esc(u(o).inkoopReden || '')}" placeholder="Reden *" aria-label="Reden">` : ''}` : `<b class="num">${iMin != null ? dTxt(iMin) : '—'}</b>`}</td>
+      <td class="iksig">${o.sig.length ? o.sig.map(z => `<span class="iks iks-${z.n}">${esc(z.t)}</span>`).join('') : o.bt ? '<span class="iks iks-0">✓ klopt met planning</span>' : ''}</td>
+      <td class="r nw">${o.st === 'vast' ? `<span class="chip ikst-ok" title="${esc(u(o).vastOp ? 'door ' + (u(o).vastDoor || '') + ' op ' + String(u(o).vastOp).slice(0, 10) : 'bon is verwerkt')}">✓ vast</span>${heropen ? ` <button class="btn link sm" data-act="ikheropen" data-id="${o.w.id}">heropen</button>` : ''}` : o.st === 'open' && kan ? `<button class="btn sm primary" data-act="ikvast" data-id="${o.w.id}">Vaststellen</button>` : ''}</td></tr>`;
+    }).join('');
+    const eind = x.klaar ? `<div class="wbstrook klaar wleind"><span><b>✓ Inkoop van deze werkopdracht staat vast</b><br><span class="hint">Volgende stap: Verkoop.</span></span><span class="acties">${volg ? `<button class="btn primary" data-act="ikopen" data-k="${esc(volg.key)}">Volgende werkopdracht ▶</button>` : ''}${stapRecht('verkoop') !== 'geen' ? '<button class="btn" data-act="wbview" data-v="werk">Naar Verkoop</button>' : ''}</span></div>` : '';
+    const conflictHTML = conflict ? `<div class="wbwijz groot">⚠ ${esc(conflict.tekst)} <button class="btn sm primary" data-act="ikopnieuw">Mijn wijziging opnieuw toepassen</button> <button class="btn sm" data-act="ikweg">Nieuwste behouden</button></div>` : '';
+    const kop = woKop(x.wo);
+    return `<div class="panel"><div class="wlkop"><button class="btn sm" data-act="ikterug">◀ Inkoop</button><div><span class="wonr">${esc(x.wo.nummer || 'Losse klus')}</span> <b>${esc(x.wo.klant || '')}</b>${kop ? ` <span class="hint">· ${esc(kop)}</span>` : ''}<small>Werkopdracht ${i + 1} van ${ws.length} · ${x.bon.length} werkbonnen</small></div>${volg ? `<button class="btn sm" data-act="ikopen" data-k="${esc(volg.key)}">Volgende ▶</button>` : ''}</div>
+    ${eind}${conflictHTML}${kan ? '' : '<p class="hint">Alleen de bedrijfsleider, administratie of hoofdadministratie (met Bewerken op Inkoop) wijzigt tijden en stelt de inkoop vast.</p>'}
+    <div class="scroll"><table class="uktab iktab"><thead><tr><th>Medewerker · werkbon</th><th>Gepland</th><th>Vertrek vestiging</th><th>Aankomst werk</th><th>Vertrek werk</th><th>Terug vestiging</th><th class="r">Pauze <small>min</small></th><th class="r">Reis</th><th class="r">Inkoop uren</th><th>Controle</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+    <p class="hint">Alle velden zijn aan te passen zolang de bon niet is vastgesteld. Typ tijden als 0730 of 07:30. Inkoop uren is standaard vertrek tot terug min pauze; wijkt de inkoop af, dan is een reden verplicht. Tijdregistratie of GPS van de bus kan later als extra controle worden gekoppeld.</p>
+    ${kan && open.length ? `<div class="ivbalk"><span><b>${open.length}</b> te controleren${zonder.length < open.length ? ` · <b>${open.length - zonder.length}</b> met signaal` : ''}</span><span class="acties">${zonder.length ? `<button class="btn" data-act="ikvast" data-id="${esc(zonder.map(o => o.w.id).join('|'))}">${zonder.length === open.length ? 'Alles vaststellen' : zonder.length + ' zonder signaal vaststellen'}</button>` : ''}${zonder.length < open.length ? `<button class="btn primary" data-act="ikvast" data-id="${esc(open.map(o => o.w.id).join('|'))}">Alle ${open.length} vaststellen</button>` : ''}</span></div>` : ''}
+    <details class="ivweg ikrap"><summary>Urenrapport per medewerker (week)</summary>${ikRapportHTML(x)}</details>${x.klaar ? '' : eind}</div>`;
+  }
+  /* urenrapport: inkoop-uren per medewerker per dag (kosten volgen bij Verkoop en Self-bill) */
+  function ikRapportHTML(x) {
+    const per = new Map();
+    x.bon.forEach(o => { if (!per.has(o.w.mw)) per.set(o.w.mw, { naam: o.w.mw, dag: new Map(), min: 0 }); const p = per.get(o.w.mw), u = (o.reg && o.reg.uren) || {};
+      const m = o.st === 'vast' && u.vastMin != null ? u.vastMin : u.inkoopMin != null ? +u.inkoopMin : o.bt ? o.bt.tot : 0; p.dag.set(o.datum, (p.dag.get(o.datum) || 0) + m); p.min += m; });
+    const rs = [...per.values()].sort((a, b) => nl(a.naam, b.naam));
+    return `<div class="ivblok"><div class="ukkop"><h4>Inkoop · urenrapport per medewerker</h4><span class="hint">echte uren van de bonnen · voor loon, self-bill ZZP en controle inhuur</span></div>
+    ${rs.length ? `<div class="scroll"><table class="uktab ivtab"><thead><tr><th>Medewerker</th>${x.dagen.map(d => `<th class="r">${esc(datumKort(d.datum))}</th>`).join('')}<th class="r">Week</th></tr></thead><tbody>
+    ${rs.map(p => `<tr><td><b>${esc(p.naam)}</b></td>${x.dagen.map(d => `<td class="r num">${p.dag.has(d.datum) ? dTxt(p.dag.get(d.datum)) : '<span class="hint">—</span>'}</td>`).join('')}<td class="r num"><b>${dTxt(p.min)}</b></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">Nog geen werkbonnen met uren.</div>'}</div>`;
+  }
+  /* tijden wijzigen: volledige waarden van de bon met de nieuwe waarde, If-Match op de registratie */
+  function ikWaarden(reg) { const u = reg.uren || {}; return { vertrek: u.vertrek || '', aankomst: u.aankomst || '', vertrekWerk: u.vertrekWerk || '', terug: u.terug || '', pauze: reg.pauzeMin == null ? '' : String(reg.pauzeMin), inkoopMin: u.inkoopMin == null ? '' : u.inkoopMin, inkoopReden: u.inkoopReden || '' }; }
+  async function ikZet(id, veld, waarde) {
+    const e = data.dig.get(id), reg = e && e.reg; if (!reg) return;
+    const w = ikWaarden(reg);
+    if (veld === 'inkoopMin') { const m = String(waarde).trim() ? tMin(waarde) : null; if (String(waarde).trim() && m == null) { toast('Typ inkoopuren als 7:45 of 0745', true); render(); return; } w.inkoopMin = m == null ? '' : m; }
+    else if (veld === 'pauze') { const m = String(waarde).trim() === '' ? '' : Math.round(+String(waarde).replace(',', '.')); if (m !== '' && !(m >= 0 && m <= 1440)) { toast('Pauze in minuten', true); render(); return; } w.pauze = m === '' ? '' : String(m); }
+    else if (veld === 'inkoopReden') w.inkoopReden = waarde;
+    else { const m = String(waarde).trim() ? tMin(waarde) : null; if (String(waarde).trim() && m == null) { toast('Typ een tijd als 0730 of 07:30', true); render(); return; } w[veld] = m == null ? '' : kTxt(m); }
+    await ikSchrijf(id, w, reg.version);
+  }
+  async function ikSchrijf(id, w, versie) {
+    const t = x => x ? x + ':00' : null;
+    if (!!w.vertrek !== !!w.terug) { toast('Vul vertrek én terug in', true); render(); return; }
+    const body = { vertrek: t(w.vertrek), aankomst: t(w.aankomst), vertrekWerk: t(w.vertrekWerk), terug: t(w.terug), pauzeMin: w.pauze === '' ? null : +w.pauze,
+      inkoopMin: w.inkoopMin === '' || w.inkoopMin == null ? null : +w.inkoopMin, inkoopReden: w.inkoopReden || null };
+    ui.busy = true;
+    try {
+      const res = await ctx.request('/api/planning/werkbonnen/' + id + '/uren', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' }, body: JSON.stringify(body) });
+      zetRegistratie(id, res); ui.ikConflict = null;
+    } catch (error) {
+      if (error.status === 412) { await laadDigitaal(); ui.ikConflict = { id, w, tekst: 'Deze werkbon is intussen door iemand anders gewijzigd. Hieronder de nieuwste tijden; je wijziging is bewaard.' }; }
+      else toast(error.status === 409 ? 'De inkoop van deze bon staat al vast.' : 'Opslaan mislukt: ' + error.message, true);
+    } finally { ui.busy = false; render(); }
+  }
+  function zetRegistratie(id, res) {
+    const e = data.dig.get(id) || { tel: null }; e.reg = normReg(res.registratie); data.dig.set(id, e);
+    const w = data.slips.find(x => x.id === id); if (w && res.status) w.status = UI_STATUS[res.status] || w.status;
+  }
+  async function ikVaststellen(ids) {
+    const bonnen = ids.map(id => ({ id, version: ((data.dig.get(id) || {}).reg || {}).version })).filter(b => b.version);
+    if (!bonnen.length) return;
+    ui.busy = true;
+    try {
+      const uit = await ctx.request('/api/planning/werkbonnen/inkoop/vaststellen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bonnen }) });
+      const ok = uit.filter(x => x.ok), fout = uit.filter(x => !x.ok);
+      uit.forEach(x => { if (x.registratie) zetRegistratie(x.id, { registratie: x.registratie }); });
+      const nr = id => (data.slips.find(w => w.id === id) || {}).nummer || '';
+      toast(ok.length ? `Inkoop vastgesteld voor ${ok.length} bon${ok.length === 1 ? '' : 'nen'}${fout.length ? ' · ' + fout.map(x => nr(x.id) + ': ' + x.reden).join(', ') : ''}` : fout.map(x => nr(x.id) + ': ' + x.reden).join(', ') || 'Niets vast te stellen', !ok.length);
+      if (fout.some(x => x.reden === 'intussen gewijzigd')) await laadDigitaal();
+    } catch (error) { toast('Vaststellen mislukt: ' + error.message, true); }
+    finally { ui.busy = false; render(); }
+  }
+  async function ikHeropen(id) {
+    const reg = (data.dig.get(id) || {}).reg; if (!reg) return;
+    try {
+      const res = await ctx.request('/api/planning/werkbonnen/' + id + '/inkoop/heropen', { method: 'POST', headers: { 'If-Match': '"' + reg.version + '"' } });
+      zetRegistratie(id, res); toast(((data.slips.find(w => w.id === id) || {}).nummer || 'Bon') + ' heropend');
+    } catch (error) {
+      if (error.status === 412) { await laadDigitaal(); toast('Intussen gewijzigd; de nieuwste stand staat er nu. Probeer opnieuw.', true); }
+      else toast(error.status === 409 ? 'Deze bon is al verwerkt: heropen eerst de dag in Verkoop.' : 'Heropenen mislukt: ' + error.message, true);
+    }
+    render();
+  }
+
   /* Rechten per stap (Lijsten › Rollen & rechten): geen = stap niet zichtbaar, bekijk = alleen lezen. */
   const tabVan = v => v === 'printen' || v === 'alle' ? 'maak' : v === 'inleveren' ? 'binnen' : v === 'uren' || v === 'werk' ? 'verkoop' : v;
   const stapRecht = k => (ctx && ctx.stappen ? ctx.stappen[k] : null) || (ctx && ctx.canEdit ? 'bewerk' : 'bekijk');
@@ -692,7 +906,7 @@
     if (stapRecht(tab) === 'geen') { ui.view = zichtbaar[0][4]; return paginaHTML(); }
     const nav = `<div class="wbtabs" role="tablist" style="--nst:${zichtbaar.length}">${zichtbaar.map(([k, n, l, sub, dv]) => `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
     const subNav = subs ? `<div class="wbsub" role="tablist">${subs.map(([v, l]) => `<button role="tab" data-act="wbview" data-v="${v}" aria-selected="${wv === v}">${esc(l)}${v === 'printen' && nHer ? ` <em>⚠ ${nHer}</em>` : ''}</button>`).join('')}</div>` : '';
-    const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : volgendeStapHTML(wv);
+    const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : wv === 'inkoop' ? inkoopHTML() : volgendeStapHTML(wv);
     const alleenLezen = stapRecht(tab) === 'bekijk'
       ? '<div class="robalk" role="status">👁 <b>Alleen bekijken</b> · je rol kan deze stap bekijken maar niet wijzigen.</div>' : '';
     return `${todoHTML()}${nav}${subNav}${alleenLezen}${inhoud}`;
@@ -784,7 +998,6 @@
     const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
     return w.start != null ? w.start - (uur(hit && hit.j.reisHeen) || 0) : null;
   }
-  const kTxt = m => pad(Math.floor((((m % 1440) + 1440) % 1440) / 60)) + ':' + pad((((m % 1440) + 1440) % 1440) % 60);
   const afwTxt = m => m % 60 ? `${Math.floor(m / 60)} uur ${m % 60} min` : `${m / 60} uur`;
   function tijdWarn(r, w, order) {
     const st = hmNaarUur(r && r.start), pv0 = vertrekVan(w, order); if (st == null || pv0 == null) return '';
@@ -909,6 +1122,14 @@
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
     }
     const a = d.act; if (!a) return;
+    if (a === 'ikopen') { ui.ikWO = d.k; ui.ikConflict = null; render(); window.scrollTo?.({ top: 0 }); return; }
+    if (a === 'ikterug') { ui.ikWO = null; ui.ikConflict = null; render(); return; }
+    if (a === 'wk') { const st = wkStand(d.k); ui.wk[d.k] = d.n === '0' ? maandag(vandaag()) : addDays(st === 'alle' ? maandag(vandaag()) : st, 7 * +d.n); render(); return; }
+    if (a === 'wkalle') { ui.wk[d.k] = wkStand(d.k) === 'alle' ? maandag(vandaag()) : 'alle'; render(); return; }
+    if (a === 'ikvast') { if (!ui.busy) await ikVaststellen(String(d.id).split('|').filter(Boolean)); return; }
+    if (a === 'ikheropen') { await ikHeropen(d.id); return; }
+    if (a === 'ikopnieuw' && ui.ikConflict) { const c = ui.ikConflict, reg = (data.dig.get(c.id) || {}).reg; if (reg) await ikSchrijf(c.id, c.w, reg.version); return; }
+    if (a === 'ikweg') { ui.ikConflict = null; render(); return; }
     if (a === 'sluitmodal') { ui.modal = null; render(); }
     else if (a === 'tijdsave') await tijdOpslaan(!!d.volg);
     else if (a === 'explus' && ui.modal && ui.modal.type === 'tijd') { leesTijd(); ui.modal.reg.extra = [...(ui.modal.reg.extra || []), { omschr: '', aantal: '', eenheid: '' }]; render(); }
@@ -935,6 +1156,7 @@
 
   async function wijzigEvent(e) {
     const t = e.target, d = t.dataset || {};
+    if (d.uk || d.ukd) { const [id, veld] = String(d.uk || d.ukd).split('|'); await ikZet(id, veld, t.value); return; }
     if (t.id === 'wbst') { ui.filter.status = t.value; render(); return; }
     if (t.id === 'wbmw') { ui.filter.mw = t.value; render(); return; }
     if (d.retour) {
@@ -987,7 +1209,7 @@
 
   async function open(config) {
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}),
-      stappen: (await config.stappen) || null };
+      stappen: (await config.stappen) || null, afronden: (await config.afronden) === true };
     ctx.container.classList.add('wb-scope');
     koppel(ctx.container);
     ui.modal = null;
