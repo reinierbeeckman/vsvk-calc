@@ -65,6 +65,8 @@ create table if not exists planning_instellingen (
   constraint ck_planning_instellingen_loon check (loon_opslag between 0 and 150)
 );
 insert into planning_instellingen (id) values (1) on conflict (id) do nothing;
+-- Betaaltermijn van een self-bill ZZP zonder snelle betaling (dagen).
+alter table planning_instellingen add column if not exists sb_termijn integer not null default 30;
 
 create table if not exists planning_toeslagen (
   id varchar(30) primary key,

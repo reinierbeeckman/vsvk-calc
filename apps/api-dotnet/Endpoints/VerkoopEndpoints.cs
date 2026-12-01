@@ -56,7 +56,7 @@ public static class VerkoopEndpoints
       if (!MagVerkoop(user)) return Results.Forbid();
       return Uitslag(await repository.GoedkeurenAsync(werkopdrachtId, datum, request, ActorNaam(user), Actor(user), Branch(user),
         cancellationToken), http, dto => dto.Version);
-    }).WithSummary("Dag goedkeuren: uren en bedragen vast, bonnen op Verwerkt (versie in de body)")
+    }).WithSummary("Dag goedkeuren: regels en bedragen vast, bonnen op Verwerkt (versie in de body)")
       .Produces<UrenstaatDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412);
 
     group.MapPost("/verkoop/urenstaten/{werkopdrachtId:guid}/{datum}/heropen", async (Guid werkopdrachtId, DateOnly datum,
@@ -143,6 +143,7 @@ public static class VerkoopEndpoints
       case VerkoopMutatie.Conflict: return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
       case VerkoopMutatie.NietCompleet: return Results.Conflict("Nog niet compleet: " + result.Melding);
       case VerkoopMutatie.OpProforma: return Results.Conflict("Deze dag staat op een proforma: trek die eerst in.");
+      case VerkoopMutatie.OpSelfbill: return Results.Conflict("Uren van deze dag staan op een self-bill: trek die eerst in.");
       default: return Results.BadRequest("Controleer de invoer.");
     }
   }
