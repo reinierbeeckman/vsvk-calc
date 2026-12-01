@@ -154,7 +154,7 @@
       document.querySelector('#team-scherm').hidden = !showsTeam;
       document.querySelector('#beheer-panel').hidden = true;
       if (!showsTeam) window.VsvkTeam?.stop();
-      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkBoard || showsWorkSlips || showsTeam;
+      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkSlips || showsTeam;
       const showsPlanningPage = section === 'Overzicht';
       document.querySelector('#planbord-panel').hidden = true;
       document.querySelector('#planning-pages-panel').hidden = !showsPlanningPage;
@@ -172,6 +172,7 @@
         return;
       }
       if (showsWorkBoard) {
+        document.querySelector('#description').textContent = 'Mensen en materieel inplannen op de klussen van de gekozen periode.';
         window.VsvkPlanbord.open({
           container: document.querySelector('#planbord-scherm'), request, canEdit: boardPermissions,
           navigate: (target, extra) => showSection(target, extra || {}), date: options.date
