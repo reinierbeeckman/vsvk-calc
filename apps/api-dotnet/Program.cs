@@ -33,6 +33,9 @@ builder.Services.AddScoped<VestigingRepository>();
 builder.Services.AddScoped<ArtikelRepository>();
 builder.Services.AddScoped<PlanningRepository>();
 builder.Services.AddScoped<TeamRepository>();
+builder.Services.AddSingleton<PlanningRechtenRepository>();
+builder.Services.AddSingleton<PlanningRechtenCache>();
+builder.Services.AddSingleton<PlanningInstellingenRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
 builder.Services.AddScoped<PlanningKlusWindowRepository>();
 builder.Services.AddScoped<PlanningCrewRepository>();
@@ -119,6 +122,13 @@ if (args.Contains("--migrate-team"))
 {
   var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
   await migrator.MigrateTeamAsync(app.Lifetime.ApplicationStopping);
+  return;
+}
+
+if (args.Contains("--migrate-planning-rechten"))
+{
+  var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
+  await migrator.MigratePlanningRechtenAsync(app.Lifetime.ApplicationStopping);
   return;
 }
 
@@ -363,6 +373,7 @@ app.MapPlanningBoardEndpoints();
 app.MapPlanningCrewEndpoints();
 app.MapPlanningTariffDetailEndpoints();
 app.MapTeamEndpoints();
+app.MapPlanningRechtenEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)

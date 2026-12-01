@@ -58,11 +58,30 @@ public static class VsvkRoles
   public static bool HasOrganizationWideAccess(ClaimsPrincipal user) =>
     user.IsInRole(Directie);
 
+  /*
+   * Planning: zodra de API de rechtenmatrix heeft geladen (KeycloakRealmRoleClaimsTransformation met
+   * PlanningRechtenCache, altijd zo in Program.cs) bepaalt alleen die matrix de toegang. De oude rollen hieronder
+   * gelden alleen nog voor hosts zonder die transformatie (tests met een eigen authenticatieschema).
+   */
   public static bool CanManagePlanning(ClaimsPrincipal user) =>
-    IsApplicationUser(user) && (user.IsInRole(Planning) || user.IsInRole(Directie));
+    IsApplicationUser(user) && (PlanningRechten.IsGeladen(user)
+      ? PlanningRechten.HeeftToegang(user)
+      : user.IsInRole(Planning) || user.IsInRole(Directie));
 
   public static bool CanEditWorkOrders(ClaimsPrincipal user) =>
-    IsApplicationUser(user) && user.IsInRole(Planning);
+    IsApplicationUser(user) && (PlanningRechten.IsGeladen(user)
+      ? PlanningRechten.Niveau(user, "wk.wo") == PlanningNiveau.Bewerk ||
+        PlanningRechten.Niveau(user, "pb.bord") == PlanningNiveau.Bewerk
+      : user.IsInRole(Planning));
+
+  /// <summary>Recht op een onderdeel van de planning; zonder geladen matrix alleen directie (oude regel).</summary>
+  public static bool HasPlanningRecht(ClaimsPrincipal user, string onderdeel, PlanningNiveau minimum) =>
+    IsApplicationUser(user) && (PlanningRechten.IsGeladen(user)
+      ? PlanningRechten.Niveau(user, onderdeel) >= minimum
+      : user.IsInRole(Directie));
+
+  public static bool IsPlanningBeheerder(ClaimsPrincipal user) =>
+    IsApplicationUser(user) && PlanningRechten.IsBeheerder(user);
 
   public static bool CanViewFinancialVestigingData(ClaimsPrincipal user) =>
     user.IsInRole(Directie) || user.IsInRole(Finance);
@@ -70,6 +89,20 @@ public static class VsvkRoles
   public static TeamAccess GetTeamAccess(ClaimsPrincipal user, TeamPermission permission)
   {
     if (!IsApplicationUser(user)) return TeamAccess.None;
+    if (PlanningRechten.IsGeladen(user))
+    {
+      return PlanningRechten.Niveau(user, permission switch
+      {
+        TeamPermission.Afwezigheid => "team.afw",
+        TeamPermission.Certificaten => "team.cert",
+        _ => "team.loon"
+      }) switch
+      {
+        PlanningNiveau.Bewerk => TeamAccess.Edit,
+        PlanningNiveau.Bekijk => TeamAccess.View,
+        _ => TeamAccess.None
+      };
+    }
     if (user.IsInRole(Directie)) return TeamAccess.Edit;
 
     return permission switch

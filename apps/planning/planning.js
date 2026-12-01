@@ -37,7 +37,39 @@
       render();
     });
     const planningPermissions = currentUser.then(user => user && user.permissions?.canEditPlanningRecords === true);
-    const workOrderPermissions = currentUser.then(user => user && user.permissions?.canEditWorkOrders === true);
+    /* Rechten in de planning: Keycloak-rol = rolnaam op Lijsten › Rollen & rechten (lowercase); hoogste recht telt. */
+    const mijnRechten = request('/api/planning/rechten/mij').catch(error => { console.error('Planningrechten ophalen mislukt:', error); return null; });
+    const recht = (rechten, id) => rechten?.beheerder ? 'bewerk' : rechten?.rechten?.[id] || 'geen';
+    const magBewerken = (...ids) => mijnRechten.then(rechten => ids.some(id => recht(rechten, id) === 'bewerk'));
+    const workOrderPermissions = magBewerken('wk.wo');
+    const boardPermissions = magBewerken('pb.bord');
+    const workSlipPermissions = magBewerken('wb.maak', 'wb.binnen');
+    const teamPermissions = mijnRechten.then(rechten => ({
+      canViewTeamAfwezigheid: recht(rechten, 'team.afw') !== 'geen', canEditTeamAfwezigheid: recht(rechten, 'team.afw') === 'bewerk',
+      canViewTeamCertificaten: recht(rechten, 'team.cert') !== 'geen', canEditTeamCertificaten: recht(rechten, 'team.cert') === 'bewerk'
+    }));
+    const SECTIE_ONDERDELEN = {
+      Overzicht: ['ov.taken'], Werkopdrachten: ['wk.wo'], Planbord: ['pb.bord'],
+      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert'], Lijsten: null
+    };
+    const BEHEER = ['instellingen', 'huisstijl', 'rollen'];
+    const lijstZichtbaar = (rechten, list) => list === 'huisstijl' ? true : list === 'rollen' ? rechten?.beheerder === true : recht(rechten, 'l.' + list) !== 'geen';
+    const sectieZichtbaar = (rechten, section) => !SECTIE_ONDERDELEN[section] || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen');
+    Promise.all([currentUser, mijnRechten]).then(([user, rechten]) => {
+      if (user) window.VsvkHeader?.setAccount(user.username || user.name, rechten?.rollen || []);
+    });
+    mijnRechten.then(rechten => {
+      document.querySelectorAll('[data-section]').forEach(button => { button.hidden = !sectieZichtbaar(rechten, button.dataset.section); });
+      document.querySelectorAll('[data-list]').forEach(button => { button.hidden = !lijstZichtbaar(rechten, button.dataset.list); });
+      if (!sectieZichtbaar(rechten, currentSection)) {
+        const eerste = Object.keys(SECTIE_ONDERDELEN).find(section => sectieZichtbaar(rechten, section));
+        return showSection(eerste);
+      }
+      if (currentSection === 'Lijsten' && !lijstZichtbaar(rechten, current)) {
+        const eerste = [...document.querySelectorAll('[data-list]')].find(button => !button.hidden);
+        if (eerste) load(eerste.dataset.list);
+      }
+    });
     const drafts = new Map();
     const notices = new Map();
     const statusConflicts = new Map();
@@ -92,6 +124,7 @@
       document.querySelector('#planbord-scherm').hidden = !showsWorkBoard;
       document.querySelector('#werkbonnen-scherm').hidden = !showsWorkSlips;
       document.querySelector('#team-scherm').hidden = !showsTeam;
+      document.querySelector('#beheer-panel').hidden = true;
       if (!showsTeam) window.VsvkTeam?.stop();
       document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkBoard || showsWorkSlips || showsTeam;
       const showsPlanningPage = section === 'Overzicht';
@@ -112,14 +145,14 @@
       }
       if (showsWorkBoard) {
         window.VsvkPlanbord.open({
-          container: document.querySelector('#planbord-scherm'), request, canEdit: workOrderPermissions,
+          container: document.querySelector('#planbord-scherm'), request, canEdit: boardPermissions,
           navigate: (target, extra) => showSection(target, extra || {}), date: options.date
         });
         return;
       }
       if (showsWorkSlips) {
         window.VsvkWerkbonnen.open({
-          container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workOrderPermissions,
+          container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workSlipPermissions,
           navigate: (target, extra) => showSection(target, extra || {}), view: options.view
         });
         return;
@@ -128,7 +161,7 @@
         window.VsvkTeam.open({
           container: document.querySelector('#team-scherm'), request,
           navigate: (target, extra) => showSection(target, extra || {}),
-          permissions: currentUser.then(user => user?.permissions || {})
+          permissions: teamPermissions
         });
         return;
       }
@@ -156,6 +189,8 @@
       document.querySelector('#description').textContent = definition.description || 'Dit onderdeel van de planning wordt later gekoppeld.';
       document.querySelectorAll('[data-list]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.list === list)));
       document.querySelector('#list-panel').hidden = !definition.path;
+      const showsBeheer = BEHEER.includes(list);
+      document.querySelector('#beheer-panel').hidden = !showsBeheer;
       document.querySelector('#planbord-panel').hidden = true;
       document.querySelector('#werkopdrachten-panel').hidden = true;
       document.querySelector('#planbord-scherm').hidden = true;
@@ -164,6 +199,11 @@
       window.VsvkTeam?.stop();
       document.querySelector('#global-pagehead').hidden = false;
       document.querySelector('#planning-pages-panel').hidden = true;
+      if (showsBeheer) {
+        document.querySelector('#description').textContent = window.VsvkBeheer.UITLEG[list];
+        window.VsvkBeheer.open({ view: list, container: document.querySelector('#beheer-panel'), request, rechten: mijnRechten });
+        return;
+      }
       if (!definition.path) return;
       const add = document.querySelector('#add');
       add.textContent = '+ ' + definition.singular; add.disabled = true; add.title = 'Nog niet beschikbaar';

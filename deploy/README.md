@@ -192,3 +192,9 @@ Images:
 - `ghcr.io/<owner>/vsvk-calc-bff:<tag>`
 - `ghcr.io/<owner>/vsvk-calc-api:<tag>`
 - `ghcr.io/<owner>/vsvk-keycloak:<tag>` (bevat het VSVK-login-thema)
+
+### Rollen & rechten van de planning (Keycloak)
+
+De planning gebruikt de rechtenmatrix van Lijsten › Rollen & rechten. Een gebruiker krijgt een planningrol als hij in Keycloak een realmrol heeft die, in kleine letters, exact gelijk is aan de rolnaam in die matrix: `beheerder`, `planner`, `bonnen maker`, `bedrijfsleider`, `administratie`, `hoofdadministratie`, `basis` (en eventueel zelf toegevoegde rollen). Bij meerdere rollen geldt per onderdeel het hoogste recht; de beheerder mag altijd alles en is de enige die het scherm Rollen & rechten ziet. De API zet de rechten bij elk verzoek als eigen claims (cache van 30 seconden) en controleert planbord, werkopdrachten, team en lijstdetails daarop; zonder passende rol is er geen toegang tot de planning. Calculatie & offerte en het vestigingsbereik (`directie` ziet alle vestigingen) blijven op de bestaande Keycloak-rollen. In Development met `DevelopmentAccess:Enabled` krijgt de rol `development` beheerdersrechten in de planning.
+
+De tabellen `planning_rollen`, `planning_rol_rechten`, `planning_rechten_meta`, `planning_instellingen` en `planning_toeslagen` horen bij de volledige `--migrate`; op een bestaande database: `--profile migrate run --rm --no-deps migrate --migrate-planning-rechten`. Voer die migratie uit vóór de nieuwe API live gaat, anders heeft niemand rechten in de planning. Wijzigingen in rechten en instellingen vereisen `If-Match` (ETag uit de GET).

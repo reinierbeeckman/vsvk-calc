@@ -25,7 +25,7 @@ class Element {
 }
 
 function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} }) {
-  const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
+  const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'instellingen', 'huisstijl', 'rollen'].map(list => new Element({ list }));
   const sections = [new Element({ section: 'Lijsten' }), new Element({ section: 'Werkopdrachten' }), new Element({ section: 'Planbord' })];
@@ -51,7 +51,7 @@ function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} 
       return { ok: true, json: async () => result };
     }
     const data = url === '/api/planning/klanten' ? [{ id: 1, actief: true, debiteurnummer: '1001', bedrijfsnaam: 'Klant Een', telefoon: '010', plaats: 'Delft' }]
-      : url === '/api/planning/klanten/1' ? await detailResponse() : url === '/api/planning/klanten/1/tarieven' ? { eTag: '"1"', afwijkingen: [], historischeTarieven: [] } : fixtures[url] || [];
+      : url === '/api/planning/rechten/mij' ? (fixtures[url] || { rollen: ['Beheerder'], beheerder: true, rechten: {} }) : url === '/api/planning/klanten/1' ? await detailResponse() : url === '/api/planning/klanten/1/tarieven' ? { eTag: '"1"', afwijkingen: [], historischeTarieven: [] } : fixtures[url] || [];
     return { ok: true, json: async () => data };
   };
   const boardOpens = [];
@@ -627,4 +627,16 @@ test('opnieuw toepassen bewaart wijzigingen van een ander bij ongewijzigde funct
   await save.events.click();
   assert.equal(writes[1].headers['If-Match'], '"2"');
   assert.deepEqual(JSON.parse(writes[1].body), { afwijkingen: [{ functieId: 1, tarief: 55 }, { functieId: 2, tarief: 75 }] });
+});
+
+test('tabbladen en lijsten volgen de planningrechten uit Keycloak-rollen', async () => {
+  const view = setup(async () => ({}), {
+    '/api/planning/rechten/mij': { rollen: ['Planner'], beheerder: false,
+      rechten: { 'wk.wo': 'bewerk', 'pb.bord': 'bewerk', 'l.medewerkers': 'bekijk', 'l.klanten': 'geen', 'l.instellingen': 'geen' } }
+  });
+  await flush(); await flush();
+  const zichtbaar = view.lists.filter(element => !element.hidden).map(element => element.dataset.list);
+  assert.deepEqual(zichtbaar, ['medewerkers', 'huisstijl']);
+  assert.deepEqual(view.sections.map(element => [element.dataset.section, element.hidden]),
+    [['Lijsten', false], ['Werkopdrachten', false], ['Planbord', false]]);
 });

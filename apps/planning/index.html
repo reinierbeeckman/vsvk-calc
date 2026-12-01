@@ -12,9 +12,10 @@
   <link rel="stylesheet" href="/planning/planbord-scherm.css">
   <link rel="stylesheet" href="/planning/werkbonnen-scherm.css">
   <link rel="stylesheet" href="/planning/team-scherm.css">
+  <link rel="stylesheet" href="/planning/beheer-scherm.css">
 </head>
 <body>
-  <div data-vsvk-header data-application="planning" data-title="Planning mensen &amp; materieel"><nav class="tabs" aria-label="Planning onderdelen"><button type="button" data-section="Overzicht">Overzicht</button><button type="button" data-section="Werkopdrachten">Werkopdrachten</button><button type="button" data-section="Planbord">Planbord</button><button type="button" data-section="Werkbonnen">Werkbonnen</button><button type="button" data-section="Team">Team</button><button type="button" data-section="Lijsten" aria-selected="true">Lijsten</button></nav></div>
+  <div data-vsvk-header data-account="external" data-application="planning" data-title="Planning mensen &amp; materieel"><nav class="tabs" aria-label="Planning onderdelen"><button type="button" data-section="Overzicht">Overzicht</button><button type="button" data-section="Werkopdrachten">Werkopdrachten</button><button type="button" data-section="Planbord">Planbord</button><button type="button" data-section="Werkbonnen">Werkbonnen</button><button type="button" data-section="Team">Team</button><button type="button" data-section="Lijsten" aria-selected="true">Lijsten</button></nav></div>
   <script src="/shared/header.js"></script>
   <div class="vsvk-loading-status" data-vsvk-loading-status role="status" aria-live="polite"></div>
   <script src="/shared/loading.js"></script>
@@ -26,6 +27,7 @@
       <p class="hint" id="list-hint">Nieuwe records, import en export zijn nog niet beschikbaar.</p><p id="message" role="status" aria-live="polite"></p>
       <div class="scroll"><table class="list std"><thead id="head"></thead><tbody id="body"></tbody></table></div><div id="empty" class="empty" hidden></div>
     </section>
+    <section id="beheer-panel" hidden></section>
     <section id="planning-pages-panel" hidden></section>
     <section id="planbord-panel" hidden></section>
     <section id="werkopdrachten-panel" hidden></section>
@@ -40,6 +42,7 @@
   <script src="/planning/planbord-scherm.js"></script>
   <script src="/planning/werkbonnen-scherm.js"></script>
   <script src="/planning/team-scherm.js"></script>
+  <script src="/planning/beheer-scherm.js"></script>
   <script src="/planning/planning-pages.js"></script>
   <script src="/planning/planning.js"></script>
 </body>

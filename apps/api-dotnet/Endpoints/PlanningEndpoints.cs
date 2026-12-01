@@ -38,7 +38,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = supplier.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(supplier);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bekijk)))
       .WithSummary("Leveranciergegevens ophalen")
       .Produces<PlanningSupplierDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -60,7 +60,7 @@ public static class PlanningEndpoints
       {
         return Results.Conflict("Dit crediteurnummer bestaat al.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bewerk)))
       .WithSummary("Leverancier toevoegen voor ontwikkeling")
       .Produces<PlanningSupplierDetailDto>(201).Produces(400).Produces(401).Produces(403).Produces(409);
 
@@ -87,7 +87,7 @@ public static class PlanningEndpoints
       {
         return Results.BadRequest("Dit crediteurnummer bestaat al.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bewerk)))
       .WithSummary("Leverancier opslaan met If-Match")
       .Produces<PlanningSupplierDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -99,7 +99,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = customer.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(customer);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bekijk)))
       .WithSummary("Klant met contactpersonen ophalen")
       .Produces<PlanningCustomerDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -123,7 +123,7 @@ public static class PlanningEndpoints
       {
         return Results.Conflict("Dit debiteurnummer bestaat al.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bewerk)))
       .WithSummary("Klant toevoegen voor ontwikkeling")
       .Produces<PlanningCustomerDetailDto>(201).Produces(400).Produces(401).Produces(403).Produces(409);
 
@@ -156,7 +156,7 @@ public static class PlanningEndpoints
       {
         return Results.BadRequest("Debiteurnummer bestaat al of er zijn meerdere standaardbestellers.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bewerk)))
       .WithSummary("Klant en contactpersonen opslaan met If-Match")
       .Produces<PlanningCustomerDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -173,7 +173,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = price.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(price);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.tarieven", PlanningNiveau.Bekijk)))
       .WithSummary("Standaardtariefprijs ophalen")
       .Produces<PlanningStandardPriceDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -190,7 +190,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = price.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(price);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.tarieven", PlanningNiveau.Bewerk)))
       .WithSummary("Standaardtariefprijs opslaan met If-Match")
       .Produces<PlanningStandardPriceDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -202,7 +202,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = rates.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(rates);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bekijk)))
       .WithSummary("Afwijkende klanttarieven ophalen")
       .Produces<PlanningCustomerRatesDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -223,7 +223,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = saved.Rates.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(saved.Rates);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bewerk)))
       .WithSummary("Afwijkende klanttarieven opslaan met If-Match")
       .Produces<PlanningCustomerRatesDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
