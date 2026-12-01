@@ -318,7 +318,7 @@
         <td class="nw acties">${w.open > 0 ? '<button class="btn sm primary" disabled title="Automatisch invullen is nog niet beschikbaar">Invullen</button>' : ''}<button class="btn sm" data-werkplan="${esc(w.id)}">Planbord</button>${kan ? `<button class="btn sm" data-werkedit="${esc(w.id)}">Bewerken</button>` : `<button class="btn sm" data-werkedit="${esc(w.id)}">Bekijken</button>`}</td>
       </tr>`;
     };
-    return `<div class="pagehead"><h1>Werkopdrachten</h1></div>
+    return `<div class="pagehead"><h1>Werkopdrachten</h1><p>Aanvragen van klanten vastleggen, plannen en opvolgen.</p></div>
     <div class="panel">
       <div class="filters">${kan ? '<button class="btn primary" data-act="nieuwwerk">+ Nieuwe werkopdracht</button>' : ''}<button class="btn" disabled title="Aanvragen uit e-mail inlezen is nog niet beschikbaar">✉ Aanvraag uit mail</button><details class="menu"><summary class="btn">Meer ▾</summary><div class="menu-pop"><button disabled title="Nog niet beschikbaar">Snelle klus<small>Direct op het planbord · krijgt een WO-nummer</small></button><button disabled title="Nog niet beschikbaar">Werkbon achteraf<small>Spoedklus die al gedaan is</small></button></div></details><input type="search" id="werkq" placeholder="Zoek op nummer, projectnr, klant of besteller…" value="${esc(ui.q)}" aria-label="Zoeken">${st === 'alle' && !q ? `<span class="swl"><button class="sw" role="switch" aria-checked="${oud}" data-act="werkoud" aria-label="Afgelopen werkopdrachten tonen"></button>Afgelopen tonen</span>` : ''}</div>
       ${ui.fout ? `<p class="foutmelding" role="alert">${esc(ui.fout)}</p>` : ''}
