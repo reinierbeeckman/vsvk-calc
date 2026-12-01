@@ -557,6 +557,47 @@
         if (sequence === detailNumber && detail.open) content.textContent = 'Gegevens ophalen mislukt: ' + error.message;
       } finally { finishLoading(); }
     }
+    /* Contract & tarief (medewerker) en Verhuurtarief (materieel): eigen versie, opslaan met If-Match. */
+    async function stamSectie(container, soort, id, canEdit) {
+      const section = document.createElement('section'); section.className = 'fsec stam';
+      const heading = document.createElement('h3'); heading.textContent = soort === 'mw' ? 'Contract & tarief' : 'Verhuurtarief';
+      const body = document.createElement('div'); body.className = 'fg'; const status = document.createElement('p'); status.className = 'hint'; status.setAttribute('role', 'status');
+      const knop = document.createElement('button'); knop.type = 'button'; knop.className = 'btn sm primary'; knop.textContent = 'Opslaan'; knop.disabled = true; knop.hidden = !canEdit;
+      section.append(heading, body, knop, status); container.append(section);
+      const url = soort === 'mw' ? '/api/planning/medewerkers/' + encodeURIComponent(id) + '/contract' : '/api/planning/materieel/' + encodeURIComponent(id) + '/prijs';
+      const velden = soort === 'mw'
+        ? [['contract', 'Contract', 'select', [['loondienst', 'Loondienst'], ['nuluren', 'Nuluren'], ['zzp', 'ZZP']]], ['uurloon', 'Uurloon (€, bruto)', 'number'], ['functieId', 'Standaardfunctie (tarief)', 'select', []]]
+        : [['per', 'Verkoop per', 'select', [['uur', 'Uur'], ['dag', 'Dag'], ['week', 'Week']]], ['uurprijs', 'Uurprijs (€)', 'number'], ['dagprijs', 'Dagprijs (€)', 'number'], ['weekprijs', 'Weekprijs (€)', 'number']];
+      let basis = null; const inputs = {};
+      try {
+        const [rec, tarieven] = await Promise.all([request(url), soort === 'mw' ? request('/api/planning/tarieven').catch(() => []) : null]);
+        basis = rec;
+        if (soort === 'mw') velden[2][3] = [['', '— geen —'], ...(tarieven || []).map(t => [String(t.functieId), t.functie + ' · € ' + Number(t.prijs).toFixed(2).replace('.', ',') + '/' + (t.eenheid || 'uur')])];
+      } catch (error) { status.textContent = 'Ophalen mislukt: ' + error.message; return; }
+      const waarde = (rec, k) => rec[k] == null ? '' : String(rec[k]);
+      for (const [k, label, type, opties] of velden) {
+        const veld = document.createElement('label'); veld.className = 'field'; const naam = document.createElement('strong'); naam.textContent = label;
+        let input;
+        if (type === 'select') { input = document.createElement('select'); for (const [v, l] of opties) { const o = document.createElement('option'); o.value = v; o.textContent = l; input.append(o); } if (k === 'functieId' && basis.functieId != null && !opties.some(([v]) => v === String(basis.functieId))) { const o = document.createElement('option'); o.value = String(basis.functieId); o.textContent = 'Functie ' + basis.functieId; input.append(o); } }
+        else { input = document.createElement('input'); input.type = 'number'; input.step = '0.01'; input.min = '0'; }
+        input.value = waarde(basis, k); input.disabled = !canEdit; input.setAttribute('aria-label', label);
+        input.addEventListener('input', () => { knop.disabled = false; status.textContent = ''; }); input.addEventListener('change', () => { knop.disabled = false; });
+        inputs[k] = input; veld.append(naam, input); body.append(veld);
+      }
+      const lees = () => { const out = {}; for (const [k, , type] of velden) { const v = inputs[k].value; out[k] = type === 'number' ? (v === '' ? null : Number(v)) : k === 'functieId' ? (v === '' ? null : Number(v)) : v; } return out; };
+      knop.addEventListener('click', async () => {
+        const values = lees(); if (Object.values(values).some(v => typeof v === 'number' && !Number.isFinite(v))) { status.textContent = 'Controleer de bedragen.'; return; }
+        knop.disabled = true; status.textContent = 'Opslaan…';
+        const headers = { 'Content-Type': 'application/json', ...(basis.version ? { 'If-Match': '"' + basis.version + '"' } : { 'If-None-Match': '*' }) };
+        try { basis = await request(url, { method: 'PUT', headers, body: JSON.stringify(values) }); status.textContent = 'Opgeslagen.'; }
+        catch (error) {
+          if (error.status === 412) {
+            try { basis = await request(url); } catch { /* blijft de oude basis */ }
+            status.textContent = 'Intussen gewijzigd door een ander. Je invoer staat er nog; klik nogmaals op Opslaan om die toe te passen.'; knop.disabled = false;
+          } else { status.textContent = 'Opslaan mislukt: ' + error.message; knop.disabled = false; }
+        }
+      });
+    }
     function addDetailSection(container, title, text) {
       const section = document.createElement('section'); section.className = 'fsec'; const heading = document.createElement('h3'); heading.textContent = title; const paragraph = document.createElement('p'); paragraph.className = 'hint'; paragraph.textContent = text; section.append(heading, paragraph); container.append(section);
     }
@@ -703,11 +744,11 @@
             }
           });
           if (list === 'medewerkers') {
-            addDetailSection(content, 'Contract & tarief', 'Nog niet beschikbaar.');
+            await stamSectie(content, 'mw', item.id, true);
             addDetailSection(content, 'Afwezigheid', 'Nog niet beschikbaar.');
             addDetailSection(content, 'Komende inzet', 'Nog niet beschikbaar.');
           } else if (list === 'materieel') {
-            addDetailSection(content, 'Verhuurtarief en keuring', 'Nog niet beschikbaar.');
+            await stamSectie(content, 'mat', item.id, true);
             addDetailSection(content, 'Niet beschikbaar en komende inzet', 'Nog niet beschikbaar.');
           }
         } catch (error) {
@@ -719,12 +760,12 @@
       renderListFields(content, definition, item);
       if (list === 'medewerkers') {
         addDetailSection(content, 'Vaardigheden & certificaten', displayValue(item, 'skills') || 'Geen vaardigheden geregistreerd.');
-        addDetailSection(content, 'Contract & tarief', 'Nog niet beschikbaar.');
+        stamSectie(content, 'mw', item.id, false);
         addDetailSection(content, 'Afwezigheid', 'Nog niet beschikbaar.');
         addDetailSection(content, 'Komende inzet', 'Nog niet beschikbaar.');
       }
       if (list === 'materieel') {
-        addDetailSection(content, 'Verhuurtarief en keuring', 'Nog niet beschikbaar.');
+        stamSectie(content, 'mat', item.id, false);
         addDetailSection(content, 'Niet beschikbaar en komende inzet', 'Nog niet beschikbaar.');
       }
       detail.showModal();
