@@ -343,6 +343,7 @@
   };
 
   function klantVan(w) { return data.refs.klanten.find(k => k.id === Number(w.klantId)) || null; }
+  function klantLabel(k) { return (k.naam || 'Klant') + (k.plaats ? ' · ' + k.plaats : ''); }
   function woCapaciteit(w) {
     const refs = data.refs, cap = ui.cap || { mens: {}, mat: {}, totMens: null, totMat: null };
     const hier = (soort, key) => (soort === 'mens' ? (w.mensen || []).filter(l => key === '_elk' ? !l.rol : l.rol === key) : (w.materieel || []).filter(l => l.type === key)).reduce((a, l) => a + (+l.aantal || 0), 0);
@@ -401,7 +402,7 @@
         <div class="adr2"><label class="f">Postcode<input id="wk_postcode" data-nk="postcode" value="${esc(nk.postcode || '')}" placeholder="1234 AB"></label><label class="f">Plaats<input id="wk_plaats" data-nk="plaats" value="${esc(nk.plaats || '')}"></label></div>
         <div class="fg t2"><label class="f">Telefoon algemeen<input id="wk_telefoon" data-nk="telefoon" value="${esc(nk.telefoon || '')}"></label><label class="f">E-mail algemeen<input id="wk_email" data-nk="email" value="${esc(nk.email || '')}"></label></div>
         <span class="hint">Debiteurnummer en overige gegevens vul je later aan op de klantkaart.</span></div>`
-      : `<div class="klantrij"><label class="f">Klant *<select id="w_klantId" data-w="klantId"><option value="">— kies klant —</option>${refs.klanten.slice().sort((a, c) => String(a.naam).localeCompare(String(c.naam), 'nl')).map(c => `<option value="${c.id}" ${c.id === Number(w.klantId) ? 'selected' : ''}>${esc(c.naam || 'Klant')}${c.plaats ? ' · ' + esc(c.plaats) : ''}</option>`).join('')}</select></label>${w._isNew ? '<button class="btn" data-act="nknew">+ Nieuwe klant</button>' : ''}</div>
+      : `<div class="klantrij"><label class="f">Klant * <span class="fnote">typ om te filteren of kies uit de lijst</span><input id="w_klantId" data-klantzoek="1" list="w_klantlijst" autocomplete="off" placeholder="— kies klant —" value="${esc(kl ? klantLabel(kl) : '')}"><datalist id="w_klantlijst">${refs.klanten.slice().sort((a, c) => String(a.naam).localeCompare(String(c.naam), 'nl')).map(c => `<option value="${esc(klantLabel(c))}"></option>`).join('')}</datalist></label>${w._isNew ? '<button class="btn" data-act="nknew">+ Nieuwe klant</button>' : ''}</div>
         ${kl ? `<div class="kinfo"><div><b>${esc(kl.naam)}</b>${kl.debiteurnummer ? ' · deb. ' + esc(kl.debiteurnummer) : ''}</div><span>${esc(klantAdresVol(kl))}</span>${kl.telefoon || kl.email ? `<span>${esc([kl.telefoon, kl.email].filter(Boolean).join(' · '))}</span>` : ''}</div>` : ''}`}
       <div class="wsub"><h3>Besteller</h3>
       ${!nk && cs.length ? `<select id="w_bkeuze" data-bkeuze="1" aria-label="Besteller"><option value="">— geen besteller —</option>${cs.map(c => `<option value="${esc(c.id)}" ${bKeuze === String(c.id) ? 'selected' : ''}>${esc(c.naam)}</option>`).join('')}<option value="_ander" ${bKeuze === '_ander' ? 'selected' : ''}>Andere persoon…</option></select>` : ''}
@@ -634,6 +635,15 @@
       return true;
     }
     if (d.wtot) { w.tot = t.value || w.van; totUitEind(w); return true; }
+    if (d.klantzoek) {
+      const tekst = t.value.trim().toLowerCase();
+      const k = tekst ? data.refs.klanten.find(x => klantLabel(x).toLowerCase() === tekst) || data.refs.klanten.find(x => String(x.naam).toLowerCase() === tekst) : null;
+      w.klantId = k ? String(k.id) : '';
+      const c = k && (k.contacten || [])[0];
+      w.besteller = c ? { naam: c.naam, telefoon: c.telefoon || '', email: c.email || '', _keuze: String(c.id) } : { naam: '', telefoon: '', email: '', _keuze: '' };
+      if (w._isNew) { w.kleur = kleurVoorKlant(w.klantId); laadEerder(); }
+      return true;
+    }
     if (d.w) {
       w[d.w] = d.num ? (parseFloat(t.value) || 0) : t.value;
       if (d.w === 'van') { if (w.tot < w.van) w.tot = w.van; }
@@ -810,8 +820,8 @@
       const t = e.target; if (!t || !t.matches) return;
       if (t.id === 'werkq') { if (soort === 'input') { ui.q = t.value; clearTimeout(capTimer); capTimer = setTimeout(() => { laadLijst(); render(); }, 300); } return; }
       if (!ui.edit) return;
-      if (soort === 'input' && (t.matches('select') || t.type === 'checkbox' || t.type === 'date')) return;
-      if (soort === 'change' && !(t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.wt || t.dataset.dt)) { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, 0); return; }
+      if (soort === 'input' && (t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.klantzoek)) return;
+      if (soort === 'change' && !(t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.wt || t.dataset.dt || t.dataset.klantzoek)) { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, 0); return; }
       const opnieuw = invoer(t);
       if (opnieuw) render(); else { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, soort === 'input' ? 250 : 0); planCapaciteitSoms(t); }
     }));
