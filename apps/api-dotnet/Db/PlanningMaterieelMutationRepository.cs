@@ -78,6 +78,7 @@ public sealed class PlanningMaterieelMutationRepository(VsvkDbContext context) :
           .SetProperty(item => item.StandplaatsId, request.StandplaatsId)
           .SetProperty(item => item.MaterieelGroepId, request.MaterieelGroepId)
           .SetProperty(item => item.MaterieelCategorieId, request.MaterieelCategorieId)
+          // Zonder Actief in het verzoek (oudere clients) blijft de status ongewijzigd.
           .SetProperty(item => item.IsActive, item => request.Actief ?? item.IsActive)
           .SetProperty(item => item.Version, item => item.Version + 1), cancellationToken);
       if (updated == 0)

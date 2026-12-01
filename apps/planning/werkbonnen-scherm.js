@@ -154,6 +154,8 @@
       ]);
       if (seq !== loadSeq) return;
       data.slips = (slips || []).map(normSlip);
+      /* een open venster volgt de bon op nummer, ook als de server een nieuwe versie teruggeeft */
+      if (ui.modal && ui.modal.slip) { const nu = data.slips.find(w => w.nummer === ui.modal.slip.nummer); if (nu) ui.modal.slip = nu; }
       data.orders = new Map((orders || []).map(o => [o.id, o]));
       data.nieuw = maakNieuw(orders || []);
     } catch (error) {

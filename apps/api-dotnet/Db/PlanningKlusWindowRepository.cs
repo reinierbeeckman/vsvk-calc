@@ -493,6 +493,8 @@ public sealed class PlanningKlusWindowRepository(
     var assignedEquipmentIds = (job.MaterieelInzetten ?? []).Select(item => item.MaterieelId).ToHashSet();
     var used = new HashSet<string>(StringComparer.Ordinal);
     var result = new List<PlanningKlusWindowNeedDto>();
+    // Per regel de oorspronkelijke behoefte, om bij een afwijking te kunnen zeggen wát er niet past.
+    var bron = new Dictionary<PlanningKlusWindowNeedDto, PlanningJobNeedDto>(ReferenceEqualityComparer.Instance);
 
     foreach (var need in job.Behoeften ?? [])
     {
@@ -530,7 +532,8 @@ public sealed class PlanningKlusWindowRepository(
           .Take(8).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Code + " " + item.Item.Naam, item.Item.Categorie ?? item.Item.Type,
             item.Absence?.Type ?? (item.Busy ? "in gebruik" : null))).ToList();
-        result.Add(new("materieel", MatLijnNaam(need, equipment), count, filled.Count, filled, suggestions));
+        var regelMat = new PlanningKlusWindowNeedDto("materieel", MatLijnNaam(need, equipment), count, filled.Count, filled, suggestions);
+        result.Add(regelMat); bron[regelMat] = need;
       }
       else
       {
@@ -574,7 +577,8 @@ public sealed class PlanningKlusWindowRepository(
           .Take(8).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Naam, item.Item.Functie,
             item.Absence?.Type ?? (item.Busy ? "al gepland" : null))).ToList();
-        result.Add(new("mens", LijnNaam(need), count, filled.Count, filled, suggestions));
+        var regelMens = new PlanningKlusWindowNeedDto("mens", LijnNaam(need), count, filled.Count, filled, suggestions);
+        result.Add(regelMens); bron[regelMens] = need;
       }
     }
 
@@ -587,9 +591,10 @@ public sealed class PlanningKlusWindowRepository(
       var line = result.FirstOrDefault(regel => regel.Soort == "mens" && regel.Resources.Count < regel.Aantal);
       if (line is null) break;
       var person = employees.FirstOrDefault(candidate => candidate.Id == assignment.MedewerkerId);
+      var functie = person?.Functie ?? assignment.Functie;
       line.Resources.Add(new(id.Value,
         person?.Naam ?? assignment.Medewerker ?? assignment.Inhuurmedewerker ?? "Medewerker",
-        person?.Functie ?? assignment.Functie, null, true));
+        functie, null, true, RedenMens(bron[line], functie, person?.Skills, assignment.MedewerkerId.HasValue, date)));
     }
     foreach (var assignment in job.MaterieelInzetten ?? [])
     {
@@ -599,11 +604,39 @@ public sealed class PlanningKlusWindowRepository(
       var stuk = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
       line.Resources.Add(new(assignment.MaterieelId,
         stuk is null ? assignment.Materieel ?? "Materieel" : stuk.Code + " " + stuk.Naam,
-        stuk?.Categorie ?? stuk?.Type, null, true));
+        stuk?.Categorie ?? stuk?.Type, null, true, RedenMat(bron[line], stuk, equipment)));
     }
     // Mensen eerst, dan materieel, net als in het prototype.
     return result.Select(regel => regel with { Gevuld = regel.Resources.Count })
       .OrderBy(regel => regel.Soort == "mens" ? 0 : 1).ToList();
+  }
+
+  /// <summary>Waarom iemand niet precies bij de regel past, in gewone woorden.</summary>
+  private static string RedenMens(PlanningJobNeedDto need, string? functie, List<SkillRow>? skills, bool eigenMedewerker, DateOnly date)
+  {
+    var redenen = new List<string>();
+    if (!string.IsNullOrWhiteSpace(need.Rol) && !string.Equals(need.Rol, functie, StringComparison.OrdinalIgnoreCase))
+      redenen.Add(string.IsNullOrWhiteSpace(functie)
+        ? $"geen functie ingevuld, gevraagd: {need.Rol}"
+        : $"functie {functie}, gevraagd: {need.Rol}");
+    if (!string.IsNullOrWhiteSpace(need.Skill))
+    {
+      var skill = (skills ?? []).FirstOrDefault(item => string.Equals(item.Naam, need.Skill, StringComparison.OrdinalIgnoreCase));
+      if (skill is null) redenen.Add(eigenMedewerker ? $"geen {need.Skill}" : $"{need.Skill} niet bekend (inhuur)");
+      else if (skill.GeldigTot.HasValue && skill.GeldigTot.Value < date)
+        redenen.Add($"{need.Skill} verlopen op {skill.GeldigTot.Value:dd-MM-yyyy}");
+    }
+    return redenen.Count > 0 ? string.Join("; ", redenen) : "past niet precies";
+  }
+
+  /// <summary>Waarom een machine niet precies bij de regel past.</summary>
+  private static string RedenMat(PlanningJobNeedDto need, EquipmentRow? stuk, List<EquipmentRow> equipment)
+  {
+    if (need.MaterieelId.HasValue) return "ander stuk dan gevraagd: " + MatLijnNaam(need, equipment);
+    var categorie = stuk?.Categorie;
+    return string.IsNullOrWhiteSpace(categorie)
+      ? "geen categorie ingevuld, gevraagd: " + MatLijnNaam(need, equipment)
+      : $"categorie {categorie}, gevraagd: {MatLijnNaam(need, equipment)}";
   }
 
   /// <summary>Naam van een regel mensen zoals op het planbord: functie · vaardigheid.</summary>

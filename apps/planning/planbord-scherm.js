@@ -161,6 +161,19 @@
     if (l.materieelGroepId) return l.materieelGroepId === t.groepId;
     return !l.rol || gelijk(l.rol, t.type);
   }
+  /* Waarom iemand of iets niet precies bij de regel past (zelfde tekst als het klusvenster). */
+  function redenMw(id, l, datum) {
+    const m = data.mw.find(x => x.id === id), r = [];
+    if (!m) return 'past niet precies';
+    if (l.rol && !gelijk(l.rol, m.functie)) r.push(m.functie ? 'functie ' + m.functie + ', gevraagd: ' + l.rol : 'geen functie ingevuld, gevraagd: ' + l.rol);
+    if (l.skill) { const s = (m.skills || []).find(x => gelijk(x.naam, l.skill)); if (!s) r.push('geen ' + l.skill); else if (s.geldigTot && s.geldigTot < datum) r.push(l.skill + ' verlopen op ' + datumKort(s.geldigTot)); }
+    return r.join('; ') || 'past niet precies';
+  }
+  function redenMat(id, l) {
+    const t = data.mat.find(x => x.id === id), cat = t && t.categorieId && (data.types.find(x => x.id === t.categorieId) || {}).naam;
+    if (l.materieelId) return 'ander stuk dan gevraagd: ' + matLijnNaam(l);
+    return cat ? 'categorie ' + cat + ', gevraagd: ' + matLijnNaam(l) : 'geen categorie ingevuld, gevraagd: ' + matLijnNaam(l);
+  }
   function vulling(k) {
     const behoeften = (k.job && k.job.behoeften) || [];
     let mensen = behoeften.filter(n => (n.soort || 'mens') === 'mens');
@@ -902,7 +915,7 @@
       const gebruikt = new Set();
       v.materieel.forEach(x => {
         const n = +x.line.aantal || 0;
-        x.ids.forEach(id => { gebruikt.add(id); mat += regel(true, esc(matLijnNaam(x.line)), `<b class="${mijn(id) ? 'mijn' : ''}">${esc(naamT(id))}</b>${wieMee(id) ? ` <small>(${esc(wieMee(id))}${mijn(id) ? ', neemt mee' : ''})</small>` : ''}`, x.afw.includes(id) ? 'afw' : ''); });
+        x.ids.forEach(id => { gebruikt.add(id); mat += regel(true, esc(matLijnNaam(x.line)), `<b class="${mijn(id) ? 'mijn' : ''}">${esc(naamT(id))}</b>${wieMee(id) ? ` <small>(${esc(wieMee(id))}${mijn(id) ? ', neemt mee' : ''})</small>` : ''}${x.afw.includes(id) ? ` <small class="afwijk">${esc(redenMat(id, x.line))}</small>` : ''}`, x.afw.includes(id) ? 'afw' : ''); });
         for (let i = x.ids.length; i < n; i++) mat += regel(false, esc(matLijnNaam(x.line)), '<em>nog nodig</em>');
       });
       k.materieel.filter(y => !gebruikt.has(y.id)).forEach(y => { mat += regel(true, 'Extra', `<b class="${mijn(y.id) ? 'mijn' : ''}">${esc(y.naam || naamT(y.id))}</b>${wieMee(y.id) ? ` <small>(${esc(wieMee(y.id))})</small>` : ''}`); });
@@ -911,7 +924,7 @@
       const gebruikt = new Set();
       v.mensen.forEach(x => {
         const n = +x.line.aantal || 0;
-        x.ids.forEach(id => { gebruikt.add(id); mens += regel(true, esc(lijnNaam(x.line)), `<b class="${id === mwId ? 'mijn' : ''}">${esc(id.startsWith('ext:') ? ihNaam(id) : mwNaam(id))}</b>${id.startsWith('ext:') ? ' <small>(inhuur)</small>' : ''}`, x.afw.includes(id) ? 'afw' : ''); });
+        x.ids.forEach(id => { gebruikt.add(id); mens += regel(true, esc(lijnNaam(x.line)), `<b class="${id === mwId ? 'mijn' : ''}">${esc(id.startsWith('ext:') ? ihNaam(id) : mwNaam(id))}</b>${id.startsWith('ext:') ? ' <small>(inhuur)</small>' : ''}${x.afw.includes(id) ? ` <small class="afwijk">${esc(redenMw(id, x.line, k.datum))}</small>` : ''}`, x.afw.includes(id) ? 'afw' : ''); });
         for (let i = x.ids.length; i < n; i++) mens += regel(false, esc(lijnNaam(x.line)), '<em>nog nodig</em>');
       });
       k.medewerkers.filter(id => !gebruikt.has(id)).forEach(id => { mens += regel(true, 'Extra', `<b class="${id === mwId ? 'mijn' : ''}">${esc(mwNaam(id))}</b>`); });
@@ -1050,7 +1063,7 @@
     const needLine = need => {
       const open = Math.max(0, need.aantal - need.gevuld), mens = need.soort === 'mens';
       const wie = (need.resources || []).map(resource => resource.pastNiet
-        ? `<span class="afwijk" title="${mens ? 'Past niet precies bij ' + drawerEsc(need.label) : 'Ander type dan gevraagd'}">⚠ ${drawerEsc(resource.naam)}${mens ? ` (${drawerEsc(resource.functie || 'andere functie')})` : ''}</span>`
+        ? `<span class="afwijk" title="Past niet precies bij ${drawerEsc(need.label)}">⚠ ${drawerEsc(resource.naam)} (${drawerEsc(resource.reden || resource.functie || 'past niet precies')})</span>`
         : drawerEsc(resource.naam)).join(', ');
       const sug = need.suggesties || [];
       return `<div class="need ${open ? 'open' : 'ok'}"><div class="nt"><b>${need.aantal} × ${drawerEsc(need.label)}</b><span>${need.gevuld}/${need.aantal}</span></div>
