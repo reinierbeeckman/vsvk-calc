@@ -350,3 +350,26 @@ with groep as (
 )
 update werkopdrachten wo set version = wo.version + 1
 where wo.id in (select k.werkopdracht_id from klussen k join omgezet on omgezet.klus_id = k.id);
+
+-- Werkbonnen › Inkoop: de overgetikte tijden (vertrek vestiging, aankomst werk, vertrek werk, terug vestiging)
+-- en het vaststellen van de inkoop per werkbon. Staan in dezelfde rij als de registratie (zelfde versieteller).
+alter table werkbon_registraties
+  add column if not exists vertrek time,
+  add column if not exists aankomst time,
+  add column if not exists vertrek_werk time,
+  add column if not exists terug time,
+  add column if not exists inkoop_min integer,
+  add column if not exists inkoop_reden text,
+  add column if not exists inkoop_vast_op timestamptz,
+  add column if not exists inkoop_vast_door text,
+  add column if not exists inkoop_vast_min integer;
+alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_inkoop;
+alter table werkbon_registraties add constraint ck_werkbon_registraties_inkoop check (
+  (inkoop_min is null or inkoop_min between 0 and 1440) and (inkoop_vast_min is null or inkoop_vast_min between 0 and 1440));
+-- Bestaande registraties: start = vertrek, eind = terug, reistijd half heen en half terug.
+update werkbon_registraties set
+  vertrek = start_tijd,
+  aankomst = start_tijd + make_interval(mins => coalesce(reistijd_min, 0) / 2),
+  vertrek_werk = eind_tijd - make_interval(mins => coalesce(reistijd_min, 0) - coalesce(reistijd_min, 0) / 2),
+  terug = eind_tijd
+where vertrek is null and start_tijd is not null and eind_tijd is not null;

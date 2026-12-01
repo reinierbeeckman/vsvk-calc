@@ -9,7 +9,7 @@ public sealed record WerkbonOrigineelDto(TimeOnly? Start, TimeOnly? Eind, int? R
 public sealed record WerkbonRegistratieDto(
   Guid WerkbonId, TimeOnly? Start, TimeOnly? Eind, int? ReistijdMin, int? PauzeMin, string? Opmerking,
   List<WerkbonExtraDto> Extra, string? OvergenomenDoor, DateTimeOffset? OvergenomenOp,
-  WerkbonOrigineelDto? Origineel, long Version);
+  WerkbonOrigineelDto? Origineel, long Version, WerkbonUrenDto? Uren = null);
 
 /// <summary>Per werkbon: telefoon van de medewerker (WhatsApp) en de registratie als die er is.</summary>
 public sealed record WerkbonDigitaalDto(Guid WerkbonId, string? Telefoon, WerkbonRegistratieDto? Registratie);
@@ -19,3 +19,17 @@ public sealed record WerkbonRegistratieWriteRequest(
 
 /// <summary>Resultaat van opslaan: de registratie en de (eventueel bijgewerkte) status van de werkbon.</summary>
 public sealed record WerkbonRegistratieResultDto(WerkbonRegistratieDto Registratie, string Status);
+
+/// <summary>Overgetikte tijden voor Inkoop en de vaststelling. Tijden als op de klok; over middernacht loopt door.</summary>
+public sealed record WerkbonUrenDto(
+  TimeOnly? Vertrek, TimeOnly? Aankomst, TimeOnly? VertrekWerk, TimeOnly? Terug,
+  int? InkoopMin, string? InkoopReden, DateTimeOffset? InkoopVastOp, string? InkoopVastDoor, int? InkoopVastMin);
+
+/// <summary>Tijden wijzigen in Inkoop (volledige vervanging van deze velden).</summary>
+public sealed record WerkbonUrenWriteRequest(
+  TimeOnly? Vertrek, TimeOnly? Aankomst, TimeOnly? VertrekWerk, TimeOnly? Terug, int? PauzeMin,
+  int? InkoopMin, string? InkoopReden);
+
+public sealed record WerkbonVaststellenItem(Guid Id, long Version);
+public sealed record WerkbonVaststellenRequest(List<WerkbonVaststellenItem>? Bonnen);
+public sealed record WerkbonVaststellenUitslag(Guid Id, bool Ok, string? Reden, WerkbonRegistratieDto? Registratie);

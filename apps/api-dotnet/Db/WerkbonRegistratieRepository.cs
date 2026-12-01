@@ -9,7 +9,8 @@ public enum WerkbonRegistratieMutatie
   NietGevonden,
   Conflict,
   BestaatAl,
-  Ongeldig
+  Ongeldig,
+  Vast
 }
 
 public sealed record WerkbonRegistratieMutatieResultaat(WerkbonRegistratieMutatie Status, WerkbonRegistratieResultDto? Resultaat);
@@ -40,7 +41,9 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       select wb.id, coalesce(mw.phone_number, ih.telefoon, imw.phone_number, iih.telefoon),
              r.werkbon_id, r.start_tijd, r.eind_tijd, r.reistijd_min, r.pauze_min, r.opmerking,
              r.overgenomen_door, r.overgenomen_op, r.origineel_start, r.origineel_eind,
-             r.origineel_reistijd_min, r.origineel_pauze_min, r.version
+             r.origineel_reistijd_min, r.origineel_pauze_min, r.version,
+             r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden,
+             r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min
       from werkbonnen wb
       join inzet i on i.id = wb.inzet_id
       join klussen k on k.id = i.klus_id
@@ -88,7 +91,8 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     WerkbonRegistratieDto? huidig = null;
     await using (var bestaand = new NpgsqlCommand("""
       select werkbon_id, start_tijd, eind_tijd, reistijd_min, pauze_min, opmerking, overgenomen_door, overgenomen_op,
-             origineel_start, origineel_eind, origineel_reistijd_min, origineel_pauze_min, version
+             origineel_start, origineel_eind, origineel_reistijd_min, origineel_pauze_min, version,
+             vertrek, aankomst, vertrek_werk, terug, inkoop_min, inkoop_reden, inkoop_vast_op, inkoop_vast_door, inkoop_vast_min
       from werkbon_registraties where werkbon_id = @id
       """, connection, transaction))
     {
@@ -97,12 +101,16 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       if (await reader.ReadAsync(cancellationToken)) huidig = Lees(reader, 0, []);
     }
     if (expectedVersion is null && huidig is not null) return new(WerkbonRegistratieMutatie.BestaatAl, null);
+    if (huidig?.Uren?.InkoopVastOp is not null && (huidig.Start != request.Start || huidig.Eind != request.Eind ||
+        huidig.ReistijdMin != request.ReistijdMin || huidig.PauzeMin != request.PauzeMin))
+      return new(WerkbonRegistratieMutatie.Vast, null);
     if (expectedVersion is not null && huidig is null) return new(WerkbonRegistratieMutatie.NietGevonden, null);
 
     var ingevuld = request.Start is not null && request.Eind is not null;
     var tijdenAnders = huidig is null || huidig.Start != request.Start || huidig.Eind != request.Eind ||
       huidig.ReistijdMin != request.ReistijdMin || huidig.PauzeMin != request.PauzeMin;
     var overnemen = ingevuld && (tijdenAnders || huidig?.OvergenomenOp is null);
+    var urenOpnieuw = ingevuld && (tijdenAnders || huidig?.Uren?.Vertrek is null);
 
     var sql = expectedVersion is null
       ? """
@@ -164,6 +172,10 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       await regel.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    if (urenOpnieuw)
+      await UrenUitRegistratieAsync(connection, transaction, werkbonId, request.Start!.Value, request.Eind!.Value,
+        request.ReistijdMin, cancellationToken);
+
     if (ingevuld && status is "aangemaakt" or "uitgereikt")
     {
       int binnen;
@@ -189,7 +201,8 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     WerkbonRegistratieDto opgeslagen;
     await using (var lees = new NpgsqlCommand("""
       select werkbon_id, start_tijd, eind_tijd, reistijd_min, pauze_min, opmerking, overgenomen_door, overgenomen_op,
-             origineel_start, origineel_eind, origineel_reistijd_min, origineel_pauze_min, version
+             origineel_start, origineel_eind, origineel_reistijd_min, origineel_pauze_min, version,
+             vertrek, aankomst, vertrek_werk, terug, inkoop_min, inkoop_reden, inkoop_vast_op, inkoop_vast_door, inkoop_vast_min
       from werkbon_registraties where werkbon_id = @id
       """, connection, transaction))
     {
@@ -203,6 +216,51 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     return new(WerkbonRegistratieMutatie.Ok, new(opgeslagen, status));
   }
 
+  /// <summary>
+  /// Papieren tijden → overtik-tabel (zoals het prototype): start = vertrek vestiging, eind = terug vestiging; de
+  /// geschreven reistijd wordt verdeeld zoals gepland (heen/terug), zonder geschreven reistijd geldt de geplande.
+  /// </summary>
+  private static async Task UrenUitRegistratieAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+    Guid werkbonId, TimeOnly start, TimeOnly eind, int? reisMin, CancellationToken cancellationToken)
+  {
+    int ph = 0, pt = 0;
+    await using (var plan = new NpgsqlCommand("""
+      select coalesce(extract(epoch from k.reis_heen) / 60, 0)::int, coalesce(extract(epoch from k.reis_terug) / 60, 0)::int
+      from werkbonnen wb join inzet i on i.id = wb.inzet_id join klussen k on k.id = i.klus_id where wb.id = @id
+      """, connection, transaction))
+    {
+      plan.Parameters.AddWithValue("id", werkbonId);
+      await using var reader = await plan.ExecuteReaderAsync(cancellationToken);
+      if (await reader.ReadAsync(cancellationToken)) { ph = reader.GetInt32(0); pt = reader.GetInt32(1); }
+    }
+    var (heen, terug) = VerdeelReis(start, eind, reisMin, ph, pt);
+    await using var zet = new NpgsqlCommand("""
+      update werkbon_registraties set vertrek = @v, aankomst = @a, vertrek_werk = @e, terug = @t where werkbon_id = @id
+      """, connection, transaction);
+    zet.Parameters.AddWithValue("id", werkbonId);
+    zet.Parameters.Add(new NpgsqlParameter("v", NpgsqlTypes.NpgsqlDbType.Time) { Value = start.ToTimeSpan() });
+    zet.Parameters.Add(new NpgsqlParameter("a", NpgsqlTypes.NpgsqlDbType.Time) { Value = start.AddMinutes(heen).ToTimeSpan() });
+    zet.Parameters.Add(new NpgsqlParameter("e", NpgsqlTypes.NpgsqlDbType.Time) { Value = eind.AddMinutes(-terug).ToTimeSpan() });
+    zet.Parameters.Add(new NpgsqlParameter("t", NpgsqlTypes.NpgsqlDbType.Time) { Value = eind.ToTimeSpan() });
+    await zet.ExecuteNonQueryAsync(cancellationToken);
+  }
+
+  /// <summary>Reistijd heen en terug in minuten, nooit meer dan de hele dag van vertrek tot terug.</summary>
+  public static (int Heen, int Terug) VerdeelReis(TimeOnly start, TimeOnly eind, int? reisMin, int geplandHeen, int geplandTerug)
+  {
+    var max = (int)((eind - start).TotalMinutes);
+    if (max <= 0) max += 1440;
+    int heen, terug;
+    if (reisMin is { } rm)
+    {
+      heen = geplandHeen + geplandTerug > 0 ? (int)Math.Round(rm * (double)geplandHeen / (geplandHeen + geplandTerug)) : rm / 2;
+      terug = rm - heen;
+    }
+    else { heen = geplandHeen; terug = geplandTerug; }
+    if (heen + terug > max) { heen = Math.Min(heen, max / 2); terug = Math.Min(terug, max - heen); }
+    return (Math.Max(0, heen), Math.Max(0, terug));
+  }
+
   public static bool Geldig(WerkbonRegistratieWriteRequest request) =>
     request.ReistijdMin is null or (>= 0 and <= 1440) && request.PauzeMin is null or (>= 0 and <= 1440) &&
     (request.Opmerking?.Length ?? 0) <= 2000 && (request.Extra?.Count ?? 0) <= 50 &&
@@ -211,15 +269,18 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
 
   private static string? Leeg(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-  /// <summary>Leest een registratie vanaf kolom <paramref name="o"/>: id, start, eind, reis, pauze, opm, door, op, 4× origineel, version.</summary>
-  private static WerkbonRegistratieDto Lees(NpgsqlDataReader reader, int o, List<WerkbonExtraDto> extra)
+  /// <summary>Leest een registratie vanaf kolom <paramref name="o"/>: id, start, eind, reis, pauze, opm, door, op,
+  /// 4× origineel, version, vertrek, aankomst, vertrek werk, terug, inkoop min/reden, vast op/door/min.</summary>
+  internal static WerkbonRegistratieDto Lees(NpgsqlDataReader reader, int o, List<WerkbonExtraDto> extra)
   {
     TimeOnly? Tijd(int i) => reader.IsDBNull(o + i) ? null : TimeOnly.FromTimeSpan(reader.GetFieldValue<TimeSpan>(o + i));
     int? Getal(int i) => reader.IsDBNull(o + i) ? null : reader.GetInt32(o + i);
     string? Tekst(int i) => reader.IsDBNull(o + i) ? null : reader.GetString(o + i);
     var op = reader.IsDBNull(o + 7) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(o + 7);
+    var vastOp = reader.IsDBNull(o + 19) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(o + 19);
     return new(reader.GetGuid(o), Tijd(1), Tijd(2), Getal(3), Getal(4), Tekst(5), extra, Tekst(6), op,
-      op is null ? null : new WerkbonOrigineelDto(Tijd(8), Tijd(9), Getal(10), Getal(11)), reader.GetInt64(o + 12));
+      op is null ? null : new WerkbonOrigineelDto(Tijd(8), Tijd(9), Getal(10), Getal(11)), reader.GetInt64(o + 12),
+      new WerkbonUrenDto(Tijd(13), Tijd(14), Tijd(15), Tijd(16), Getal(17), Tekst(18), vastOp, Tekst(20), Getal(21)));
   }
 
   private static async Task<Dictionary<Guid, List<WerkbonExtraDto>>> ExtraAsync(
