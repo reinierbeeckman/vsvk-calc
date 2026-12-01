@@ -490,3 +490,52 @@
 #werkbonnen-scherm .ukdicht{margin-top:6px}
 @media (max-width:640px){#werkbonnen-scherm .uksam .btn{margin-left:0;width:100%}}
 #werkbonnen-scherm h3.dsdag .wlstip{margin-left:8px;vertical-align:middle;text-transform:none;font-family:inherit}
+
+/* Proforma & factuur, self-bill ZZP (stap 5 en 6) */
+#werkbonnen-scherm .fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+#werkbonnen-scherm .fsec{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+#werkbonnen-scherm .fsec .hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#werkbonnen-scherm table.list.std td{height:44px}
+#werkbonnen-scherm table.list.std td.r,#werkbonnen-scherm table.list.std th.r{text-align:right}
+#werkbonnen-scherm table.rijen .btn.link.inl{padding:0 0 0 4px;font-size:11px;vertical-align:baseline}
+#werkbonnen-scherm .chip.pfst-gefactureerd{border-color:var(--ink);color:var(--ink);background:var(--beige-light)}
+#werkbonnen-scherm .mbox.pfmodal{width:min(1100px,100%)}
+#werkbonnen-scherm table.pfvt td{vertical-align:top}
+#werkbonnen-scherm .pfdeel{display:flex;gap:6px;align-items:center;margin-bottom:4px;flex-wrap:wrap}
+#werkbonnen-scherm .pfdeel select{max-width:190px;padding:4px 6px;font-size:12.5px}
+#werkbonnen-scherm .pfdeel input.uki{width:64px;text-align:right;padding:4px 6px}
+#werkbonnen-scherm .pfwo{gap:10px;margin:6px 0}
+#werkbonnen-scherm .chip.pfst-klaar{border-color:var(--signal);color:var(--signal)}
+#werkbonnen-scherm .chip.pfst-verstuurd{border-color:var(--k2);color:var(--k2)}
+#werkbonnen-scherm .chip.pfst-akkoord{border-color:var(--ok);color:var(--ok);background:var(--ok-soft)}
+#werkbonnen-scherm tr.pf-vervallen td{color:var(--muted)}
+#werkbonnen-scherm tr.pf-vervallen td:first-child b{text-decoration:line-through}
+#werkbonnen-scherm .fackaart{border:1px solid var(--line);border-left:5px solid var(--line);background:var(--surface);padding:12px 14px;min-width:0}
+#werkbonnen-scherm .fackaart{border-left-color:var(--signal)}
+#werkbonnen-scherm .fackaart header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#werkbonnen-scherm .fackaart header small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+#werkbonnen-scherm table.dsreg{width:100%;border-collapse:collapse;font-size:13.5px}
+#werkbonnen-scherm table.dsreg th{font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+#werkbonnen-scherm table.dsreg td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+#werkbonnen-scherm table.dsreg td small{display:block;color:var(--muted);font-size:12px}
+#werkbonnen-scherm table.dsreg .r{text-align:right}
+#werkbonnen-scherm table.dsreg tr.dsgrp td{background:var(--surface-2);font-weight:600;font-size:12.5px}
+#werkbonnen-scherm .fackaart footer{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:10px}
+#werkbonnen-scherm .fackaart .acties{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#werkbonnen-scherm .fsec>.btn.sm{justify-self:start}
+#werkbonnen-scherm .hs .ukkop{margin:18px 0 8px}
+#werkbonnen-scherm .hs .ukkop:first-child{margin-top:0}
+#werkbonnen-scherm .pfvolg{min-width:330px}
+#werkbonnen-scherm .pfvolg .acties{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#werkbonnen-scherm .pfstap{display:flex;list-style:none;margin:0;padding:0;gap:0;font-size:11px;color:var(--muted)}
+#werkbonnen-scherm .pfstap li{flex:1;position:relative;padding-top:12px;text-align:center;white-space:nowrap;min-width:0}
+#werkbonnen-scherm .pfstap li::before{content:'';position:absolute;top:3px;left:0;right:0;height:3px;background:var(--line)}
+#werkbonnen-scherm .pfstap li::after{content:'';position:absolute;top:0;left:50%;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--surface);border:2px solid var(--line);box-sizing:border-box}
+#werkbonnen-scherm .pfstap li.ok{color:var(--ink)}
+#werkbonnen-scherm .pfstap li.ok::before{background:var(--ok)}
+#werkbonnen-scherm .pfstap li.ok::after{background:var(--ok);border-color:var(--ok)}
+#werkbonnen-scherm .pfstap li.nu{color:var(--signal);font-weight:700}
+#werkbonnen-scherm .pfstap li.nu::after{border-color:var(--signal);background:var(--signal)}
+#werkbonnen-scherm .pfmodal .pfstap{margin:0 0 16px;font-size:12px}
+@media (max-width:640px){#werkbonnen-scherm .pfstap{font-size:9.5px}#werkbonnen-scherm .pfvolg{min-width:260px}}
+#werkbonnen-scherm ul.hist{margin:0;padding-left:18px;font-size:13px;display:grid;gap:2px}

@@ -1180,6 +1180,342 @@
     toast('Verkoop terug naar de geschreven uren');
   }
 
+  /* ===== stap 5: Proforma & factuur en stap 6: Self-bill ZZP (1-op-1 het prototype) =====
+   * Gegevens: /api/planning/proformas (voorstellen, lijst, open regiedagen), /proformas/{id} (detail) en /selfbills.
+   * Elke wijziging met If-Match op de versie van de proforma of self-bill; bij 412 blijft je wijziging bewaard. */
+  const PF_ST = { klaar: 'Klaar om te versturen', verstuurd: 'Verstuurd, wacht op akkoord', akkoord: 'Akkoord', gefactureerd: 'Gefactureerd', vervallen: 'Ingetrokken' };
+  const SB_ST = { klaar: 'Klaar om te versturen', verstuurd: 'Verstuurd, wacht op akkoord', akkoord: 'Akkoord ZZP\'er', vervallen: 'Ingetrokken' };
+  const SB_BTW = { 21: 'Btw 21%', verlegd: 'Btw verlegd', geen: 'Geen btw (KOR)' };
+  const magPf = () => magAfronden() && stapRecht('proforma') === 'bewerk';
+  const magSb = () => magAfronden() && stapRecht('selfbill') === 'bewerk';
+  const periodeTxt = (van, tot) => van === tot ? langeDatum(van) : `Week ${weeknr(van)} · ${datumKort(van)} t/m ${datumKort(tot)}`;
+  const pctTxt = x => String(r2(getal(x))).replace('.', ',');
+  const qTxt = (q, e) => e === 'uur' ? dTxt(q) : String(r2(q)).replace('.', ',') + ' ' + (e || '');
+  const ordEerste = t => String(t || '').split(/\s*;\s*/).map(x => x.trim()).find(Boolean) || '';
+  function fbBereik(k) { const st = wkStand(k), v = vandaag(); return st === 'alle' ? { van: addDays(v, -365), tot: addDays(v, 31), alle: true } : { van: st, tot: addDays(st, 6), alle: false }; }
+  async function laadFb(soort, force) {
+    const k = soort === 'pf' ? 'pf' : 'sb', b = fbBereik(k), key = b.van + '|' + b.tot, d = data[k];
+    if (!force && d && d.key === key && !d.fout) return;
+    data[k] = { ...(d || {}), key, laden: true, fout: '' }; render();
+    const eind = window.VsvkLoading?.begin?.() || (() => {});
+    try {
+      const [o, refs] = await Promise.all([ctx.request(`/api/planning/${soort === 'pf' ? 'proformas' : 'selfbills'}?van=${b.van}&tot=${b.tot}`),
+        data.vkRefs ? data.vkRefs : ctx.request('/api/planning/verkoop/referenties').catch(() => null)]);
+      if (refs) data.vkRefs = refs;
+      if (data[k].key === key) data[k] = { key, o, laden: false, fout: '' };
+    } catch (error) { if (data[k].key === key) data[k] = { key, o: null, laden: false, fout: (soort === 'pf' ? 'Proforma\'s' : 'Self-bills') + ' laden mislukt: ' + error.message }; }
+    finally { eind(); }
+    render();
+  }
+  function fbKlaar(k) {
+    const b = fbBereik(k), d = data[k];
+    if (!d || d.key !== b.van + '|' + b.tot) { setTimeout(() => laadFb(k), 0); return '<div class="panel"><div class="empty">Laden…</div></div>'; }
+    if (d.fout) return `<div class="panel"><div class="empty">${esc(d.fout)}</div></div>`;
+    if (!d.o) return '<div class="panel"><div class="empty">Laden…</div></div>';
+    return '';
+  }
+  const etagVan = v => '"' + v + '"';
+  async function fbSchrijf(url, versie, body, opnieuw) {
+    try {
+      const r = await ctx.request(url, { method: body === undefined ? 'POST' : body.__put ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json', 'If-Match': etagVan(versie) },
+        body: JSON.stringify(body && body.__put ? body.data : body || {}) });
+      ui.fbConflict = null; return r;
+    } catch (error) {
+      if (error.status === 412) { ui.fbConflict = { tekst: 'Intussen door iemand anders gewijzigd. Hieronder de nieuwste stand; je wijziging is bewaard.', opnieuw }; return null; }
+      toast(error.status === 409 || error.status === 400 ? String(error.message || 'Dit kan nu niet.').replace(/^"|"$/g, '') : 'Opslaan mislukt: ' + error.message, true);
+      return null;
+    }
+  }
+  /* --- proforma: overzicht --- */
+  const dagRegels = d => [...(d.regels || []).filter(x => x.soort === 'uren' && !x.extern), ...(d.regels || []).filter(x => x.soort !== 'uren' && +x.bedrag)];
+  function pfVoorbeeldHTML(dagen) {
+    const per = new Map(); dagen.forEach(d => { const k = d.werkopdrachtNummer || d.werkopdrachtId; if (!per.has(k)) per.set(k, { wo: d.werkopdrachtNummer, ord: d.ordernummer, kop: d.kop, ds: [] }); per.get(k).ds.push(d); });
+    return [...per.values()].map(w => `<tr class="dsgrp"><td colspan="5">${esc(w.wo || 'Losse klus')}${w.ord ? ' · ordernr ' + esc(w.ord) : ''}${w.kop ? ' · ' + esc(w.kop) : ''}</td></tr>` + w.ds.map(d => dagRegels(d).map(x => x.soort === 'uren'
+      ? `<tr><td class="nw">${esc(datumKort(d.datum))}</td><td>${esc(x.naam)}<small>${esc(x.functie || '')}${x.toeslagTxt ? ' · ' + esc(x.toeslagTxt) : ''}</small></td><td class="r num">${dTxt(+x.aantal)}</td><td class="r num">${euro(x.prijs)}</td><td class="r num">${euro(x.bedrag)}</td></tr>`
+      : `<tr><td class="nw">${esc(datumKort(d.datum))}</td><td>${esc(((x.code || '') + ' ' + x.naam).trim())}</td><td class="r num">${qTxt(+x.aantal, x.eenheid)}</td><td class="r num">${euro(x.prijs)}</td><td class="r num">${euro(x.bedrag)}</td></tr>`).join('')).join('')).join('');
+  }
+  function pfHTML() {
+    const wacht = fbKlaar('pf'); if (wacht) return wacht;
+    const st = wkStand('pf'), alle = st === 'alle', o = data.pf.o, ks = o.kandidaten || [], ps = o.proformas || [], open = o.openDagen || [];
+    const kand = ks.map(x => `<article class="fackaart" data-pfk="${esc(x.key)}"><header><div><b>${esc(x.klant)}</b>${x.debiteurnummer ? ` <span class="num hint">deb. ${esc(x.debiteurnummer)}</span>` : ''}<small>${esc(periodeTxt(x.van, x.tot))} · ${x.dagen.length} dag${x.dagen.length === 1 ? '' : 'en'} goedgekeurd · per ${x.perDag ? 'dag' : 'week'}</small></div><b class="num">${euro(x.totaal)}</b></header>
+      <div class="scroll"><table class="dsreg facreg"><thead><tr><th>Datum</th><th>Omschrijving</th><th class="r">Uren / aantal</th><th class="r">Prijs</th><th class="r">Bedrag</th></tr></thead><tbody>${pfVoorbeeldHTML(x.dagen)}</tbody></table></div>
+      <footer><span class="hint">${x.btwVerlegd ? 'Btw verlegd' : 'Met btw'} · G-rekening ${pctTxt(x.gPerc)}%</span><span class="acties">${magPf() ? `<button class="btn primary" data-act="pfmaak" data-k="${esc(x.key)}">Maak proforma</button>` : '<span class="hint">Alleen bedrijfsleider of administratie</span>'}</span></footer></article>`).join('');
+    const lijst = ps.length ? `<h3 class="dsdag">Proforma's in deze periode</h3><div class="scroll"><table class="list std pfl"><thead><tr><th>Proforma</th><th>Klant</th><th>Periode</th><th class="r">Bedrag</th><th>Status</th><th>Volgende stap</th></tr></thead><tbody>${ps.map(p => `<tr class="pf-${p.status}"><td class="num nw"><b>${esc(p.nummer)}</b></td><td>${esc(p.klant)}</td><td class="nw">${esc(periodeTxt(p.van, p.tot))}</td><td class="num r nw">${euro(p.totaal)}</td>
+      <td><span class="chip pfst-${p.status}">${PF_ST[p.status] || p.status}</span>${p.akkoordNaam ? `<small class="hint" style="display:block">${esc(p.akkoordNaam)} · ${esc(datumKort(p.akkoordDatum))}${p.akkoordInternNr ? ' · ' + esc(p.akkoordInternNr) : ''}</small>` : ''}</td>
+      <td class="pfvolg">${pfStapHTML(p)}<div class="acties">${pfVolgendeHTML(p)}${p.status !== 'vervallen' ? `${p.status !== 'akkoord' ? `<button class="btn sm" data-act="pfopen" data-id="${p.id}" title="Verdelen, facturen en mandagenregister">Openen</button>` : ''}<button class="btn sm" data-act="pfpdf" data-id="${p.id}">PDF</button>` : ''}${magPf() && p.status === 'klaar' ? `<button class="btn sm ghost" data-act="pfak" data-id="${p.id}" title="Akkoord al binnen, bijvoorbeeld telefonisch">Akkoord</button>` : ''}${magPf() && p.status === 'verstuurd' ? `<button class="btn sm ghost" data-act="pfmail" data-id="${p.id}">Opnieuw mailen</button>` : ''}${magPf() && (p.status === 'klaar' || p.status === 'verstuurd') ? `<button class="btn sm ghost" data-act="pfintrek" data-id="${p.id}">${ui.pfTerug === p.id ? 'Zeker? Klik nogmaals' : 'Intrekken'}</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>` : '';
+    return `<div class="panel">${weekBar('pf', ks.length, ks.length === 1 ? 'voorstel' : 'voorstellen')}
+      <div class="wbstrook ${ks.length ? 'open' : 'klaar'}"><span><b>Proforma ${alle ? 'alle weken' : 'week ' + weeknr(st)}</b><br><span class="hint">Alleen goedgekeurde regiedagen. De klant keurt de proforma per mail goed; daarna factureer je per ordernummer.</span></span><span class="wbstrook-tel"><b>${ks.length}</b> klaar om te maken · <b>${ps.filter(p => p.status === 'verstuurd').length}</b> wacht op akkoord</span></div>
+      ${open.length ? `<div class="dsmeld warn">⚠ ${open.length} regiedag${open.length === 1 ? '' : 'en'} in deze periode ${open.length === 1 ? 'is' : 'zijn'} nog niet goedgekeurd: ${open.slice(0, 8).map(g => `<button class="btn link inl" data-act="pfnaardag" data-d="${g.datum}">${esc(datumKort(g.datum))}${g.werkopdrachtNummer ? ' ' + esc(g.werkopdrachtNummer) : ''}</button>`).join(', ')}.</div>` : ''}
+      ${data.pf.laden ? '<div class="empty">Laden…</div>' : kand ? `<div class="dslijst">${kand}</div>` : '<div class="empty">Geen goedgekeurde dagen die nog op een proforma moeten.</div>'}${lijst}</div>`;
+  }
+  function pfStapHTML(p) {
+    if (p.status === 'vervallen') return '';
+    const st = p.status, nf = p.facturen != null ? p.facturen : (p.facturenLijst || []).length;
+    const n = st === 'klaar' ? 1 : st === 'verstuurd' ? 2 : st === 'akkoord' ? (nf ? 4 : 3) : st === 'gefactureerd' ? 5 : 1;
+    return `<ol class="pfstap" aria-label="Voortgang">${['Gemaakt', 'Verstuurd', 'Akkoord klant', 'Facturen klaar', 'Gefactureerd'].map((l, i) => `<li class="${i < n ? 'ok' : i === n ? 'nu' : ''}">${l}</li>`).join('')}</ol>`;
+  }
+  function pfVolgendeHTML(p) {
+    if (p.status === 'vervallen') return '';
+    if (!magPf()) return p.status === 'gefactureerd' ? '' : '<span class="hint">Volgende stap: bedrijfsleider of administratie</span>';
+    if (p.status === 'klaar') return `<button class="btn sm primary" data-act="pfmail" data-id="${p.id}">Versturen per mail</button>`;
+    if (p.status === 'verstuurd') return `<button class="btn sm primary" data-act="pfak" data-id="${p.id}">Akkoord registreren</button>`;
+    if (p.status === 'akkoord') return `<button class="btn sm primary" data-act="pfopen" data-id="${p.id}">${p.facturen ? 'Factuurnummers invullen' : 'Verdelen en facturen klaarzetten'}</button>`;
+    return '<span class="chip pfst-akkoord">✓ klaar</span>';
+  }
+  async function pfDetail(id) { const p = await ctx.request('/api/planning/proformas/' + id); data.pfDet = data.pfDet || new Map(); data.pfDet.set(id, p); return p; }
+  async function pfMaak(key) {
+    const x = (data.pf.o.kandidaten || []).find(v => v.key === key); if (!x) { toast('Dit voorstel bestaat niet meer', true); return; }
+    try {
+      const p = await ctx.request('/api/planning/proformas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ klantId: x.klantId, van: x.van, tot: x.tot, dagen: x.dagen.map(d => ({ werkopdrachtId: d.werkopdrachtId, datum: d.datum })) }) });
+      toast(p.nummer + ' gemaakt · download de PDF en verstuur hem');
+    } catch (error) { toast(error.status === 409 ? String(error.message).replace(/^"|"$/g, '') : 'Proforma maken mislukt: ' + error.message, true); }
+    await laadFb('pf', true);
+  }
+  async function pfMail(id) {
+    const p = await pfDetail(id), kl = p.klant, aan = kl.email || kl.factuurEmail || '';
+    const per = p.van === p.tot ? langeDatum(p.van) : `week ${weeknr(p.van)} (${datumKort(p.van)} t/m ${datumKort(p.tot)})`;
+    const body = `Beste ${'heer/mevrouw'},\n\nHierbij de proforma ${p.nummer} voor de uitgevoerde werkzaamheden in ${per}, totaal ${euro(p.totaal)} excl. btw.\n\nWilt u deze controleren en per mail akkoord geven? Graag met uw naam, de datum en uw interne nummer voor de facturatie. Hoort een deel bij een ander ordernummer, laat het ons weten, dan verdelen wij het.\n\nNa uw akkoord ontvangt u de factuur.\n\nMet vriendelijke groet,\n${(ctx.user && ctx.user.name) || 'VSVK'}\nVSVK`;
+    try { window.open(`mailto:${encodeURIComponent(aan)}?subject=${encodeURIComponent(`Proforma ${p.nummer} – ${kl.naam} – ${per}`)}&body=${encodeURIComponent(body)}`, '_blank'); } catch { /* geen mailprogramma */ }
+    const r = await fbSchrijf('/api/planning/proformas/' + id + '/verstuurd', p.version, { aan: aan || null }, () => pfMail(id));
+    if (r) toast('Je mailprogramma opent · voeg de PDF ' + p.nummer + '.pdf als bijlage toe');
+    await laadFb('pf', true);
+  }
+  async function pfAkOpen(id) { const p = await pfDetail(id); ui.modal = { type: 'pfak', id, p }; render(); setTimeout(() => document.getElementById('pfa_naam')?.focus(), 0); }
+  async function pfAkOk() {
+    const m = ui.modal, waarde = id => ((document.getElementById(id) || {}).value || '').trim(), naam = waarde('pfa_naam'), datum = waarde('pfa_datum');
+    if (!naam || !datum) { toast('Vul de naam en de datum van het akkoord in', true); return; }
+    m.invoer = { naam, datum, internNr: waarde('pfa_intern') || null, bewijs: waarde('pfa_bewijs') || null };
+    const r = await fbSchrijf('/api/planning/proformas/' + m.id + '/akkoord', m.p.version, m.invoer);
+    if (r) { ui.modal = null; toast(r.nummer + ' akkoord vastgelegd'); await laadFb('pf', true); return; }
+    if (ui.fbConflict) { m.p = await pfDetail(m.id); render(); }
+  }
+  async function pfIntrek(id) {
+    if (ui.pfTerug !== id) { ui.pfTerug = id; render(); return; }
+    ui.pfTerug = null; const p = await pfDetail(id);
+    if (await fbSchrijf('/api/planning/proformas/' + id + '/intrekken', p.version)) toast(p.nummer + ' ingetrokken · de dagen zijn weer vrij');
+    await laadFb('pf', true);
+  }
+  /* --- proforma: detail (verdelen, facturen, mandagenregister) --- */
+  function pfLijnen(p) {
+    const btw = new Map((p.btw || []).map(b => [b.regelId, b.btw])), out = [];
+    (p.dagen || []).slice().sort((a, b) => a.datum.localeCompare(b.datum)).forEach(d => dagRegels(d).forEach(x => {
+      const oms = x.soort === 'uren' ? x.naam + (x.functie ? ' · ' + x.functie : '') : x.soort === 'mat' ? ((x.code || '') + ' ' + x.naam).trim() : (x.naam || 'Extra kosten');
+      out.push({ key: x.id, datum: d.datum, woNr: d.werkopdrachtNummer || '', ordWO: ordEerste(d.ordernummer), soort: x.soort, oms, bon: x.werkbonNummer || '', qty: +x.aantal, eenheid: x.eenheid || '', prijs: +x.prijs, bedrag: +x.bedrag,
+        btwKeus: x.soort === 'extra', btw: x.soort === 'extra' && btw.get(x.id) ? btw.get(x.id) : p.btwVerlegd ? 'verlegd' : '21' });
+    }));
+    return out;
+  }
+  function pfVerd(p) { const m = {}; (p.verdeling || []).slice().sort((a, b) => a.deel - b.deel).forEach(v => { (m[v.regelId] = m[v.regelId] || []).push({ order: v.ordernummer, qty: v.aantal == null ? null : +v.aantal }); }); return m; }
+  function pfDelen(v, l) { const d = v[l.key]; if (!d || !d.length) return [{ order: l.ordWO, qty: l.qty }]; const rest = d.slice(1).reduce((a, x) => a + (+x.qty || 0), 0); return [{ order: d[0].order, qty: l.qty - rest }, ...d.slice(1).map(x => ({ order: x.order, qty: +x.qty || 0 }))]; }
+  function pfCheck(ls, v) { const fout = []; let open = 0; ls.forEach(l => { const ds = pfDelen(v, l); if (ds.some(d => !String(d.order || '').trim())) { open += l.bedrag; fout.push(`${datumKort(l.datum)} ${l.oms}: geen ordernummer`); } if (ds.some(d => d.qty < 0)) fout.push(`${datumKort(l.datum)} ${l.oms}: delen zijn samen meer dan de regel`); }); return { ok: !fout.length, fout, open: r2(open) }; }
+  function pfPerOrder(ls, v) {
+    const m = new Map(); ls.forEach(l => { const ds = pfDelen(v, l); let rest = l.bedrag;
+      ds.forEach((d, i) => { const b = i === ds.length - 1 ? r2(rest) : r2(l.qty ? l.bedrag * d.qty / l.qty : 0); rest = r2(rest - b); const o = String(d.order || '').trim() || '(geen ordernummer)';
+        if (!m.has(o)) m.set(o, { order: o, totaal: 0 }); m.get(o).totaal = r2(m.get(o).totaal + b); }); });
+    return [...m.values()].sort((a, b) => a.order.localeCompare(b.order, 'nl', { numeric: true }));
+  }
+  function pfOrdOpts(p, ls, sel) {
+    const nrs = [...new Set([...(p.ordernummers || []), ...ls.map(l => l.ordWO), ...(ui.pfOrdExtra || []), sel].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
+    return `<option value="">— kies ordernummer —</option>${nrs.map(n => `<option ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('')}`;
+  }
+  async function pfOpen(id) { ui.pfOrdExtra = []; ui.fbConflict = null; const p = await pfDetail(id); ui.modal = { type: 'pf', id, p }; render(); }
+  function pfModalHTML(m) {
+    const p = m.p, fs = p.facturen || [], vast = fs.length > 0 || p.status === 'vervallen' || p.status === 'gefactureerd' || !magPf(), ls = pfLijnen(p), v = m.verd || pfVerd(p), chk = pfCheck(ls, v), per = pfPerOrder(ls, v), kl = p.klant;
+    const woGroep = [...new Set(ls.map(l => l.woNr || 'Losse klus'))], kk = s => esc(String(s).replace(/\W/g, ''));
+    const regel = l => { const ds = pfDelen(v, l); return `<tr class="pfl-r"><td class="nw">${esc(datumKort(l.datum))}</td><td>${esc(l.oms)}${l.bon ? `<small class="num">${esc(l.bon)}</small>` : ''}</td><td class="r num nw">${qTxt(l.qty, l.eenheid)}</td><td class="r num nw">${euro(l.bedrag)}</td>
+      <td>${ds.map((d, i) => `<div class="pfdeel">${vast ? `<span class="num">${esc(d.order || '—')}</span>` : `<select id="pfo_${kk(l.key)}_${i}" data-pfo="${esc(l.key)}|${i}" aria-label="Ordernummer">${pfOrdOpts(p, ls, d.order)}</select>`}
+        ${ds.length > 1 ? (i === 0 ? `<span class="hint num">${qTxt(d.qty, l.eenheid)} <small>rest</small></span>` : vast ? `<span class="num">${qTxt(d.qty, l.eenheid)}</span>` : `<input id="pfq_${kk(l.key)}_${i}" class="uki num" data-pfq="${esc(l.key)}|${i}" value="${l.eenheid === 'uur' ? dTxt(d.qty) : String(d.qty).replace('.', ',')}" aria-label="Deel"><button class="btn ghost sm" data-act="pfdeeldel" data-k="${esc(l.key)}" data-i="${i}" aria-label="Deel weghalen">✕</button>`) : ''}</div>`).join('')}
+        ${vast ? '' : `<button class="btn link inl" data-act="pfsplits" data-k="${esc(l.key)}">splitsen</button>`}</td>
+      <td>${l.btwKeus && !vast ? `<select data-pfb="${esc(l.key)}" aria-label="Btw"><option value="verlegd" ${l.btw === 'verlegd' ? 'selected' : ''}>verlegd</option><option value="21" ${l.btw === '21' ? 'selected' : ''}>21%</option></select>` : `<span class="hint">${l.btw === '21' ? '21%' : 'verlegd'}</span>`}</td></tr>`; };
+    return `<div class="modal" data-modalbg="1"><div class="mbox wide pfmodal" role="dialog" aria-modal="true">
+    <div class="mhead"><div><h2>Proforma ${esc(p.nummer)}</h2><p class="hint" style="margin:4px 0 0 15px">${esc(kl.naam)} · ${esc(periodeTxt(p.van, p.tot))} · ${euro(p.totaal)} · <span class="chip pfst-${p.status}">${PF_ST[p.status] || p.status}</span>${p.akkoord ? ` · akkoord ${esc(p.akkoord.naam)} ${esc(datumKort(p.akkoord.datum))}` : ''}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
+    <div class="mbody">${pfStapHTML({ ...p, facturen: fs.length })}${fbConflictHTML()}
+      <div class="fsec"><div class="hd"><h3>1 · Verdelen over ordernummers</h3>${vast ? `<span class="hint">${fs.length ? 'Vast: er staan al facturen klaar' : ''}</span>` : `<span class="row"><input id="pf_nieuword" placeholder="Nieuw ordernummer" style="width:170px" aria-label="Nieuw ordernummer"><button class="btn sm" data-act="pfordplus">+ Toevoegen</button></span>`}</div>
+        <p class="hint">Standaard staat alles op het ordernummer van de werkopdracht. Splits een regel als de klant een deel op een ander ordernummer wil; het eerste deel krijgt automatisch de rest, het totaal blijft altijd gelijk.</p>
+        ${!vast && woGroep.length ? `<div class="row pfwo">${woGroep.map(w => `<label class="f" style="min-width:220px">Alles van ${esc(w)} naar<select data-pfwo="${esc(w)}"><option value="">— kies —</option>${pfOrdOpts(p, ls, '').replace('<option value="">— kies ordernummer —</option>', '')}</select></label>`).join('')}</div>` : ''}
+        <div class="scroll"><table class="uktab pfvt"><thead><tr><th>Datum</th><th>Omschrijving</th><th class="r">Aantal</th><th class="r">Bedrag</th><th>Ordernummer</th><th>Btw</th></tr></thead><tbody>${ls.map(regel).join('')}</tbody></table></div>
+        <div class="uktot ${chk.ok ? '' : 'fout'}"><span>${chk.ok ? 'Alles verdeeld ✓' : 'Nog te verdelen'}</span><b class="num">${chk.ok ? euro(p.totaal) : euro(chk.open)}</b></div>
+        ${chk.ok ? '' : `<ul class="dsmeld warn">${chk.fout.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`}
+      </div>
+      <div class="fsec"><div class="hd"><h3>2 · Facturen per ordernummer</h3><span class="hint">Na akkoord en volledige verdeling</span></div>
+        <div class="scroll"><table class="list std"><thead><tr><th>Ordernummer</th><th class="r">Bedrag</th><th class="r">G-rekening</th><th>Factuur Infra Works</th><th></th></tr></thead><tbody>
+        ${(fs.length ? fs : per.map(g => ({ ordernummer: g.order, totaal: g.totaal, _voorstel: 1 }))).map(f => { const g = r2(f.totaal * getal(p.gPerc) / 100);
+          return `<tr><td class="num nw"><b>${esc(f.ordernummer)}</b>${f.internNr ? `<small class="hint" style="display:block">intern ${esc(f.internNr)}</small>` : ''}</td><td class="r num nw">${euro(f.totaal)}</td><td class="r num nw">${euro(g)} <small class="hint">${pctTxt(p.gPerc)}%</small></td>
+          <td class="nw">${f._voorstel ? '<span class="hint">nog niet klaargezet</span>' : f.status === 'gefactureerd' ? `<b class="num">${esc(f.factuurnr || '—')}</b> <span class="chip pfst-akkoord">gefactureerd</span>` : magPf() ? `<input id="pff_${f.id}" class="num" placeholder="Factuurnr" style="width:120px" aria-label="Factuurnummer Infra Works" value="${esc((m.factuurnr || {})[f.id] || '')}"> <button class="btn sm primary" data-act="pffact" data-id="${f.id}">Gefactureerd</button>` : ''}</td>
+          <td class="nw">${f._voorstel ? '' : `<button class="btn sm" data-act="pfcsv" data-id="${f.id}">CSV</button>`}</td></tr>`; }).join('')}
+        </tbody></table></div>
+        <div class="row">${!fs.length && magPf() ? `<button class="btn primary" data-act="pffacmaak" ${p.status === 'akkoord' && chk.ok ? '' : 'disabled'}>Facturen klaarzetten (${per.length})</button><span class="hint">${p.status === 'klaar' || p.status === 'verstuurd' ? 'Eerst akkoord van de klant registreren.' : chk.ok ? '' : 'Eerst alles verdelen.'}</span>` : ''}${fs.length && magPf() && !fs.some(f => f.status === 'gefactureerd') ? `<button class="btn sm ghost" data-act="pffacterug">Facturen terugzetten</button>` : ''}</div>
+      </div>
+      <div class="fsec"><div class="hd"><h3>3 · Mandagenregister</h3></div>
+        ${kl.mandagen ? `<p class="hint">Uit de goedgekeurde uren: per dag wie er gewerkt heeft. BSN vult de administratie zelf aan.</p><button class="btn sm" data-act="pfmandag">Mandagenregister (CSV)</button>` : '<p class="hint">Deze klant vraagt geen mandagenregister (aan te zetten op de klantkaart).</p><button class="btn sm ghost" data-act="pfmandag">Toch downloaden (CSV)</button>'}
+      </div>
+      ${(p.historie || []).length ? `<div class="fsec"><div class="hd"><h3>Historie</h3></div><ul class="hist">${p.historie.map(h => `<li><span class="num">${esc(tijdStip(h.op))}</span> ${esc(h.wat)} <span class="hint">· ${esc(h.door)}</span></li>`).join('')}</ul></div>` : ''}
+    </div>
+    <div class="mfoot"><button class="btn" data-act="pfpdf" data-id="${p.id}">PDF</button><button class="btn primary" data-act="sluitmodal">Sluiten</button></div></div></div>`;
+  }
+  const fbConflictHTML = () => ui.fbConflict ? `<div class="wbwijz groot" role="alert">${esc(ui.fbConflict.tekst)} ${ui.fbConflict.opnieuw ? '<button class="btn sm primary" data-act="fbopnieuw">Mijn wijziging opnieuw toepassen</button>' : ''} <button class="btn sm ghost" data-act="fbweg">Weggooien</button></div>` : '';
+  /* verdeling wijzigen: lokale kopie, in één PUT naar de API (met If-Match); bij 412 blijft de kopie staan om opnieuw toe te passen */
+  async function pfZetVerdeling(fn) {
+    const m = ui.modal; if (!m || m.type !== 'pf') return;
+    const p = m.p, ls = pfLijnen(p), v = JSON.parse(JSON.stringify(m.verd || pfVerd(p))), btw = Object.fromEntries((p.btw || []).map(b => [b.regelId, b.btw]));
+    fn(v, ls, btw); m.verd = v; render();
+    await pfBewaarVerdeling(v, btw);
+  }
+  async function pfBewaarVerdeling(v, btw) {
+    const m = ui.modal; if (!m || m.type !== 'pf') return;
+    const regels = [...new Set([...Object.keys(v), ...Object.keys(btw)])].map(regelId => ({ regelId, delen: (v[regelId] || []).map((d, i) => ({ ordernummer: d.order || '', aantal: i === 0 ? null : +d.qty || 0 })), btw: btw[regelId] || null }));
+    const r = await fbSchrijf('/api/planning/proformas/' + m.id + '/verdeling', m.p.version, { __put: true, data: { regels } }, () => pfBewaarVerdeling(v, btw));
+    if (r) { m.p = r; m.verd = null; }
+    else if (ui.fbConflict) m.p = await pfDetail(m.id);
+    render();
+  }
+  async function pfActie(pad, body, melding) {
+    const m = ui.modal; if (!m || m.type !== 'pf') return;
+    const r = await fbSchrijf('/api/planning/proformas/' + m.id + '/' + pad, m.p.version, body, () => pfActie(pad, body, melding));
+    if (r) { m.p = r; toast(melding); } else if (ui.fbConflict) m.p = await pfDetail(m.id);
+    render(); laadFb('pf', true);
+  }
+  function csvDownload(regels, naam) {
+    const q = x => { let s0 = String(x ?? ''); if (/^[=+@\t\r-]/.test(s0) && !/^-?\d/.test(s0)) s0 = "'" + s0; return /[;"\n\r]/.test(s0) ? '"' + s0.replace(/"/g, '""') + '"' : s0; };
+    const blob = new Blob(['﻿' + regels.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = naam.replace(/[\\/:*?"<>|]+/g, '-'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('Gedownload: ' + a.download);
+  }
+  const csvN = x => String(r2(x)).replace('.', ',');
+  function pfCsv(p, f) {
+    const kl = p.klant, H = ['Proforma', 'Factuurnummer', 'Debiteurnr', 'Klant', 'Btw-nummer klant', 'Ordernummer', 'Intern nummer klant', 'Datum', 'Werkopdracht', 'Omschrijving', 'Werkbon', 'Aantal', 'Eenheid', 'Prijs', 'Bedrag excl. btw', 'Btw', 'G-rekening %'];
+    csvDownload([H, ...f.regels.map(l => [p.nummer, f.factuurnr || '', kl.debiteurnummer || '', kl.naam, kl.btwNummer || '', f.ordernummer, f.internNr || '', l.datum, l.werkopdrachtNummer || '', l.omschrijving, l.werkbonNummer || '', l.eenheid === 'uur' ? csvN(l.aantal / 60) : csvN(l.aantal), l.eenheid || '', csvN(l.prijs), csvN(l.bedrag), l.btw === '21' ? '21%' : 'verlegd', csvN(p.gPerc)])],
+      `${p.nummer}-${String(f.ordernummer).replace(/[^A-Za-z0-9]+/g, '-')}.csv`);
+  }
+  function pfMandagen(p) {
+    const H = ['Datum', 'Werkopdracht', 'Ordernummer', 'Werkadres', 'Naam', 'Personeelsnr', 'Contract', 'KvK (ZZP)', 'BSN', 'Begin', 'Eind', 'Uren'], kvk = new Map((p.kvk || []).map(x => [x.inhuurmedewerkerId, x.kvk])), rows = [], per = new Map();
+    (p.dagen || []).slice().sort((a, b) => a.datum.localeCompare(b.datum)).forEach(d => (d.regels || []).filter(x => x.soort === 'uren').forEach(x => {
+      const wie = x.medewerkerId || x.inhuurmedewerkerId || x.naam, sl = d.datum + '|' + (d.werkopdrachtNummer || d.werkopdrachtId) + '|' + wie, [bg, en] = String(x.tijdTxt || '').split('–'), min = x.brutoMin || 0, o = per.get(sl);
+      if (o) { o.min += min; if (en) o.row[10] = en; o.row[11] = o.min ? csvN(o.min / 60) : ''; return; }
+      const row = [d.datum, d.werkopdrachtNummer || '', d.ordernummer || '', d.werkadres || '', x.naam, '', x.contract === 'zzp' ? 'ZZP' : x.contract === 'inhuur' ? 'Inhuur' : x.contract === 'nuluren' ? 'Nulurencontract' : 'Loondienst', x.contract === 'zzp' ? kvk.get(x.inhuurmedewerkerId) || '' : '', '', bg || '', en || '', min ? csvN(min / 60) : ''];
+      per.set(sl, { min, row }); rows.push(row);
+    }));
+    csvDownload([H, ...rows], `Mandagenregister-${p.nummer}.csv`);
+  }
+  /* --- PDF's (zelfde opmaak als de werkbon) --- */
+  function fbPdfBasis(titel, nummer, sub, voetTekst) {
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), L = 14, R = 196, W = R - L, OR = [255, 78, 2], BE = [219, 215, 205], BL = [237, 235, 230], st = { y: 12 };
+    const txt = (t, x, yy, o = {}) => { pdf.setFont('helvetica', o.b ? 'bold' : 'normal'); pdf.setFontSize(o.s || 9); pdf.setTextColor(...(o.c || [17, 17, 17])); pdf.text(String(t ?? ''), x, yy, o.a ? { align: o.a } : undefined); };
+    const voet = () => { pdf.setDrawColor(...OR); pdf.setLineWidth(.8); pdf.line(L, 286, R, 286); txt(voetTekst, L, 291, { s: 7.5, c: [93, 90, 84] }); txt('Pagina ' + pdf.getNumberOfPages(), R, 291, { s: 7.5, c: [93, 90, 84], a: 'right' }); };
+    const need = h => { if (st.y + h > 280) { voet(); pdf.addPage(); st.y = 16; } };
+    const W6 = [20, 72, 22, 22, 22, 24];
+    const kopRij = hs => { pdf.setFillColor(...BE); pdf.rect(L, st.y, W, 5.5, 'F'); let x = L; hs.forEach((h, i) => { txt(h.toUpperCase(), i >= 2 ? x + W6[i] - 1.5 : x + 1.5, st.y + 3.8, { s: 7, b: true, a: i >= 2 ? 'right' : undefined }); x += W6[i]; }); st.y += 5.5; };
+    const rij = (c, o = {}) => { need(6); let x = L; pdf.setDrawColor(...BE); pdf.setLineWidth(.2); pdf.line(L, st.y + 6, R, st.y + 6); c.forEach((v, i) => { const t = pdf.splitTextToSize(String(v ?? ''), W6[i] - 3)[0] || ''; txt(t, i >= 2 ? x + W6[i] - 1.5 : x + 1.5, st.y + 4.2, { s: 8.3, b: o.b, a: i >= 2 ? 'right' : undefined, c: o.dun ? [93, 90, 84] : undefined }); x += W6[i]; }); st.y += 6; };
+    const blokken = bs => { const cw = (W - 4) / 2; bs.forEach(([t, ls], i) => { const x = L + i * (cw + 4); pdf.setFillColor(...BL); pdf.rect(x, st.y, cw, 24, 'F'); txt(t.toUpperCase(), x + 2.5, st.y + 4.5, { s: 7, b: true, c: [93, 90, 84] }); ls.filter(Boolean).slice(0, 4).forEach((l, j) => txt(pdf.splitTextToSize(String(l), cw - 5)[0], x + 2.5, st.y + 9.5 + j * 4.3, { s: 8.8, b: j === 0 })); }); st.y += 29; };
+    return { pdf, L, R, W, OR, BL, st, txt, voet, need, kopRij, rij, blokken, async kop() { const logo = await maakLogoPng(); if (logo) pdf.addImage(logo, 'PNG', L, st.y, 52, 52 * 130 / 700); else txt('VSVK', L, st.y + 8, { s: 20, b: true }); txt(titel, R, st.y + 6, { s: 18, b: true, a: 'right' }); txt(nummer, R, st.y + 12, { s: 11, a: 'right' }); txt(sub, R, st.y + 17, { s: 8.5, a: 'right', c: OR, b: true }); st.y += 24; pdf.setFillColor(...OR); pdf.rect(L, st.y, W, 1.2, 'F'); st.y += 5; } };
+  }
+  function pdfOpslaan(pdf, naam) { const url = URL.createObjectURL(pdf.output('blob')), a = document.createElement('a'); a.href = url; a.download = naam; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); toast('PDF gedownload: ' + naam); }
+  async function pfPdf(id) {
+    if (!await laadJsPdf()) { toast('De PDF-bibliotheek kon niet laden. Controleer je verbinding en probeer opnieuw.', true); return; }
+    const p = await pfDetail(id), kl = p.klant, D = fbPdfBasis('PROFORMA', p.nummer, 'Ter goedkeuring · dit is geen factuur', 'VSVK · Proforma ' + p.nummer + ' · ter goedkeuring, dit is geen factuur'); await D.kop();
+    D.blokken([['Klant', [kl.naam, kl.adres || '', kl.debiteurnummer ? 'Debiteur ' + kl.debiteurnummer : '', kl.btwNummer ? 'Btw ' + kl.btwNummer : '']], ['Periode', [p.van === p.tot ? langeDatum(p.van) : `Week ${weeknr(p.van)}: ${datumKort(p.van)} t/m ${datumKort(p.tot)}`, 'Datum proforma ' + datumKort(String(p.aangemaaktOp).slice(0, 10)), 'Opgesteld door ' + (p.aangemaaktDoor || 'VSVK')]]]);
+    const per = new Map(); (p.dagen || []).forEach(d => { const k = d.werkopdrachtNummer || d.werkopdrachtId; if (!per.has(k)) per.set(k, { d, ds: [] }); per.get(k).ds.push(d); });
+    const fn = new Map();
+    per.forEach(({ d, ds }) => { D.need(18); D.pdf.setFillColor(...D.OR); D.pdf.rect(D.L, D.st.y + .4, 1.4, 4.6, 'F'); D.txt([d.werkopdrachtNummer || 'Losse klus', d.ordernummer ? 'Ordernummer ' + d.ordernummer : '', d.kop].filter(Boolean).join(' · ').toUpperCase(), D.L + 3.5, D.st.y + 4, { s: 8.8, b: true }); D.st.y += 7;
+      D.kopRij(['Datum', 'Omschrijving', 'Uren', 'Tarief', 'Toeslag', 'Bedrag']);
+      ds.slice().sort((a, b) => a.datum.localeCompare(b.datum)).forEach(x => dagRegels(x).forEach(r => {
+        if (r.soort === 'uren') { D.rij([datumKort(x.datum), r.naam + (r.functie ? ' · ' + r.functie : ''), dTxt(+r.aantal), euro(r.prijs), +r.toeslag ? euro(r.toeslag) : '', euro(r.bedrag)]); const f = fn.get(r.functie || '—') || { min: 0, bedrag: 0 }; f.min += +r.aantal; f.bedrag = r2(f.bedrag + +r.bedrag); fn.set(r.functie || '—', f); }
+        else D.rij([datumKort(x.datum), ((r.code || '') + ' ' + r.naam).trim(), qTxt(+r.aantal, r.eenheid), euro(r.prijs), '', euro(r.bedrag)]);
+      })); D.st.y += 3; });
+    D.need(40); D.txt('TOTAAL PER FUNCTIE', D.L, D.st.y + 4, { s: 8.8, b: true }); D.st.y += 6; fn.forEach((f, k) => D.rij(['', k, dTxt(f.min), '', '', euro(f.bedrag)], { dun: true }));
+    D.st.y += 2; D.rij(['', 'Totaal excl. btw', '', '', '', euro(p.totaal)], { b: true });
+    D.rij(['', p.btwVerlegd ? 'Btw verlegd naar de opdrachtgever' : 'Btw 21%', '', '', '', p.btwVerlegd ? '' : euro(r2(p.totaal * .21))], { dun: true });
+    D.rij(['', `Waarvan te storten op G-rekening (${pctTxt(p.gPerc)}%)`, '', '', '', euro(r2(p.totaal * getal(p.gPerc) / 100))], { dun: true });
+    D.need(34); D.st.y += 6; D.pdf.setFillColor(...D.BL); D.pdf.rect(D.L, D.st.y, D.W, 28, 'F'); D.txt('AKKOORD OPDRACHTGEVER', D.L + 2.5, D.st.y + 5, { s: 7.5, b: true, c: [93, 90, 84] });
+    const a = p.akkoord || {}; [['Naam', a.naam || ''], ['Datum', a.datum ? datumKort(a.datum) : ''], ['Intern nummer', a.internNr || '']].forEach(([l, w], i) => { const x = D.L + 2.5 + i * (D.W / 3); D.txt(l, x, D.st.y + 12, { s: 7.5, c: [93, 90, 84] }); D.pdf.setDrawColor(219, 215, 205); D.pdf.line(x, D.st.y + 21, x + D.W / 3 - 8, D.st.y + 21); D.txt(w, x, D.st.y + 19.5, { s: 9.5, b: true }); });
+    D.st.y += 30; D.voet(); pdfOpslaan(D.pdf, p.nummer + '.pdf');
+  }
+  /* --- self-bill ZZP --- */
+  const vroegKorting = () => getal((data.vkRefs || {}).vroegKorting ?? 2), vroegDagen = () => +((data.vkRefs || {}).vroegDagen || 5);
+  function sbBedragen(s) { const sub = r2(s.sub), korting = s.snel ? r2(sub * getal(s.kortingPerc) / 100) : 0, basis = r2(sub - korting), btw = s.btwRegel === '21' ? r2(basis * .21) : 0; return { sub, korting, basis, btw, totaal: r2(basis + btw) }; }
+  const sbRegelsHTML = rs => rs.map(l => `<tr><td class="nw">${esc(datumKort(l.datum))}</td><td>${esc(l.werkopdrachtNummer || '')} ${esc(l.klant || '')}<small>${esc(l.functie || '')}${l.werkbonNummer ? ' · ' + esc(l.werkbonNummer) : ''}${l.aangepast && l.reden ? ' · aangepast: ' + esc(l.reden) : ''}</small></td><td class="r num">${dTxt(l.minuten)}<small>${l.reisMin ? '½ reis −' + dTxt(Math.round(l.reisMin / 2)) : ''}</small></td><td class="r num">${dTxt(l.betaalMin)}</td><td class="r num">${euro(l.prijs)}${+l.toeslag ? `<small>+ ${euro(l.toeslag)} toeslag</small>` : ''}</td><td class="r num">${euro(l.bedrag)}</td></tr>`).join('');
+  function sbHTML() {
+    const wacht = fbKlaar('sb'); if (wacht) return wacht;
+    const st = wkStand('sb'), alle = st === 'alle', o = data.sb.o, ks = o.kandidaten || [], ss = o.selfbills || [];
+    const kand = ks.map(x => `<article class="fackaart" data-sbk="${esc(x.key)}"><header><div><b>${esc(x.naam)}</b> <span class="chip ct-zzp">ZZP</span>${x.kvk ? ` <span class="num hint">KvK ${esc(x.kvk)}</span>` : ' <span class="chip ws-open">KvK ontbreekt</span>'}<small>Week ${weeknr(x.van)} · ${esc(datumKort(x.van))} t/m ${esc(datumKort(x.tot))} · ${x.regels.length} dag${x.regels.length === 1 ? '' : 'en'} · ${SB_BTW[x.sbBtw || '21']}</small></div><b class="num">${euro(x.sub)}</b></header>
+      <div class="scroll"><table class="dsreg"><thead><tr><th>Datum</th><th>Opdracht</th><th class="r">Uren</th><th class="r">Betaald</th><th class="r">Tarief</th><th class="r">Bedrag</th></tr></thead><tbody>${sbRegelsHTML(x.regels)}</tbody></table></div>
+      <footer><span class="hint">Factuur uitgereikt door afnemer · eigen nummerreeks per ZZP'er</span><span class="acties">${magSb() ? `<button class="btn primary" data-act="sbmaak" data-k="${esc(x.key)}">Maak self-bill</button>` : '<span class="hint">Alleen bedrijfsleider of administratie</span>'}</span></footer></article>`).join('');
+    const lijst = ss.length ? `<h3 class="dsdag">Self-bills in deze periode</h3><div class="scroll"><table class="list std"><thead><tr><th>Self-bill</th><th>ZZP'er</th><th>Week</th><th class="r">Bedrag</th><th>Status</th><th></th></tr></thead><tbody>${ss.map(s => { const b = sbBedragen(s); return `<tr class="pf-${s.status}"><td class="num nw"><b>${esc(s.nummer)}</b></td><td>${esc(s.naam)}</td><td class="nw">Wk ${weeknr(s.van)}</td><td class="num r nw">${euro(b.totaal)}${s.snel ? `<small class="hint" style="display:block">−${pctTxt(s.kortingPerc)}% snel</small>` : ''}</td>
+      <td><span class="chip pfst-${s.status}">${SB_ST[s.status] || s.status}</span>${s.akkoordDatum ? `<small class="hint" style="display:block">${esc(datumKort(s.akkoordDatum))} · betalen binnen ${s.termijn} dagen</small>` : ''}</td>
+      <td class="nw acties">${s.status !== 'vervallen' ? `<button class="btn sm" data-act="sbpdf" data-id="${s.id}">PDF</button>` : ''}${magSb() && (s.status === 'klaar' || s.status === 'verstuurd') ? `<button class="btn sm" data-act="sbmail" data-id="${s.id}">Mail</button><button class="btn sm primary" data-act="sbak" data-id="${s.id}">Akkoord</button><button class="btn sm ghost" data-act="sbintrek" data-id="${s.id}">${ui.sbTerug === s.id ? 'Zeker? Klik nogmaals' : 'Intrekken'}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '';
+    return `<div class="panel">${weekBar('sb', ks.length, ks.length === 1 ? 'self-bill te maken' : 'self-bills te maken')}
+      <div class="wbstrook ${ks.length ? 'open' : 'klaar'}"><span><b>Self-bill ZZP ${alle ? 'alle weken' : 'week ' + weeknr(st)}</b><br><span class="hint">Per ZZP'er per week uit de goedgekeurde inkoopuren: echte uren, halve reistijd, eigen tarief en toeslag. VSVK maakt de factuur namens de ZZP'er; hij of zij geeft per mail akkoord.</span></span><span class="wbstrook-tel"><b>${ks.length}</b> te maken · <b>${ss.filter(s => s.status === 'verstuurd').length}</b> wacht op akkoord</span></div>
+      ${fbConflictHTML()}${data.sb.laden ? '<div class="empty">Laden…</div>' : kand ? `<div class="dslijst">${kand}</div>` : '<div class="empty">Geen goedgekeurde ZZP-uren die nog op een self-bill moeten.</div>'}${lijst}</div>`;
+  }
+  const sbVan = id => ((data.sb && data.sb.o && data.sb.o.selfbills) || []).find(s => s.id === id);
+  async function sbMaak(key) {
+    const x = (data.sb.o.kandidaten || []).find(v => v.key === key); if (!x) { toast('Deze self-bill bestaat al of is niet meer nodig', true); return; }
+    if (!x.kvk) { toast('Vul eerst het KvK-nummer van ' + x.naam + ' in (Lijsten › Leveranciers › inhuurmedewerker)', true); return; }
+    try {
+      const s = await ctx.request('/api/planning/selfbills', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inhuurmedewerkerId: x.inhuurmedewerkerId, van: x.van, regelIds: x.regels.map(r => r.regelId) }) });
+      toast(`Self-bill ${s.nummer} gemaakt · download de PDF en stuur hem naar ${x.naam}`);
+    } catch (error) { toast(error.status === 409 ? String(error.message).replace(/^"|"$/g, '') : 'Self-bill maken mislukt: ' + error.message, true); }
+    await laadFb('sb', true);
+  }
+  async function sbMail(id) {
+    const s = sbVan(id); if (!s) return; const b = sbBedragen(s);
+    const body = `Beste ${s.naam.split(' ')[0]},\n\nHierbij de self-bill ${s.nummer} voor week ${weeknr(s.van)} (${datumKort(s.van)} t/m ${datumKort(s.tot)}): ${euro(b.totaal)}${s.btwRegel === '21' ? ' incl. btw' : ''}.\n\nDeze factuur stellen wij op namens jou, volgens onze afspraak over self-billing. Klopt alles? Antwoord dan met “akkoord”. Klopt er iets niet, laat het binnen 5 werkdagen weten.\n\nWil je sneller betaald worden? Kies dan voor betaling binnen ${vroegDagen()} dagen met ${pctTxt(vroegKorting())}% korting; anders betalen we binnen ${s.termijn} dagen.\n\nMet vriendelijke groet,\n${(ctx.user && ctx.user.name) || 'VSVK'}\nVSVK`;
+    try { window.open(`mailto:${encodeURIComponent(s.email || '')}?subject=${encodeURIComponent(`Self-bill ${s.nummer} – week ${weeknr(s.van)}`)}&body=${encodeURIComponent(body)}`, '_blank'); } catch { /* geen mailprogramma */ }
+    if (await fbSchrijf('/api/planning/selfbills/' + id + '/verstuurd', s.version, undefined, () => sbMail(id))) toast('Je mailprogramma opent · voeg de PDF ' + s.nummer + '.pdf als bijlage toe');
+    await laadFb('sb', true);
+  }
+  function sbAkOpen(id) { const s = sbVan(id); if (!s) return; ui.modal = { type: 'sbak', id, s }; render(); }
+  async function sbAkOk() {
+    const m = ui.modal, datum = ((document.getElementById('sba_datum') || {}).value || '').trim(); if (!datum) { toast('Vul de datum in', true); return; }
+    const body = { datum, bewijs: ((document.getElementById('sba_bewijs') || {}).value || '').trim() || null, snel: !!(document.getElementById('sba_snel') || {}).checked };
+    const r = await fbSchrijf('/api/planning/selfbills/' + m.id + '/akkoord', m.s.version, body);
+    if (r) { ui.modal = null; toast(r.nummer + ' akkoord' + (body.snel ? ' · snelle betaling met korting' : '')); }
+    else if (ui.fbConflict) { ui.modal = null; }
+    await laadFb('sb', true);
+  }
+  async function sbIntrek(id) {
+    if (ui.sbTerug !== id) { ui.sbTerug = id; render(); return; }
+    ui.sbTerug = null; const s = sbVan(id); if (!s) return;
+    if (await fbSchrijf('/api/planning/selfbills/' + id + '/intrekken', s.version)) toast(s.nummer + ' ingetrokken · de uren zijn weer vrij');
+    await laadFb('sb', true);
+  }
+  async function sbPdf(id) {
+    if (!await laadJsPdf()) { toast('De PDF-bibliotheek kon niet laden. Controleer je verbinding en probeer opnieuw.', true); return; }
+    const s = sbVan(id); if (!s) return; const b = sbBedragen(s);
+    const D = fbPdfBasis('FACTUUR', s.nummer, 'Factuur uitgereikt door afnemer', 'Factuur uitgereikt door afnemer (VSVK) namens ' + s.naam + ' · ' + s.nummer); await D.kop();
+    D.blokken([['Leverancier (ZZP\'er)', [s.naam, 'KvK ' + (s.kvk || '—'), s.btwNummer ? 'Btw ' + s.btwNummer : '']], ['Afnemer', ['VSVK', 'Factuurdatum ' + datumKort(String(s.aangemaaktOp).slice(0, 10)), `Periode week ${weeknr(s.van)}: ${datumKort(s.van)} t/m ${datumKort(s.tot)}`]]]);
+    D.kopRij(['Datum', 'Opdracht', 'Uren', 'Betaald', 'Tarief', 'Bedrag']);
+    s.regels.forEach(l => D.rij([datumKort(l.datum), [l.werkopdrachtNummer, l.klant, l.functie].filter(Boolean).join(' · '), dTxt(l.minuten), dTxt(l.betaalMin), euro(l.prijs) + (+l.toeslag ? ' +' + euro(l.toeslag) : ''), euro(l.bedrag)]));
+    D.st.y += 2; D.rij(['', 'Subtotaal', '', '', '', euro(b.sub)], { b: true });
+    if (s.snel) D.rij(['', `Korting snelle betaling (${pctTxt(s.kortingPerc)}%)`, '', '', '', '−' + euro(b.korting)], { dun: true });
+    D.rij(['', SB_BTW[s.btwRegel] || 'Btw', '', '', '', s.btwRegel === '21' ? euro(b.btw) : '—'], { dun: true });
+    D.rij(['', 'Totaal te betalen', '', '', '', euro(b.totaal)], { b: true });
+    D.need(26); D.st.y += 5; D.txt('Halve reistijd vergoed. Betaling binnen ' + s.termijn + ' dagen' + (s.snel ? ' (gekozen voor snelle betaling met korting)' : '') + '.', D.L, D.st.y, { s: 8.5 }); D.st.y += 5;
+    D.txt('Deze factuur is opgesteld door VSVK namens de leverancier, volgens de schriftelijke afspraak over self-billing.', D.L, D.st.y, { s: 8.5, c: [93, 90, 84] }); D.st.y += 5;
+    if (s.akkoordDatum) D.txt('Akkoord leverancier: ' + datumKort(s.akkoordDatum) + (s.akkoordBewijs ? ' · ' + s.akkoordBewijs : ''), D.L, D.st.y, { s: 8.5, b: true });
+    D.voet(); pdfOpslaan(D.pdf, s.nummer + '.pdf');
+  }
+  function fbModalHTML(m) {
+    if (m.type === 'pf') return pfModalHTML(m);
+    if (m.type === 'pfak') {
+      const p = m.p, i = m.invoer || {};
+      return `<div class="modal" data-modalbg="1"><div class="mbox" role="dialog" aria-modal="true"><div class="mhead"><div><h2>Akkoord registreren</h2><p class="hint" style="margin:4px 0 0 15px">${esc(p.nummer)} · ${esc(p.klant.naam)} · ${euro(p.totaal)}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
+      <div class="mbody">${fbConflictHTML()}<p class="hint">Vul in wat de klant in zijn mail aangeeft. Het akkoord wordt vastgelegd als “via mail, geregistreerd door ${esc((ctx.user && ctx.user.name) || 'jou')}”.</p>
+        <div class="fg"><label class="f">Naam projectleider *<input id="pfa_naam" list="pfa_namen" autocomplete="off" value="${esc(i.naam || '')}"><datalist id="pfa_namen">${(p.klant.contacten || []).map(c => `<option value="${esc(c)}">`).join('')}</datalist></label><label class="f">Datum akkoord *<input id="pfa_datum" type="date" value="${esc(i.datum || vandaag())}"></label></div>
+        <div class="fg"><label class="f">Intern nummer klant (facturatie)<input id="pfa_intern" value="${esc(i.internNr || '')}"></label><label class="f">Bewijs<input id="pfa_bewijs" placeholder="Bijv. mail van 12-11 09:14, onderwerp …" value="${esc(i.bewijs || '')}"></label></div></div>
+      <div class="mfoot"><button class="btn" data-act="sluitmodal">Annuleren</button><button class="btn primary" data-act="pfakok">Akkoord vastleggen</button></div></div></div>`;
+    }
+    if (m.type === 'sbak') {
+      const s = m.s, b = sbBedragen(s);
+      return `<div class="modal" data-modalbg="1"><div class="mbox" role="dialog" aria-modal="true"><div class="mhead"><div><h2>Akkoord ZZP'er</h2><p class="hint" style="margin:4px 0 0 15px">${esc(s.nummer)} · ${esc(s.naam)} · ${euro(b.totaal)}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
+      <div class="mbody"><div class="fg"><label class="f">Datum akkoord *<input id="sba_datum" type="date" value="${vandaag()}"></label><label class="f">Bewijs<input id="sba_bewijs" placeholder="Bijv. mail van 12-11 08:30"></label></div>
+        <label class="swl"><input type="checkbox" id="sba_snel" style="width:auto"> Snelle betaling binnen ${vroegDagen()} dagen met ${pctTxt(vroegKorting())}% korting (${euro(r2(s.sub * vroegKorting() / 100))} minder)</label>
+        <p class="hint">Zonder keuze betalen we binnen ${s.termijn} dagen het volledige bedrag.</p></div>
+      <div class="mfoot"><button class="btn" data-act="sluitmodal">Annuleren</button><button class="btn primary" data-act="sbakok">Akkoord vastleggen</button></div></div></div>`;
+    }
+    return '';
+  }
+
   /* Rechten per stap (Lijsten › Rollen & rechten): geen = stap niet zichtbaar, bekijk = alleen lezen. */
   const tabVan = v => v === 'printen' || v === 'alle' ? 'maak' : v === 'inleveren' ? 'binnen' : v === 'uren' || v === 'werk' ? 'verkoop' : v;
   const stapRecht = k => (ctx && ctx.stappen ? ctx.stappen[k] : null) || (ctx && ctx.canEdit ? 'bewerk' : 'bekijk');
@@ -1197,7 +1533,7 @@
     if (stapRecht(tab) === 'geen') { ui.view = zichtbaar[0][4]; return paginaHTML(); }
     const nav = `<div class="wbtabs" role="tablist" style="--nst:${zichtbaar.length}">${zichtbaar.map(([k, n, l, sub, dv]) => `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
     const subNav = subs ? `<div class="wbsub" role="tablist">${subs.map(([v, l]) => `<button role="tab" data-act="wbview" data-v="${v}" aria-selected="${wv === v}">${esc(l)}${v === 'printen' && nHer ? ` <em>⚠ ${nHer}</em>` : ''}</button>`).join('')}</div>` : '';
-    const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : wv === 'inkoop' ? inkoopHTML() : wv === 'werk' ? wlHTML() : wv === 'uren' ? ukHTML() : volgendeStapHTML(wv);
+    const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : wv === 'inkoop' ? inkoopHTML() : wv === 'werk' ? wlHTML() : wv === 'uren' ? ukHTML() : wv === 'proforma' ? pfHTML() : wv === 'selfbill' ? sbHTML() : volgendeStapHTML(wv);
     const alleenLezen = stapRecht(tab) === 'bekijk'
       ? '<div class="robalk" role="status">👁 <b>Alleen bekijken</b> · je rol kan deze stap bekijken maar niet wijzigen.</div>' : '';
     return `${todoHTML()}${nav}${subNav}${alleenLezen}${inhoud}`;
@@ -1206,6 +1542,7 @@
   /* ---------- modals ---------- */
   function modalHTML() {
     const m = ui.modal; if (!m) return '';
+    if (m.type === 'pf' || m.type === 'pfak' || m.type === 'sbak') return fbModalHTML(m);
     if (m.type === 'maken') {
       const rows = m.rows, nStop = m.klaar ? 0 : rows.filter(geblokt).length, nNieuw = rows.length - nStop;
       return `<div class="modal" data-modalbg="1"><div class="mbox wide" role="dialog" aria-modal="true">
@@ -1413,6 +1750,30 @@
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
     }
     const a = d.act; if (!a) return;
+    if (a === 'pfmaak') { if (!ui.busy) { ui.busy = true; try { await pfMaak(d.k); } finally { ui.busy = false; } } return; }
+    if (a === 'pfmail') { await pfMail(d.id); return; }
+    if (a === 'pfak') { await pfAkOpen(d.id); return; }
+    if (a === 'pfakok') { await pfAkOk(); return; }
+    if (a === 'pfintrek') { await pfIntrek(d.id); return; }
+    if (a === 'pfopen') { await pfOpen(d.id); return; }
+    if (a === 'pfpdf') { await pfPdf(d.id); return; }
+    if (a === 'pfnaardag') { ui.view = 'uren'; ui.ukDag = d.d; render(); return; }
+    if (a === 'pfordplus') { const x = document.getElementById('pf_nieuword'), v = (x && x.value || '').trim(); if (v) { ui.pfOrdExtra = [...new Set([...(ui.pfOrdExtra || []), v])]; render(); } return; }
+    if (a === 'pfsplits') { await pfZetVerdeling((v, ls) => { const l = ls.find(y => y.key === d.k); if (!l) return; if (!v[d.k] || !v[d.k].length) v[d.k] = [{ order: l.ordWO, qty: null }]; v[d.k].push({ order: '', qty: 0 }); }); return; }
+    if (a === 'pfdeeldel') { await pfZetVerdeling(v => { if (v[d.k]) { v[d.k].splice(+d.i, 1); if (v[d.k].length === 1) delete v[d.k]; } }); return; }
+    if (a === 'pffacmaak') { await pfActie('facturen', undefined, 'Facturen per ordernummer klaargezet'); return; }
+    if (a === 'pffacterug') { await pfActie('facturen/terug', undefined, 'Facturen teruggezet · je kunt de verdeling weer aanpassen'); return; }
+    if (a === 'pffact') { const x = document.getElementById('pff_' + d.id), nr = (x && x.value || '').trim(); if (!nr) { toast('Vul het factuurnummer uit Infra Works in', true); return; } ui.modal.factuurnr = { ...(ui.modal.factuurnr || {}), [d.id]: nr }; await pfActie('facturen/' + d.id + '/gefactureerd', { factuurnr: nr }, 'Gefactureerd als ' + nr); return; }
+    if (a === 'pfcsv') { const m = ui.modal, f = m && m.p && (m.p.facturen || []).find(x => x.id === d.id); if (f) pfCsv(m.p, f); return; }
+    if (a === 'pfmandag') { if (ui.modal && ui.modal.p) pfMandagen(ui.modal.p); return; }
+    if (a === 'fbopnieuw') { const c = ui.fbConflict; ui.fbConflict = null; if (c && c.opnieuw) await c.opnieuw(); return; }
+    if (a === 'fbweg') { ui.fbConflict = null; if (ui.modal && ui.modal.type === 'pf') ui.modal.verd = null; render(); return; }
+    if (a === 'sbmaak') { if (!ui.busy) { ui.busy = true; try { await sbMaak(d.k); } finally { ui.busy = false; } } return; }
+    if (a === 'sbmail') { await sbMail(d.id); return; }
+    if (a === 'sbak') { sbAkOpen(d.id); return; }
+    if (a === 'sbakok') { await sbAkOk(); return; }
+    if (a === 'sbintrek') { await sbIntrek(d.id); return; }
+    if (a === 'sbpdf') { await sbPdf(d.id); return; }
     if (a === 'ukdag') { const st = ui.ukDag && ui.ukDag !== 'alle' ? ui.ukDag : vandaag(); ui.ukDag = d.n === '0' ? vandaag() : addDays(st, +d.n); render(); return; }
     if (a === 'ukalle') { ui.ukDag = ui.ukDag === 'alle' ? vandaag() : 'alle'; render(); return; }
     if (a === 'ukuit') { ui.ukUit = !ui.ukUit; render(); return; }
@@ -1460,6 +1821,10 @@
 
   async function wijzigEvent(e) {
     const t = e.target, d = t.dataset || {};
+    if (d.pfo) { const [k, i] = String(d.pfo).split('|'); await pfZetVerdeling((v, ls) => { const l = ls.find(y => y.key === k); if (!l) return; if (!v[k] || !v[k].length) v[k] = [{ order: l.ordWO, qty: null }]; v[k][+i].order = t.value; }); return; }
+    if (d.pfq) { const [k, i] = String(d.pfq).split('|'); await pfZetVerdeling((v, ls) => { const l = ls.find(y => y.key === k); if (!l || !v[k] || !v[k][+i]) return; const q = l.eenheid === 'uur' ? tMin(t.value) : getal(t.value); v[k][+i].qty = q == null ? 0 : q; }); return; }
+    if (d.pfb) { await pfZetVerdeling((v, ls, btw) => { btw[d.pfb] = t.value; }); return; }
+    if (d.pfwo) { const doel = t.value; if (!doel) return; await pfZetVerdeling((v, ls) => { ls.filter(l => (l.woNr || 'Losse klus') === d.pfwo).forEach(l => { v[l.key] = [{ order: doel, qty: null }]; }); }); return; }
     if (d.vkf) { await vkBonVerkoop(d.vkf, { functieId: t.value ? +t.value : null }); return; }
     if (d.vkm) { const v = String(t.value).trim(), m = v ? tMin(v) : null; if (v && m == null) { toast('Typ uren als 8:00 of 0800', true); render(); return; } await vkBonVerkoop(d.vkm, { verkoopMin: m }); return; }
     if (d.ukm) { const [k, sl] = String(d.ukm).split(/\|(?=[^|]*\|[^|]*$)/); const v = String(t.value).trim(), m = v ? tMin(v) : null; if (v && m == null) { toast('Typ uren als 8:00 of 0800', true); render(); return; } await vkUrenstaat(k, x => { if (m == null) delete x.matMin[sl]; else x.matMin[sl] = m; }); return; }
