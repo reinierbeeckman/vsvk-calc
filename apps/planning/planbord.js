@@ -529,7 +529,7 @@
       ordernummers: (order.ordernummers || []).filter(Boolean),
       behoeften: (order.behoeften || []).map(need => ({ aantal: need.aantal, rol: need.rol ?? null, skill: need.skill ?? null, soort: 'mens' })),
       materieel: (order.materieel || []).map(need => ({
-        aantal: need.aantal, materieelGroepId: need.materieelGroepId ?? null, materieelId: need.materieelId ?? null,
+        aantal: need.aantal, materieelGroepId: need.materieelGroepId ?? null, materieelCategorieId: need.materieelCategorieId ?? null, materieelId: need.materieelId ?? null,
         type: need.type ?? need.rol ?? null, losseVerhuur: !!need.losseVerhuur
       })),
       materialen: order.materialen || [],
@@ -859,7 +859,7 @@
       box.checked = (draft.materieel || []).some(need => need.materieelId === item.id);
       box.addEventListener('change', () => {
         draft.materieel = (draft.materieel || []).filter(need => need.materieelId !== item.id);
-        if (box.checked) draft.materieel.push({ aantal: 1, materieelId: item.id, materieelGroepId: item.groepId || null, type: item.naam, losseVerhuur: false });
+        if (box.checked) draft.materieel.push({ aantal: 1, materieelId: item.id, materieelGroepId: item.categorieId ? null : (item.groepId || null), materieelCategorieId: item.categorieId || null, type: item.naam, losseVerhuur: false });
         update();
       });
       label.append(box, document.createTextNode(' ' + item.naam)); mats.append(label);

@@ -38,7 +38,7 @@ public sealed record PlanningBoardMaterialAssignmentDto(
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,
-  Guid? MaterieelGroepId = null, string Soort = "mens");
+  Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null);
 
 public sealed record PlanningBoardWorkOrderDto(
   Guid Id, string Nummer, int KlantId, string Klant, string Omschrijving,
@@ -110,8 +110,9 @@ public sealed record PlanningBoardWorkOrderWriteDto(
 public sealed record PlanningServiceWriteDto(string Naam, TimeOnly Start, TimeOnly Eind);
 
 public sealed record PlanningJobNeedWriteDto(int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null,
-  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens");
-public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type, bool LosseVerhuur = false);
+  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null);
+public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type,
+  bool LosseVerhuur = false, Guid? MaterieelCategorieId = null);
 public sealed record PlanningWorkMaterialWriteDto(decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
 public sealed record PlanningInlineCustomerWriteDto(
   string? Bedrijfsnaam, string? Straat, string? Postcode, string? Plaats, string? Telefoon, string? Email);
@@ -135,7 +136,7 @@ public sealed record PlanningWorkOrderFormReferencesDto(
   List<PlanningMaterialLookupDto> MaterieelTypes, List<PlanningEquipmentLookupDto> Materieel,
   List<PlanningArticleLookupDto> Artikelen);
 public sealed record PlanningMaterialLookupDto(Guid Id, string Naam);
-public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId);
+public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null);
 public sealed record PlanningArticleLookupDto(Guid Id, string Naam, string Categorie, string Eenheid);
 
 public sealed record PlanningCustomerReferenceDto(

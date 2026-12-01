@@ -17,6 +17,7 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<UserSkill> Skills => Set<UserSkill>();
   public DbSet<Materieel> MaterieelItems => Set<Materieel>();
   public DbSet<MaterieelGroep> MaterieelGroepen => Set<MaterieelGroep>();
+  public DbSet<MaterieelCategorie> MaterieelCategorieen => Set<MaterieelCategorie>();
   public DbSet<Klant> Klanten => Set<Klant>();
   public DbSet<KlantContactpersoon> KlantContactpersonen => Set<KlantContactpersoon>();
   public DbSet<Leverancier> Leveranciers => Set<Leverancier>();
@@ -129,6 +130,8 @@ public sealed class VsvkDbContext : DbContext
       .HasForeignKey(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);
     jobNeed.HasOne(item => item.Materieel).WithMany().HasForeignKey(item => item.MaterieelId).OnDelete(DeleteBehavior.Restrict);
     jobNeed.HasOne(item => item.MaterieelGroep).WithMany().HasForeignKey(item => item.MaterieelGroepId).OnDelete(DeleteBehavior.Restrict);
+    jobNeed.Property(item => item.MaterieelCategorieId).HasColumnName("materieelcategorie_id");
+    jobNeed.HasOne(item => item.MaterieelCategorie).WithMany().HasForeignKey(item => item.MaterieelCategorieId).OnDelete(DeleteBehavior.Restrict);
 
     var jobMaterials = modelBuilder.Entity<KlusMateriaal>();
     jobMaterials.ToTable("klus_materialen");
@@ -646,5 +649,18 @@ public sealed class VsvkDbContext : DbContext
       .WithMany(group => group.MaterieelItems)
       .HasForeignKey(item => item.MaterieelGroepId)
       .OnDelete(DeleteBehavior.Restrict);
+    materieel.Property(item => item.MaterieelCategorieId).HasColumnName("materieelcategorie_id");
+    materieel.HasIndex(item => item.MaterieelCategorieId);
+    materieel.HasOne(item => item.MaterieelCategorie)
+      .WithMany()
+      .HasForeignKey(item => item.MaterieelCategorieId)
+      .OnDelete(DeleteBehavior.SetNull);
+
+    var materieelCategorie = modelBuilder.Entity<MaterieelCategorie>();
+    materieelCategorie.ToTable("materieelcategorie");
+    materieelCategorie.HasKey(item => item.Id);
+    materieelCategorie.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    materieelCategorie.Property(item => item.Naam).HasColumnName("naam").HasMaxLength(100).IsRequired();
+    materieelCategorie.Property(item => item.Volgorde).HasColumnName("volgorde");
   }
 }

@@ -115,6 +115,8 @@ public sealed class KlusBehoefte
   public Materieel? Materieel { get; set; }
   public Guid? MaterieelGroepId { get; set; }
   public MaterieelGroep? MaterieelGroep { get; set; }
+  public Guid? MaterieelCategorieId { get; set; }
+  public MaterieelCategorie? MaterieelCategorie { get; set; }
   public bool LosseVerhuur { get; set; }
 }
 

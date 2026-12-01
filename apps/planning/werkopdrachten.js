@@ -133,7 +133,7 @@
       ordernrs: (d.ordernummers || []).length ? d.ordernummers.slice() : [''],
       pauze: d.pauzeMinuten ?? 30, multi: !!d.meerdereDiensten,
       mensen: (d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens').map(n => ({ id: uid(), aantal: n.aantal, rol: n.rol || '', skill: n.skill || '' })),
-      materieel: (d.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelGroepId || null, mid: n.materieelId || '', verhuur: !!n.losseVerhuur })),
+      materieel: (d.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur })),
       artikelen: (d.materialen || []).map(m => ({ id: m.artikelId || '', aantal: m.aantal, oms: m.omschrijving || '', eenheid: m.eenheid || '', cat: '' })),
       aanwezig: start ?? 7, werkuren: start != null && eind != null ? (((eind - start) % 24) + 24) % 24 || 24 : 8,
       reisHeen: eerste ? urenVan(eerste.reisHeen) ?? .5 : .5, reisTerug: eerste ? urenVan(eerste.reisTerug) ?? .5 : .5,
@@ -159,6 +159,7 @@
     const bestaandeContact = !nk && bst && /^\d+$/.test(String(w.besteller._keuze || ''));
     const van = voorraad ? (w.van || vandaag()) : w.van;
     const tot = voorraad ? van : (w.tot && w.tot >= w.van ? w.tot : w.van);
+    /* materieelTypes = materieelcategorieën (hoofdindeling); oude behoeften op een materieelgroep houden die groep */
     const groep = naam => (refs.materieelTypes.find(g => g.naam === naam) || {}).id || null;
     const orders = (w.ordernrs || []).map(x => String(x).trim()).filter(Boolean);
     const adresGewijzigd = !basis.werkadres || basis.werkadres !== w.locatie;
@@ -184,7 +185,7 @@
       pauzeMinuten: Math.max(0, Math.round(+w.pauze || 0)), meerdereDiensten: !!w.multi, ordernummers: orders,
       behoeften: (w.mensen || []).filter(l => +l.aantal > 0).map(l => ({ aantal: Math.round(+l.aantal), rol: l.rol || null, skill: l.skill || null, soort: 'mens' })),
       materieel: (w.materieel || []).filter(l => +l.aantal > 0).map(l => ({
-        aantal: Math.round(+l.aantal), materieelGroepId: l.grp || groep(l.type), materieelId: l.mid || null, type: l.type || null, losseVerhuur: !!l.verhuur
+        aantal: Math.round(+l.aantal), materieelCategorieId: l.grp || groep(l.type), materieelGroepId: (l.grp || groep(l.type)) ? null : (l.oudGrp || null), materieelId: l.mid || null, type: l.type || null, losseVerhuur: !!l.verhuur
       })),
       materialen: (w.artikelen || []).filter(a => a.id || String(a.oms || '').trim()).map(a => ({
         aantal: +a.aantal || 0, artikelId: a.id || null, omschrijving: a.id ? null : String(a.oms || '').trim(), eenheid: a.id ? null : String(a.eenheid || '').trim() || null
@@ -469,7 +470,7 @@
           <input id="wm_s_${l.id}" class="${l.skill ? '' : 'leeg'}" data-ml="${i}" data-f="skill" value="${esc(l.skill || '')}" placeholder="Geen eis (bijv. VCA)" aria-label="Vaardigheid">
           <button class="btn ghost" data-mldel="${i}" aria-label="Verwijder regel">✕</button></div>`).join('')}
         <button class="btn sm" data-act="mlplus">+ Regel mensen</button>
-        ${(w.materieel || []).map((l, i) => { const stuks = refs.materieel.filter(t => (!l.type || (refs.materieelTypes.find(g => g.id === t.groepId) || {}).naam === l.type)); return `<div class="nrow"><input type="number" class="num" min="1" max="50" id="wt_a_${l.id}" data-tl="${i}" data-f="aantal" value="${esc(l.aantal)}" aria-label="Aantal">
+        ${(w.materieel || []).map((l, i) => { const stuks = refs.materieel.filter(t => (!l.type || (refs.materieelTypes.find(g => g.id === t.categorieId) || {}).naam === l.type)); return `<div class="nrow"><input type="number" class="num" min="1" max="50" id="wt_a_${l.id}" data-tl="${i}" data-f="aantal" value="${esc(l.aantal)}" aria-label="Aantal">
           <select id="wt_t_${l.id}" class="${l.type ? '' : 'leeg'}" data-tl="${i}" data-f="type" aria-label="Type"><option value="">Kies type…</option>${types.map(f => `<option ${f === l.type ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
           <select id="wt_m_${l.id}" class="${l.mid ? '' : 'leeg'}" data-tl="${i}" data-f="mid" aria-label="Materieel"><option value="">Elk stuk</option>${stuks.map(t => `<option value="${esc(t.id)}" ${t.id === l.mid ? 'selected' : ''}>${esc(t.naam)}</option>`).join('')}</select>
           <button class="btn ghost" data-tldel="${i}" aria-label="Verwijder regel">✕</button></div>`; }).join('')}
@@ -536,7 +537,7 @@
     const refs = data.refs;
     const mens = refs.functies.map(f => ({ aantal: w.mensen.filter(l => l.rol === f).reduce((a, l) => a + (+l.aantal || 0), 0), rol: f, skill: null, soort: 'mens' }));
     if (w.mensen.some(l => !l.rol)) mens.push({ aantal: som(w.mensen.filter(l => !l.rol)), rol: null, skill: null, soort: 'mens' });
-    const mat = refs.materieelTypes.map(t => ({ aantal: w.materieel.filter(l => l.type === t.naam).reduce((a, l) => a + (+l.aantal || 0), 0), materieelGroepId: t.id, materieelId: null, type: t.naam, losseVerhuur: false }));
+    const mat = refs.materieelTypes.map(t => ({ aantal: w.materieel.filter(l => l.type === t.naam).reduce((a, l) => a + (+l.aantal || 0), 0), materieelCategorieId: t.id, materieelGroepId: null, materieelId: null, type: t.naam, losseVerhuur: false }));
     try {
       const r = await ctx.request('/api/planning/werkopdrachten/drukte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ van: w.van, tot, vrijeDagen: uit, mensen: mens, materieel: mat }) });
       if (seq !== capSeq || ui.edit !== w) return;
@@ -588,7 +589,7 @@
     const a = urenVan(x.startOpLocatie), e = urenVan(x.eindOpLocatie);
     if (a != null) { w.aanwezig = a; if (e != null) w.werkuren = (((e - a) % 24) + 24) % 24 || 24; }
     w.mensen = (x.behoeften || []).map(n => ({ id: uid(), aantal: n.aantal, rol: n.rol || '', skill: n.skill || '' }));
-    w.materieel = (x.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelGroepId || null, mid: n.materieelId || '', verhuur: !!n.losseVerhuur }));
+    w.materieel = (x.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur }));
     w._mensFout = false; render(); toast('Overgenomen van ' + (x.nummer || 'eerdere opdracht') + ' · datum en ordernummer vul je zelf in');
   }
 
@@ -656,8 +657,8 @@
     if (d.tl != null) {
       const l = w.materieel[+d.tl]; if (!l) return false;
       if (d.f === 'aantal') { l.aantal = Math.max(1, parseInt(t.value) || 1); return true; }
-      if (d.f === 'type') { l.type = t.value; l.grp = (data.refs.materieelTypes.find(g => g.naam === t.value) || {}).id || null; l.mid = ''; return true; }
-      if (d.f === 'mid') { l.mid = t.value; const m = data.refs.materieel.find(x => x.id === t.value); if (m) { l.aantal = 1; const g = data.refs.materieelTypes.find(x => x.id === m.groepId); if (g) { l.type = g.naam; l.grp = g.id; } } return true; }
+      if (d.f === 'type') { l.type = t.value; l.grp = (data.refs.materieelTypes.find(g => g.naam === t.value) || {}).id || null; l.oudGrp = null; l.mid = ''; return true; }
+      if (d.f === 'mid') { l.mid = t.value; const m = data.refs.materieel.find(x => x.id === t.value); if (m) { l.aantal = 1; const g = data.refs.materieelTypes.find(x => x.id === m.categorieId); if (g) { l.type = g.naam; l.grp = g.id; l.oudGrp = null; } } return true; }
       return false;
     }
     if (d.al != null) {

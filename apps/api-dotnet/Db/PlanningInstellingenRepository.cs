@@ -126,6 +126,114 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
     return new(PlanningInstellingenMutatie.Ok, result);
   }
 
+  /// <summary>
+  /// Vervangt de materieelcategorieën (volgorde = regelvolgorde). Een regel die op dezelfde plek een andere naam
+  /// krijgt, is een hernoeming: machines en behoeften houden hun categorie en de naam in de behoeften gaat mee
+  /// (de versie van die werkopdrachten stijgt). Een weggehaalde categorie die nog bij machines of opdrachten
+  /// hoort, wordt niet verwijderd: dan komt er een melding.
+  /// </summary>
+  public async Task<PlanningInstellingenMutatieResultaat> SaveMaterieelcategorieenAsync(
+    IReadOnlyList<string> namen, long expectedVersion, string actor, CancellationToken cancellationToken)
+  {
+    var nieuw = namen.Select(naam => naam.Trim()).Where(naam => naam.Length > 0)
+      .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    if (nieuw.Count == 0 || nieuw.Count > 100 || nieuw.Any(naam => naam.Length > 100 || naam.Any(char.IsControl)))
+      return new(PlanningInstellingenMutatie.Ongeldig, null);
+
+    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+    await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+    await using (var bump = new NpgsqlCommand("""
+      update planning_instellingen set version = version + 1, gewijzigd_op = now(), gewijzigd_door = @actor
+      where id = 1 and version = @version
+      """, connection, transaction))
+    {
+      bump.Parameters.AddWithValue("actor", actor);
+      bump.Parameters.AddWithValue("version", expectedVersion);
+      if (await bump.ExecuteNonQueryAsync(cancellationToken) == 0) return new(PlanningInstellingenMutatie.Conflict, null);
+    }
+
+    var oud = new List<(Guid Id, string Naam)>();
+    await using (var lees = new NpgsqlCommand("select id, naam from materieelcategorie order by volgorde, lower(naam)", connection, transaction))
+    await using (var reader = await lees.ExecuteReaderAsync(cancellationToken))
+    {
+      while (await reader.ReadAsync(cancellationToken)) oud.Add((reader.GetGuid(0), reader.GetString(1)));
+    }
+    bool InOud(string naam) => oud.Any(item => string.Equals(item.Naam, naam, StringComparison.OrdinalIgnoreCase));
+    bool InNieuw(string naam) => nieuw.Any(item => string.Equals(item, naam, StringComparison.OrdinalIgnoreCase));
+
+    var idPerRegel = new Guid?[nieuw.Count];
+    var hernoemd = new HashSet<Guid>();
+    for (var index = 0; index < nieuw.Count; index++)
+    {
+      var bestaand = oud.FirstOrDefault(item => string.Equals(item.Naam, nieuw[index], StringComparison.OrdinalIgnoreCase));
+      if (bestaand.Id != Guid.Empty) { idPerRegel[index] = bestaand.Id; continue; }
+      if (index < oud.Count && !InNieuw(oud[index].Naam) && !InOud(nieuw[index]))
+      {
+        idPerRegel[index] = oud[index].Id; hernoemd.Add(oud[index].Id);
+      }
+    }
+    var weg = oud.Where(item => !idPerRegel.Contains(item.Id)).ToList();
+
+    if (weg.Count > 0)
+    {
+      var inGebruik = new List<string>();
+      await using (var check = new NpgsqlCommand("""
+        select c.naam from materieelcategorie c
+        where c.id = any(@ids) and (exists (select 1 from materieel m where m.materieelcategorie_id = c.id)
+          or exists (select 1 from klus_behoeften kb where kb.materieelcategorie_id = c.id))
+        order by c.naam
+        """, connection, transaction))
+      {
+        check.Parameters.AddWithValue("ids", weg.Select(item => item.Id).ToArray());
+        await using var reader = await check.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) inGebruik.Add(reader.GetString(0));
+      }
+      if (inGebruik.Count > 0) return new(PlanningInstellingenMutatie.InGebruik, null, inGebruik);
+      await using var delete = new NpgsqlCommand("delete from materieelcategorie where id = any(@ids)", connection, transaction);
+      delete.Parameters.AddWithValue("ids", weg.Select(item => item.Id).ToArray());
+      await delete.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    // Eerst tijdelijke namen, zodat omwisselen of hernoemen niet botst op de unieke naam.
+    await using (var tijdelijk = new NpgsqlCommand(
+      "update materieelcategorie set naam = '~' || id::text where id = any(@ids)", connection, transaction))
+    {
+      tijdelijk.Parameters.AddWithValue("ids", idPerRegel.Where(id => id.HasValue).Select(id => id!.Value).ToArray());
+      await tijdelijk.ExecuteNonQueryAsync(cancellationToken);
+    }
+    for (var index = 0; index < nieuw.Count; index++)
+    {
+      await using var schrijf = idPerRegel[index].HasValue
+        ? new NpgsqlCommand("update materieelcategorie set naam = @naam, volgorde = @volgorde where id = @id", connection, transaction)
+        : new NpgsqlCommand("insert into materieelcategorie (naam, volgorde) values (@naam, @volgorde)", connection, transaction);
+      schrijf.Parameters.AddWithValue("naam", nieuw[index]);
+      schrijf.Parameters.AddWithValue("volgorde", index);
+      if (idPerRegel[index] is Guid bestaandId) schrijf.Parameters.AddWithValue("id", bestaandId);
+      await schrijf.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    if (hernoemd.Count > 0)
+    {
+      // De categorienaam staat ook in de behoefte (rol) van werkopdrachten: meenemen en die werkopdrachten ophogen.
+      await using var behoeften = new NpgsqlCommand("""
+        with gewijzigd as (
+          update klus_behoeften kb set rol = c.naam
+          from materieelcategorie c
+          where kb.materieelcategorie_id = c.id and c.id = any(@ids) and kb.rol is distinct from c.naam
+          returning kb.klus_id
+        )
+        update werkopdrachten wo set version = wo.version + 1
+        where wo.id in (select k.werkopdracht_id from klussen k join gewijzigd on gewijzigd.klus_id = k.id)
+        """, connection, transaction);
+      behoeften.Parameters.AddWithValue("ids", hernoemd.ToArray());
+      await behoeften.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    var result = await LeesAsync(connection, transaction, cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return new(PlanningInstellingenMutatie.Ok, result);
+  }
+
   public static bool Geldig(PlanningInstellingenWriteRequest request) =>
     request.ReisHeenMin is >= 0 and <= 600 && request.ReisTerugMin is >= 0 and <= 600 &&
     request.OpslagInhuur is >= 0 and <= 500 && request.OpslagInkoop is >= 0 and <= 500 &&
@@ -147,6 +255,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
     }
     var vaardigheden = await NamenAsync(connection, transaction, "select name from skills order by lower(name)", cancellationToken);
     var vestigingen = await NamenAsync(connection, transaction, "select naam from vestigingen order by lower(naam)", cancellationToken);
+    var categorieen = await NamenAsync(connection, transaction, "select naam from materieelcategorie order by volgorde, lower(naam)", cancellationToken);
 
     await using var settings = new NpgsqlCommand("""
       select reis_heen_min, reis_terug_min, opslag_inhuur, opslag_inkoop, vroeg_korting, vroeg_dagen,
@@ -157,7 +266,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
     if (!await row.ReadAsync(cancellationToken)) throw new InvalidOperationException("Planninginstellingen ontbreken.");
     return new(row.GetInt32(0), row.GetInt32(1), row.GetDecimal(2), row.GetDecimal(3), row.GetDecimal(4),
       row.GetInt32(5), row.GetDecimal(6), row.GetBoolean(7), row.GetBoolean(8), toeslagen, vaardigheden, vestigingen,
-      row.GetInt64(9));
+      row.GetInt64(9), categorieen);
   }
 
   private static async Task<List<string>> NamenAsync(
