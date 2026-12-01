@@ -134,8 +134,7 @@
   </tbody></table></div></div>` : '';
     const views = [['afw', 'Afwezigheid &amp; beschikbaarheid', can.afw], ['cert', 'Certificaten &amp; keuringen', can.cert]].filter(v => v[2]);
     const nav = `<div class="subnav" role="tablist" aria-label="Teamonderdelen">${views.map(([v, l]) => `<button role="tab" data-act="teamview" data-v="${v}" aria-selected="${ui.view === v}" tabindex="${ui.view === v ? 0 : -1}">${l}</button>`).join('')}</div>`;
-    return `<div class="pagehead"><h1>Team</h1><p>Wie is er, wie niet, en mag iedereen het werk doen waarvoor hij of zij gepland staat. Afwezigheid en verlopen certificaten tellen mee bij voorstellen en ⚡ Vul aan op het planbord.</p></div>
-  ${tiles}${botsHTML}${nav}<div class="panel" role="tabpanel">${ui.view === 'cert' ? certViewHTML() : afwGridHTML()}</div>`;
+    return `  ${tiles}${botsHTML}${nav}<div class="panel" role="tabpanel">${ui.view === 'cert' ? certViewHTML() : afwGridHTML()}</div>`;
   }
 
   function afwGridHTML() {
