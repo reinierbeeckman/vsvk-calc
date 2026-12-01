@@ -36,18 +36,22 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
     var extra = await ExtraAsync(connection, null, null, cancellationToken);
     var result = new List<WerkbonDigitaalDto>();
-    await using var command = new NpgsqlCommand($"""
+    await using var command = new NpgsqlCommand("""
       select wb.id, coalesce(mw.phone_number, ih.telefoon, imw.phone_number, iih.telefoon),
              r.werkbon_id, r.start_tijd, r.eind_tijd, r.reistijd_min, r.pauze_min, r.opmerking,
              r.overgenomen_door, r.overgenomen_op, r.origineel_start, r.origineel_eind,
              r.origineel_reistijd_min, r.origineel_pauze_min, r.version
-      {Scope.Replace("where", """
-        left join user_information mw on mw.keycloak_sub = wb.medewerker_id
-        left join inhuurmedewerkers ih on ih.id = wb.inhuurmedewerker_id
-        left join user_information imw on imw.keycloak_sub = i.medewerker_id
-        left join inhuurmedewerkers iih on iih.id = i.inhuurmedewerker_id
-        left join werkbon_registraties r on r.werkbon_id = wb.id
-        where""")}
+      from werkbonnen wb
+      join inzet i on i.id = wb.inzet_id
+      join klussen k on k.id = i.klus_id
+      join werkopdrachten wo on wo.id = k.werkopdracht_id
+      left join vestigingen v on v.id = wo.vestiging_id
+      left join user_information mw on mw.keycloak_sub = wb.medewerker_id
+      left join inhuurmedewerkers ih on ih.id = wb.inhuurmedewerker_id
+      left join user_information imw on imw.keycloak_sub = i.medewerker_id
+      left join inhuurmedewerkers iih on iih.id = i.inhuurmedewerker_id
+      left join werkbon_registraties r on r.werkbon_id = wb.id
+      where (@branch::text is null or v.naam = @branch::text)
       """, connection);
     command.Parameters.Add(new NpgsqlParameter("branch", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)branch ?? DBNull.Value });
     await using var reader = await command.ExecuteReaderAsync(cancellationToken);
