@@ -1,9 +1,12 @@
 # Acceptatie bijwerken via SSH en GHCR
 
 Deze handleiding werkt de bestaande acceptatie-installatie bij naar de nieuwste
-commit op GitHub `main`. De images voor die commit moeten eerst door de GitHub
-Actions-build zijn gepubliceerd. De automatische deploy-job en zijn
-SSH-secrets zijn hiervoor niet nodig.
+commit op GitHub `feature/planning-schermen-klant`. De images voor die commit
+worden automatisch gebouwd door de workflow `Build acceptatie`
+(`.github/workflows/acc-build.yml`) bij elke push; wacht tot die run groen is
+(ca. 1 minuut) voordat je het blok hieronder draait. De deploy-job in die workflow
+is optioneel en werkt alleen met een self-hosted runner met label `acc` en de
+repository-variabele `ACC_DEPLOY=true`.
 
 ## Vooraf
 
