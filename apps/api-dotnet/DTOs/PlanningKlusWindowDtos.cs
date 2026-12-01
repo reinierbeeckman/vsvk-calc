@@ -22,7 +22,7 @@ public sealed record PlanningKlusWindowNeedDto(
   List<PlanningKlusWindowResourceDto> Suggesties);
 
 public sealed record PlanningKlusWindowResourceDto(
-  Guid Id, string Naam, string? Functie, string? Status, bool PastNiet = false);
+  Guid Id, string Naam, string? Functie, string? Status, bool PastNiet = false, string? Reden = null);
 
 public sealed record PlanningKlusWindowRightsDto(bool Bewerken);
 
