@@ -55,7 +55,7 @@
     view: 'alle', dag: null, filter: { status: '', mw: '', q: '' }, sel: new Set(), printSel: new Set(), printSelDag: '',
     scanLog: [], busy: false, modal: null, fout: '', loading: false
   };
-  const data = { slips: [], nieuw: [], orders: new Map() };
+  const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map() };
   let ctx = null, loadSeq = 0, toastTimer = null;
 
   function toast(tekst, slecht) {
@@ -89,6 +89,41 @@
   const ronde = r => addDays(r.datum, Math.floor(((r.start ?? 0) - GRENS) / 24) + 1);
   const verstuurdGewijzigd = w => w.status === 'Uitgereikt' && w.gewijzigd;
 
+  /* ---------- digitaliseren: uren en extra's van de papieren bon (GET/POST/PUT .../registratie) ---------- */
+  const hhmm = t => t ? String(t).slice(0, 5) : '';
+  const hmNaarUur = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim()); return m ? +m[1] + +m[2] / 60 : null; };
+  const duurMin = v => { v = String(v ?? '').trim().replace(/\s/g, ''); if (!v) return null; const m = /^(\d{1,3})[:u](\d{1,2})$/.exec(v); if (m) return +m[1] * 60 + +m[2]; const n = parseFloat(v.replace(',', '.')); if (!isFinite(n) || n < 0) return null; return n <= 24 ? Math.round(n * 60) : Math.round(n); };
+  const minHm = m => m == null ? '' : Math.floor(m / 60) + ':' + pad(m % 60);
+  const urenTxt = x => (Math.round(x * 100) / 100).toLocaleString('nl-NL', { maximumFractionDigits: 2 });
+  const hmu = x => { const m = Math.round((+x || 0) * 60); return Math.floor(m / 60) + ':' + pad(m % 60); };
+  function regTotaal(r) { const a = hmNaarUur(r.start), b = hmNaarUur(r.eind); if (a == null || b == null) return null; let t = b - a; if (t < 0) t += 24; t -= (parseFloat(String(r.pauze).replace(',', '.')) || 0) / 60; return Math.max(0, t); }
+  function normReg(r) {
+    if (!r) return null;
+    return {
+      start: hhmm(r.start), eind: hhmm(r.eind), reis: minHm(r.reistijdMin), pauze: r.pauzeMin == null ? '' : String(r.pauzeMin),
+      opmerking: r.opmerking || '', extra: (r.extra || []).map(x => ({ omschr: x.omschrijving || '', aantal: x.aantal || '', eenheid: x.eenheid || '' })),
+      overgenomen: r.overgenomenOp ? { door: r.overgenomenDoor || '', op: r.overgenomenOp } : null,
+      origineel: r.origineel ? { start: hhmm(r.origineel.start), eind: hhmm(r.origineel.eind), reis: minHm(r.origineel.reistijdMin), pauze: r.origineel.pauzeMin == null ? '' : String(r.origineel.pauzeMin) } : null,
+      version: r.version
+    };
+  }
+  const regVan = w => (data.dig.get(w.id) || {}).reg || null;
+  const tijdenNog = w => w.status === 'Retour' && !((regVan(w) || {}).start && (regVan(w) || {}).eind);
+  const tijdenNogLijst = () => data.slips.filter(w => tijdenNog(w) && ronde(w) >= addDays(vandaag(), -62))
+    .sort((a, b) => ronde(a).localeCompare(ronde(b)) || nl(a.mw, b.mw));
+  const tijdStip = iso => { const d = new Date(iso); return isNaN(d) ? '' : korteDatum(iso.slice(0, 10)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  function papierAnders(r) {
+    const o = r && r.origineel; if (!o) return '';
+    return ['start', 'eind', 'pauze', 'reis'].some(f => String(o[f] ?? '') !== String(r[f] ?? ''))
+      ? ` · op papier stond: ${esc(o.start)}–${esc(o.eind)}${o.pauze ? ', pauze ' + esc(o.pauze) : ''}` : '';
+  }
+  async function laadDigitaal() {
+    try {
+      const lijst = await ctx.request('/api/planning/werkbonnen/digitaal');
+      data.dig = new Map((lijst || []).map(x => [x.werkbonId, { tel: x.telefoon || null, reg: normReg(x.registratie) }]));
+    } catch { /* zonder registraties blijft het scherm bruikbaar; digitaliseren laat dan geen eerdere invoer zien */ }
+  }
+
   /* inzetten zonder werkbon, uit het planbord */
   function maakNieuw(orders) {
     const uit = [];
@@ -114,7 +149,8 @@
       const van = addDays(vandaag(), -4), tot = addDays(vandaag(), 10);
       const [slips, orders] = await Promise.all([
         ctx.request('/api/planning/werkbonnen'),
-        ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot).catch(() => [])
+        ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot).catch(() => []),
+        laadDigitaal()
       ]);
       if (seq !== loadSeq) return;
       data.slips = (slips || []).map(normSlip);
@@ -205,7 +241,7 @@
   }
   const logo = () => { const n = document.querySelector && document.querySelector('.logo-svg'); return n ? n.outerHTML : '<b class="logo-tekst">VSVK</b>'; };
 
-  function paperHTML(w, order) {
+  function paperHTML(w, order, invul) {
     const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
     const j = hit ? hit.j : null, i = hit ? hit.i : null;
     const adres = order ? [order.werkadres, [order.werkPostcode, order.werkPlaats].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
@@ -216,7 +252,9 @@
     const materialen = order ? (order.materialen || []) : [];
     const o = order || {};
     const rij = (kop, inh, stijl) => `<tr><th>${kop}</th><td${stijl ? ` style="${stijl}"` : ''}>${inh}</td></tr>`;
-    const leeg = n => Array.from({ length: n }, () => '<tr><td></td><td></td><td></td></tr>').join('');
+    const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
+    const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;
+    const extra = (rg.extra || []).slice(); while (extra.length < (invul ? Math.max(3, extra.length) : 5)) extra.push({});
     return `<div class="paper">
     <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span>${esc(w.nummer)}</span>${w.wo ? `<br><span>Werkopdracht <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.wo)}</b></span>` : ''}<br><span>${korteDatum(w.datum)}</span></div></div>
     <div class="cols">
@@ -238,11 +276,11 @@
     ${materialen.length ? `<h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>` : ''}
     <h4>Uren</h4>
     <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd</th><th>Pauze</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>
-      <tr class="tline"><td>${korteDatum(w.datum)}</td><td></td><td></td><td></td><td></td><td></td></tr>
-      <tr class="tline"><td></td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table>
+      ${invul ? `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${IV('t_start', rg.start, '', 'time')}</td><td>${IV('t_reis', rg.reis, '0:45')}</td><td>${IV('t_pauze', rg.pauze, 'min')}</td><td>${IV('t_eind', rg.eind, '', 'time')}</td><td id="t_tot" class="num">${regTotaal(rg) != null ? hmu(regTotaal(rg)) + ' u' : ''}</td></tr>` : `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${esc(rg.start)}</td><td>${esc(rg.reis)}</td><td>${rg.pauze ? esc(rg.pauze) + ' min' : ''}</td><td>${esc(rg.eind)}</td><td>${regTotaal(rg) != null ? urenTxt(regTotaal(rg)) + ' u' : ''}</td></tr>
+      <tr class="tline"><td></td><td></td><td></td><td></td><td></td><td></td></tr>`}</tbody></table>
     <h4>Extra meegenomen materialen</h4>
-    <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${leeg(5)}</tbody></table>
-    <h4>Opmerkingen</h4><table><tbody><tr><td style="height:46px"></td></tr></tbody></table>
+    <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${extra.map((x, n) => invul ? `<tr><td><input class="pin" data-exo="${n}" value="${esc(x.omschr || '')}" aria-label="Omschrijving regel ${n + 1}"></td><td><input class="pin" data-exa="${n}" value="${esc(x.aantal || '')}" aria-label="Aantal regel ${n + 1}"></td><td><input class="pin" data-exe="${n}" value="${esc(x.eenheid || '')}" aria-label="Eenheid regel ${n + 1}"></td></tr>` : `<tr><td>${esc(x.omschr || '')}</td><td>${esc(x.aantal || '')}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>${invul ? '<div><button class="btn sm" data-act="explus">+ Regel</button></div>' : ''}
+    <h4>Opmerkingen</h4>${invul ? `<textarea class="pin" id="t_opm" rows="3" aria-label="Opmerkingen">${esc(rg.opmerking || '')}</textarea>` : `<table><tbody><tr><td style="height:46px">${esc(rg.opmerking || '')}</td></tr></tbody></table>`}
     <div class="foot"><span>VSVK · Werkbon ${esc(w.nummer)}</span><span>Lever deze bon na afloop in bij de planning</span></div>
   </div>`;
   }
@@ -398,21 +436,32 @@
     return `<div class="panel">${dagBar(rijen.length, rijen.length === 1 ? 'bon' : 'bonnen', false, true)}${strook}${filt}${tabel}</div>`;
   }
 
+  /* Binnen & digitaliseren: Digitaliseren (nog te doen) of de overgenomen tijden met ✎ om een tikfout te herstellen */
+  function digitaalActie(w, bin) {
+    if (!bin) return '';
+    const mag = stapRecht('binnen') === 'bewerk';
+    if (tijdenNog(w)) return `<button class="btn sm primary" data-wbtijd="${w.id}" title="Neem alles 1-op-1 over van de papieren bon"${mag ? '' : ' disabled'}>Digitaliseren</button>`;
+    const r = regVan(w); if (!r || !r.start) return '';
+    const tt = `${esc(r.start)}–${esc(r.eind)}${r.pauze && r.pauze !== '0' ? ' · p' + esc(r.pauze) : ''}`;
+    return w.status === 'Verwerkt' || !mag ? `<span class="overgen">${tt}</span>` : `<button class="btn link sm overgen" data-wbtijd="${w.id}" title="Gedigitaliseerd · klik om een tikfout te herstellen">${tt} ✎</button>`;
+  }
+
   function inleverenHTML() {
     const nu = vandaag();
     const alleOpen = openRetour().sort((a, b) => a.datum.localeCompare(b.datum) || nl(a.mw, b.mw));
     const rSt = dagStand(), rAlle = rSt === 'alle', open = rAlle ? alleOpen : alleOpen.filter(w => ronde(w) === rSt);
     const andere = new Map(); if (!rAlle) alleOpen.filter(w => ronde(w) !== rSt).forEach(w => { const m = ronde(w); andere.set(m, (andere.get(m) || 0) + 1); });
     const binnenL = rAlle ? [] : data.slips.filter(w => (w.status === 'Retour' || w.status === 'Verwerkt') && ronde(w) === rSt);
-    const volg = w => (w.status === 'Retour' || w.status === 'Verwerkt') ? 2 : 1;
-    const rijenR = rAlle ? [...open].sort((a, b) => ronde(a).localeCompare(ronde(b)) || nl(a.mw, b.mw)) : [...open, ...binnenL].sort((a, b) => volg(a) - volg(b) || nl(a.mw, b.mw) || nl(a.nummer, b.nummer));
+    const nogT = rAlle ? tijdenNogLijst() : binnenL.filter(tijdenNog);
+    const volg = w => tijdenNog(w) ? 0 : (w.status === 'Retour' || w.status === 'Verwerkt') ? 2 : 1;
+    const rijenR = rAlle ? [...nogT, ...open].sort((a, b) => ronde(a).localeCompare(ronde(b)) || volg(a) - volg(b) || nl(a.mw, b.mw)) : [...open, ...binnenL].sort((a, b) => volg(a) - volg(b) || nl(a.mw, b.mw) || nl(a.nummer, b.nummer));
     const log = ui.scanLog, klaar = !open.length && (binnenL.length || rAlle);
     const strook = `<div class="wbstrook ${klaar ? 'klaar' : 'open'} scanstrook"><label for="scanin"><b>Scan of typ werkbonnummer</b></label><input id="scanin" autocomplete="off" placeholder="WB-0412-01" autofocus><span class="hint">Enter = binnen</span>
-    <span class="wbstrook-tel">${rAlle ? `<b>${open.length}</b> nog niet retour` : `<b>${open.length}</b> open · <b>${binnenL.length}</b> binnen`}</span></div>`;
+    <span class="wbstrook-tel">${rAlle ? `<b>${open.length}</b> nog niet retour` : `<b>${open.length}</b> open · <b>${binnenL.length}</b> binnen`}${nogT.length ? ` · <b class="nogt">${nogT.length}</b> nog te digitaliseren` : ''}</span></div>`;
     const filt = `<div class="wbfilt">${log.length ? `<span class="scanlog">${log.slice(-10).reverse().map(x => `<span class="${x.ok ? '' : 'nee'}" title="${esc(x.msg)}">${x.ok ? '✓' : '✕'} ${esc(x.nr)}</span>`).join('')}</span>` : ''}${andere.size ? `<span class="hint">Ook nog open:</span>${[...andere.entries()].sort().map(([m, n]) => `<button class="btn sm ${werkdagenTussen(m, nu) >= 3 ? 'oud' : ''}" data-act="dagspring" data-m="${m}">${esc(datumKort(m))} · ${n}</button>`).join('')}` : ''}<span class="hint wbfilt-r">Oranje: 2 werkdagen buiten · rood: langer</span></div>`;
     const rij = w => {
       const bin = w.status === 'Retour' || w.status === 'Verwerkt', oud = werkdagenTussen(ronde(w), nu);
-      return `<tr class="retrow ${bin ? 'binnen' : oud >= 3 ? 'ouder2' : oud >= 2 ? 'ouder1' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-retour="${w.id}" ${bin ? 'checked' : ''} ${w.status === 'Verwerkt' ? 'disabled title="Al verwerkt: zet de status terug in Alle werkbonnen"' : ''} aria-label="${esc(w.nummer)} ${bin ? 'binnen, klik om terug te zetten' : 'is binnen'}"></td><td class="nw num"><b>${esc(w.nummer)}</b></td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}</td><td class="nw num">${gepland(w)}</td><td class="nw">${chip(w)}${!bin && oud >= 2 ? ` <span class="leeft ${oud >= 3 ? 'o2' : 'o1'}">${oud} werkdagen buiten</span>` : ''}</td><td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button></td></tr>`;
+      return `<tr class="retrow ${bin ? 'binnen' : oud >= 3 ? 'ouder2' : oud >= 2 ? 'ouder1' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-retour="${w.id}" ${bin ? 'checked' : ''} ${w.status === 'Verwerkt' ? 'disabled title="Al verwerkt: zet de status terug in Alle werkbonnen"' : ''} aria-label="${esc(w.nummer)} ${bin ? 'binnen, klik om terug te zetten' : 'is binnen'}"></td><td class="nw num"><b>${esc(w.nummer)}</b></td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}</td><td class="nw num">${gepland(w)}</td><td class="nw">${chip(w)}${!bin && oud >= 2 ? ` <span class="leeft ${oud >= 3 ? 'o2' : 'o1'}">${oud} werkdagen buiten</span>` : ''}</td><td class="nw acties">${digitaalActie(w, bin)}<button class="btn sm" data-wbview="${w.id}">Bekijk</button></td></tr>`;
     };
     let tabel;
     if (rijenR.length) {
@@ -474,11 +523,25 @@
       <div class="mfoot">${m.klaar ? `<button class="btn primary" data-act="pdfalle">Alle werkbonnen als één PDF</button><button class="btn" data-act="sluitmodal">Sluiten</button>` : `<button class="btn" data-act="sluitmodal">Annuleren</button><button class="btn primary" data-act="wbok" ${rows.length ? '' : 'disabled'}>Werkbonnen maken</button>`}</div></div></div>`;
     }
     if (m.type === 'bekijk') {
-      const w = m.slip;
-      return `<div class="modal" data-modalbg="1"><div class="mbox" role="dialog" aria-modal="true">
+      const w = m.slip, r = regVan(w), magUren = stapRecht('binnen') === 'bewerk';
+      return `<div class="modal" data-modalbg="1"><div class="mbox wide" role="dialog" aria-modal="true">
       <div class="mhead"><h2>${esc(w.nummer)}</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
-      <div class="mbody">${w.status === 'Vervallen' ? `<div class="wbwijz groot verv">Deze bon is <b>vervallen</b> en telt niet meer mee. Het nummer blijft bewaard. Terughalen kan met de keuzelijst Status hieronder.</div>` : ''}${verstuurdGewijzigd(w) ? `<div class="wbwijz groot">⚠ De planning is gewijzigd nadat deze bon is verstuurd. Hieronder de laatst bekende versie; Print maakt de nieuwe en zet hem opnieuw op Uitgereikt.</div>` : ''}${m.fout ? `<div class="empty">${esc(m.fout)}</div>` : paperHTML(w, m.order)}</div>
-      <div class="mfoot"><label class="stwijzig">Status <select class="stsel" data-wbsetstat="${w.id}" aria-label="Status aanpassen">${STATUS.map(x => `<option ${x === w.status ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn" data-wbpdf="${w.id}">Print / PDF</button><button class="btn primary" data-act="sluitmodal">Sluiten</button></div></div></div>`;
+      <div class="mbody">${r && r.overgenomen ? `<p class="hint" style="margin:0 0 8px">Gedigitaliseerd door <b>${esc(r.overgenomen.door)}</b> op ${esc(tijdStip(r.overgenomen.op))}${papierAnders(r)}</p>` : ''}${w.status === 'Vervallen' ? `<div class="wbwijz groot verv">Deze bon is <b>vervallen</b> en telt niet meer mee. Het nummer blijft bewaard. Terughalen kan met de keuzelijst Status hieronder.</div>` : ''}${verstuurdGewijzigd(w) ? `<div class="wbwijz groot">⚠ De planning is gewijzigd nadat deze bon is verstuurd. Hieronder de oude versie; Download PDF of WhatsApp maakt en verstuurt de nieuwe.</div>` : ''}${m.fout ? `<div class="empty">${esc(m.fout)}</div>` : paperHTML(w, m.order)}</div>
+      <div class="mfoot"><label class="stwijzig">Status <select class="stsel" data-wbsetstat="${w.id}" aria-label="Status aanpassen">${STATUS.map(x => `<option ${x === w.status ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn wa" data-wbwa="${w.id}" style="margin-right:auto" title="Stuur de werkbon naar ${esc(w.mw || 'de medewerker')} via WhatsApp">WhatsApp</button>${['alle', 'printen'].includes(ui.view) || w.status === 'Vervallen' ? '' : `<button class="btn" data-wbtijd="${w.id}"${magUren ? '' : ' disabled title="Je rol mag werkbonnen niet digitaliseren"'}>Uren invullen</button>`}<button class="btn primary" data-wbpdf="${w.id}">Download PDF</button></div></div></div>`;
+    }
+    if (m.type === 'tijd') {
+      const w = m.slip, nr = tijdenNogLijst().filter(x => x.id !== w.id).length, r = regVan(w);
+      return `<div class="modal" data-modalbg="1"><div class="mbox wide" role="dialog" aria-modal="true">
+      <div class="mhead"><div><h2>Werkbon digitaliseren · ${esc(w.nummer)}</h2><p class="hint" style="margin:4px 0 0 15px">${esc(w.mw)} · ${esc(w.klant)} · ${korteDatum(w.datum)} · neem alles 1-op-1 over van de papieren bon</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
+      <div class="mbody">${m.fout ? `<div class="wbwijz groot">${m.fout}</div>` : ''}
+        <p class="hint tijdwarn" id="t_warn">${esc(tijdWarn(m.reg, w, m.order))}</p>
+        <div class="invulbon">${paperHTML(w, m.order, true)}</div>
+        <p class="hint">Controleren en corrigeren doet de bedrijfsleider daarna bij Binnen &amp; digitaliseren › Per dag.${r && r.overgenomen ? ` · Eerder gedigitaliseerd door ${esc(r.overgenomen.door)} op ${esc(tijdStip(r.overgenomen.op))}` : ''}</p>
+      </div>
+      <div class="mfoot"><button class="btn" data-act="sluitmodal">Annuleren</button><span class="hint" style="margin-right:auto">${nr ? nr + ' bon' + (nr === 1 ? '' : 'nen') + ' nog te digitaliseren' : 'Dit is de laatste bon om te digitaliseren'}</span><button class="btn" data-act="tijdsave">Opslaan</button>${nr ? `<button class="btn primary" data-act="tijdsave" data-volg="1" title="Enter">Opslaan en volgende bon</button>` : ''}</div></div></div>`;
+    }
+    if (m.type === 'wa') {
+      return `<div class="modal" data-modalbg="1"><div class="mbox" role="dialog" aria-modal="true"><div class="mhead"><h2>WhatsApp</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div><div class="mbody"><p>Klik op de knop om WhatsApp te openen met het bericht voor ${esc(m.slip.mw || 'de medewerker')}.</p><p><a class="btn primary" href="${esc(m.url)}" target="_blank" rel="noopener">WhatsApp openen</a></p></div></div></div>`;
     }
     return '';
   }
@@ -523,10 +586,131 @@
   }
   const slipsVan = ids => String(ids || '').split(',').map(id => data.slips.find(w => w.id === id)).filter(Boolean);
 
+  /* ---------- digitaliseren (Uren invullen) ---------- */
+  function vertrekVan(w, order) {
+    const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
+    return w.start != null ? w.start - (uur(hit && hit.j.reisHeen) || 0) : null;
+  }
+  const kTxt = m => pad(Math.floor((((m % 1440) + 1440) % 1440) / 60)) + ':' + pad((((m % 1440) + 1440) % 1440) % 60);
+  const afwTxt = m => m % 60 ? `${Math.floor(m / 60)} uur ${m % 60} min` : `${m / 60} uur`;
+  function tijdWarn(r, w, order) {
+    const st = hmNaarUur(r && r.start), pv0 = vertrekVan(w, order); if (st == null || pv0 == null) return '';
+    const a = Math.round(st * 60), pv = Math.round(pv0 * 60), df = Math.abs((((a - pv) % 1440) + 1440) % 1440), afw = Math.min(df, 1440 - df);
+    return afw > 120 ? `⚠ Starttijd ${kTxt(a)} wijkt ${afwTxt(afw)} af van de geplande vertrektijd ${kTxt(pv)}. Klopt dat?` : '';
+  }
+  function leesTijd() {
+    const m = ui.modal; if (!m || m.type !== 'tijd') return;
+    const r = m.reg, q = sel => ctx.container.querySelector(sel), v = id => { const el = q('#' + id); return el ? el.value : ''; };
+    r.start = v('t_start'); r.reis = v('t_reis'); r.pauze = v('t_pauze'); r.eind = v('t_eind'); r.opmerking = v('t_opm');
+    const ex = [...ctx.container.querySelectorAll('.modal [data-exo]')].map(el => {
+      const n = el.dataset.exo; return { omschr: el.value || '', aantal: (q(`.modal [data-exa="${n}"]`) || {}).value || '', eenheid: (q(`.modal [data-exe="${n}"]`) || {}).value || '' };
+    });
+    if (ex.length) r.extra = ex;
+  }
+  function focusStart() { setTimeout(() => { const i = ctx.container.querySelector('#t_start'); if (i) { i.scrollIntoView?.({ block: 'center' }); i.focus(); } }, 30); }
+  async function openTijd(id) {
+    const w = data.slips.find(x => x.id === id); if (!w) return;
+    if (stapRecht('binnen') !== 'bewerk') { toast('Je rol mag werkbonnen niet digitaliseren.', true); return; }
+    const r = regVan(w);
+    const reg = r ? JSON.parse(JSON.stringify(r)) : { start: '', reis: '', pauze: '', eind: '', extra: [], opmerking: '' };
+    const bekend = data.orders.get(w.woId);
+    ui.modal = { type: 'tijd', slip: w, order: bekend && bekend.__vol ? bekend : null, reg, fout: '' }; render(); focusStart();
+    try {
+      const order = await orderVan(w.woId);
+      if (ui.modal && ui.modal.type === 'tijd' && ui.modal.slip === w && !ui.modal.order) { leesTijd(); ui.modal.order = order; render(); focusStart(); }
+    } catch { /* de bon is ook zonder werkopdrachtdetails in te vullen */ }
+  }
+  async function tijdOpslaan(volgende) {
+    const m = ui.modal; if (!m || m.type !== 'tijd' || ui.busy) return;
+    leesTijd();
+    const r = m.reg, w = m.slip;
+    r.extra = (r.extra || []).filter(x => String(x.omschr || '').trim() || String(x.aantal || '').trim());
+    const tijdOk = v => !v || /^\d{1,2}:\d{2}$/.test(v);
+    if (!tijdOk(r.start) || !tijdOk(r.eind)) { toast('Vul start- en eindtijd in als uu:mm.', true); return; }
+    const reis = r.reis ? duurMin(r.reis) : null;
+    if (r.reis && reis == null) { toast('Reistijd: vul in als u:mm (bijv. 0:45) of in minuten.', true); return; }
+    const pauze = String(r.pauze || '').trim() === '' ? null : Math.round(parseFloat(String(r.pauze).replace(',', '.')));
+    if (pauze != null && !(pauze >= 0 && pauze <= 1440)) { toast('Pauze: vul het aantal minuten in.', true); return; }
+    const body = {
+      start: r.start ? r.start.padStart(5, '0') + ':00' : null, eind: r.eind ? r.eind.padStart(5, '0') + ':00' : null,
+      reistijdMin: reis, pauzeMin: pauze, opmerking: String(r.opmerking || '').trim() || null,
+      extra: r.extra.map(x => ({ omschrijving: String(x.omschr || ''), aantal: String(x.aantal || ''), eenheid: String(x.eenheid || '') }))
+    };
+    const bestaand = regVan(w);
+    ui.busy = true;
+    try {
+      const res = await ctx.request('/api/planning/werkbonnen/' + w.id + '/registratie', {
+        method: bestaand ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json', ...(bestaand ? { 'If-Match': '"' + bestaand.version + '"' } : {}) },
+        body: JSON.stringify(body)
+      });
+      const dig = data.dig.get(w.id) || { tel: null }; dig.reg = normReg(res.registratie); data.dig.set(w.id, dig);
+      w.status = UI_STATUS[res.status] || w.status;
+      const volg = volgende ? tijdenNogLijst().filter(x => x.id !== w.id) : [];
+      ui.busy = false;
+      if (volg.length) { const vd = volg.find(x => ronde(x) === ronde(w)) || volg[0]; toast(w.nummer + ' gedigitaliseerd · nu ' + vd.nummer); await openTijd(vd.id); }
+      else { toast(w.nummer + ' gedigitaliseerd'); ui.modal = null; render(); }
+    } catch (error) {
+      ui.busy = false;
+      if (error.status === 412 || error.status === 409) {
+        await laadDigitaal();
+        const nu = regVan(w);
+        m.fout = '⚠ Deze bon is intussen door iemand anders gedigitaliseerd of gewijzigd' +
+          (nu && nu.start ? ` (nu: <b>${esc(nu.start)}–${esc(nu.eind)}</b>${nu.pauze ? ', pauze ' + esc(nu.pauze) : ''}${nu.overgenomen ? ' door ' + esc(nu.overgenomen.door) : ''})` : '') +
+          '. Jouw invoer staat er nog. Vergelijk en klik opnieuw op Opslaan om jouw versie te bewaren.';
+      } else m.fout = esc('Opslaan mislukt: ' + error.message);
+      render();
+    }
+  }
+
+  /* ---------- WhatsApp: bericht klaar voor de medewerker; de PDF maak je via Download PDF ---------- */
+  function waNummer(tel) { let t = String(tel || '').replace(/[^\d+]/g, ''); if (!t) return ''; if (t.startsWith('+')) t = t.slice(1); else if (t.startsWith('00')) t = t.slice(2); else if (t.startsWith('0')) t = '31' + t.slice(1); return t.length >= 10 ? t : ''; }
+  function waTekst(w, order) {
+    const o = order || {}, hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
+    const j = hit ? hit.j : null, i = hit ? hit.i : null, vertrek = vertrekVan(w, order), regels = [];
+    regels.push(`*Werkbon ${w.nummer}*`);
+    regels.push(`📅 ${langeDatum(w.datum)}`);
+    if (vertrek != null) regels.push(`🚐 Vertrek VSVK: *${tijdD(vertrek)}*`);
+    if (w.start != null) regels.push(`📍 Aankomst locatie: *${tijdD(w.start)}*`);
+    regels.push('');
+    regels.push(`Klant: ${w.klant || ''}${w.wo ? ' · ' + w.wo : ''}`);
+    if (o.korteWerkomschrijving || w.oms) regels.push(`Werk: ${o.korteWerkomschrijving || w.oms}`);
+    if ((o.ordernummers || []).length) regels.push(`Ordernummer klant: ${o.ordernummers.join(', ')}`);
+    if (o.internProjectnummer) regels.push(`Projectnummer intern: ${o.internProjectnummer}`);
+    const adres = [o.werkadres, [o.werkPostcode, o.werkPlaats].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    if (adres) regels.push(`Werkadres: ${adres}`);
+    if (adres || o.gpsLocatie) regels.push(`📍 Route: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adres || o.gpsLocatie)}`);
+    if (o.contactLocatieNaam || o.contactLocatieTelefoon) regels.push(`Contact op locatie: ${[o.contactLocatieNaam, o.contactLocatieTelefoon].filter(Boolean).join(' · ')}`);
+    if (o.werkInhoud) { regels.push(''); regels.push(`Wat moet er gebeuren:\n${o.werkInhoud}`); }
+    if (o.instructies) { regels.push(''); regels.push(`⚠️ Instructies: ${o.instructies}`); }
+    const mat = j ? (j.materieelInzetten || []) : [];
+    const eigen = mat.filter(x => i && x.medewerkerId && x.medewerkerId === i.medewerkerId), ander = mat.filter(x => !eigen.includes(x));
+    if (eigen.length) { regels.push(''); regels.push(`Jij neemt mee: ${eigen.map(x => x.materieel || '').join(', ')}`); }
+    if (ander.length) regels.push(`Collega's nemen mee: ${ander.map(x => x.materieel || '').join(', ')}`);
+    const collegas = j ? (j.inzetten || []).filter(x => !i || x.id !== i.id).map(x => x.medewerker || x.inhuurmedewerker).filter(Boolean) : [];
+    if (collegas.length) regels.push(`Collega's: ${collegas.join(', ')}`);
+    if ((o.materialen || []).length) { regels.push(''); regels.push(`Materialen: ${o.materialen.map(x => String(x.aantal ?? '').replace('.', ',') + ' ' + (x.eenheid || '') + ' ' + (x.omschrijving || '')).join(', ')}`); }
+    regels.push('');
+    regels.push('Vul na afloop je uren in en lever de bon in bij de planning.');
+    return regels.join('\n');
+  }
+  async function waVersturen(w) {
+    let order = null; try { order = await orderVan(w.woId); } catch { /* bericht kan ook zonder details */ }
+    const nr = waNummer((data.dig.get(w.id) || {}).tel);
+    const url = (nr ? 'https://wa.me/' + nr : 'https://wa.me/') + '?text=' + encodeURIComponent(waTekst(w, order));
+    const win = window.open(url, '_blank'); if (win) win.opener = null;
+    if (!win) { ui.modal = { type: 'wa', slip: w, url }; render(); }
+    if (w.status === 'Aangemaakt' && stapRecht(tabVan(ui.view)) === 'bewerk') await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt');
+    toast(nr ? `WhatsApp geopend voor ${w.mw} · maak met Download PDF de bon en sleep hem in het gesprek`
+      : 'Geen (geldig) telefoonnummer bij deze medewerker: kies zelf het gesprek in WhatsApp · maak met Download PDF de bon');
+  }
+
   async function klik(e) {
     const b = e.target.closest && e.target.closest('button,[data-wbview]'); if (!b || !ctx.container.contains(b)) return;
     const d = b.dataset;
     if (d.wbview) { await bekijk(d.wbview); return; }
+    if (d.wbtijd) { await openTijd(d.wbtijd); return; }
+    if (d.wbwa) { const w = data.slips.find(x => x.id === d.wbwa); if (w) await waVersturen(w); return; }
     if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w) { await printBonnen([w]); if (w.status === 'Aangemaakt' || verstuurdGewijzigd(w)) await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt'); } return; }
     if (d.wbdel) {
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Zeker?'; setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = '✕'; } }, 3000); return; }
@@ -534,6 +718,8 @@
     }
     const a = d.act; if (!a) return;
     if (a === 'sluitmodal') { ui.modal = null; render(); }
+    else if (a === 'tijdsave') await tijdOpslaan(!!d.volg);
+    else if (a === 'explus' && ui.modal && ui.modal.type === 'tijd') { leesTijd(); ui.modal.reg.extra = [...(ui.modal.reg.extra || []), { omschr: '', aantal: '', eenheid: '' }]; render(); }
     else if (a === 'dagnav') { const st = dagStand(), d0 = st === 'alle' ? vandaag() : st; dagZet(d.n === 'v' ? vandaag() : d.n === 'm' ? addDays(vandaag(), 1) : addDays(d0, +d.n)); render(); }
     else if (a === 'dagalle') { dagZet(dagStand() === 'alle' ? vandaag() : 'alle'); render(); }
     else if (a === 'dagspring') { dagZet(d.m); render(); }
@@ -570,9 +756,20 @@
     if (d.psel) { t.checked ? ui.printSel.add(d.psel) : ui.printSel.delete(d.psel); render(); return; }
     if (d.pselall) { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); ui.printSel = new Set(t.checked ? printRijenVan(dd).map(r => r.id) : []); render(); }
   }
-  function invoer(e) { if (e.target.id === 'wbq') { ui.filter.q = e.target.value; render(); } }
+  function invoer(e) {
+    if (e.target.id === 'wbq') { ui.filter.q = e.target.value; render(); return; }
+    if (ui.modal && ui.modal.type === 'tijd' && ['t_start', 't_eind', 't_pauze'].includes(e.target.id)) {
+      leesTijd();
+      const t = regTotaal(ui.modal.reg), tot = ctx.container.querySelector('#t_tot'), wn = ctx.container.querySelector('#t_warn');
+      if (tot) tot.textContent = t != null ? hmu(t) + ' u' : '';
+      if (wn) wn.textContent = tijdWarn(ui.modal.reg, ui.modal.slip, ui.modal.order);
+    }
+  }
   function toets(e) {
     if (e.target.id === 'scanin' && e.key === 'Enter') { e.preventDefault(); const v = e.target.value; if (v.trim()) bonBinnen(v); return; }
+    if (e.key === 'Enter' && ui.modal && ui.modal.type === 'tijd' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
+      e.preventDefault(); tijdOpslaan(tijdenNogLijst().some(x => x.id !== ui.modal.slip.id)); return;
+    }
     if (e.key === 'Escape' && ui.modal) { ui.modal = null; render(); }
   }
 
@@ -601,6 +798,6 @@
 
   window.VsvkWerkbonnen = {
     open,
-    model: { ronde, normSlip, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui }
+    model: { ronde, normSlip, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
   };
 }());

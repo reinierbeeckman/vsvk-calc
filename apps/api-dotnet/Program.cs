@@ -36,6 +36,7 @@ builder.Services.AddScoped<TeamRepository>();
 builder.Services.AddSingleton<PlanningRechtenRepository>();
 builder.Services.AddSingleton<PlanningRechtenCache>();
 builder.Services.AddSingleton<PlanningInstellingenRepository>();
+builder.Services.AddSingleton<WerkbonRegistratieRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
 builder.Services.AddScoped<PlanningKlusWindowRepository>();
 builder.Services.AddScoped<PlanningCrewRepository>();
@@ -378,6 +379,7 @@ app.MapPlanningCrewEndpoints();
 app.MapPlanningTariffDetailEndpoints();
 app.MapTeamEndpoints();
 app.MapPlanningRechtenEndpoints();
+app.MapWerkbonRegistratieEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)

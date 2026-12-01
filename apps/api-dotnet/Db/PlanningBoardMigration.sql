@@ -287,3 +287,33 @@ create table if not exists klus_tarieven (
     (standaard_tarief_id is not null and klant_tarief_id is null) or
     (standaard_tarief_id is null and klant_tarief_id is not null))
 );
+
+-- Digitaliseren: de uren en extra's van de papieren werkbon, 1-op-1 overgenomen (eigen versieteller).
+create table if not exists werkbon_registraties (
+  werkbon_id uuid primary key references werkbonnen(id) on delete cascade,
+  start_tijd time,
+  eind_tijd time,
+  reistijd_min integer,
+  pauze_min integer,
+  opmerking text,
+  overgenomen_door text,
+  overgenomen_op timestamptz,
+  origineel_start time,
+  origineel_eind time,
+  origineel_reistijd_min integer,
+  origineel_pauze_min integer,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text not null,
+  constraint ck_werkbon_registraties_version check (version > 0),
+  constraint ck_werkbon_registraties_minuten check (
+    (reistijd_min is null or reistijd_min between 0 and 1440) and (pauze_min is null or pauze_min between 0 and 1440))
+);
+create table if not exists werkbon_registratie_extra (
+  werkbon_id uuid not null references werkbon_registraties(werkbon_id) on delete cascade,
+  volgorde integer not null,
+  omschrijving varchar(300) not null default '',
+  aantal varchar(30) not null default '',
+  eenheid varchar(30) not null default '',
+  primary key (werkbon_id, volgorde)
+);
