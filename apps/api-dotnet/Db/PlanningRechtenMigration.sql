@@ -33,12 +33,15 @@ create table if not exists planning_rol_rechten (
 insert into planning_rollen (id, naam, vast, standaard, volgorde) values
   ('beheerder', 'Beheerder', true, true, 0),
   ('planner', 'Planner', false, true, 1),
-  ('bonnen', 'Bonnen maker', false, true, 2),
+  ('bonnen', 'Bonnenmaker', false, true, 2),
   ('bedrijfsleider', 'Bedrijfsleider', false, true, 3),
   ('administratie', 'Administratie', false, true, 4),
   ('hoofdadmin', 'Hoofdadministratie', false, true, 5),
   ('basis', 'Basis', false, true, 6)
 on conflict (id) do nothing;
+
+-- Bonnenmaker is één woord (gelijk aan de Keycloak-rol 'bonnenmaker'); bestaande databases ook bijwerken.
+update planning_rollen set naam = 'Bonnenmaker' where id = 'bonnen' and naam = 'Bonnen maker';
 
 create table if not exists planning_instellingen (
   id smallint primary key,

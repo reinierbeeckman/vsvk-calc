@@ -26,7 +26,8 @@ public sealed class PlanningRechtenTests
   }
 
   [Theory]
-  [InlineData("bonnen maker", "Bonnen maker")]
+  [InlineData("bonnenmaker", "Bonnenmaker")]
+  [InlineData("BonnenMaker", "Bonnenmaker")]
   [InlineData("hoofdadministratie", "Hoofdadministratie")]
   public void RolnaamMetSpatieOfLangeNaamMatchtOpDeGetoondeNaam(string keycloakRol, string verwacht)
   {
@@ -35,6 +36,7 @@ public sealed class PlanningRechtenTests
 
   [Theory]
   [InlineData("bonnen")]
+  [InlineData("bonnen maker")]
   [InlineData("hoofdadmin")]
   [InlineData(" planner")]
   [InlineData("planning")]

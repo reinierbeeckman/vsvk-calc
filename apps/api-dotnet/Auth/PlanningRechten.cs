@@ -71,7 +71,7 @@ public static class PlanningRechten
   [
     new(BeheerderId, "Beheerder", true, true),
     new("planner", "Planner", false, true),
-    new("bonnen", "Bonnen maker", false, true),
+    new("bonnen", "Bonnenmaker", false, true),
     new("bedrijfsleider", "Bedrijfsleider", false, true),
     new("administratie", "Administratie", false, true),
     new("hoofdadmin", "Hoofdadministratie", false, true),
