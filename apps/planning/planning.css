@@ -91,3 +91,7 @@
 #planbord-scherm .kw-warning.danger{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,var(--surface))}
 #planbord-scherm .kw-chip.mismatch{border-color:var(--warning);color:var(--warning)}
 @media(max-width:520px){#planbord-scherm .kw-drawer{width:100%;border-left:0}#planbord-scherm .kw-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Witruimte gelijk aan Overzicht: 16px onder de paginakop (gap van main), 12px tussen de blokken (.planning-pages) */
+#werkopdrachten-panel,#team-scherm>[data-team-app]{display:grid;gap:12px;align-content:start;min-width:0}
+#werkopdrachten-panel>.pagehead,#team-scherm>[data-team-app]>.pagehead{margin-bottom:4px}
