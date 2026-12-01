@@ -1618,8 +1618,94 @@
     if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); } }
   }
 
+  /* ---------- Overzicht: taken en signalen over een periode, 1-op-1 de regels van het prototype ----------
+   * Gegevens komen uit de API (planbord, medewerkers/materieel, afwezigheid, werkvoorraad en ontbrekende gegevens);
+   * de regels (open plekken, dubbel geboekt, afwezig, certificaten, keuring, bediener, werkbonnen) zijn dezelfde
+   * als op het planbord, zodat Overzicht en Planbord hetzelfde tellen. */
+  const TGROEP = [['fout', 'Eerst oplossen', 'danger', 'Dubbel geboekt of afwezig: dit klopt nu niet.'], ['open', 'Nog plannen', 'warn', 'Er ontbreken mensen of materieel.'],
+    ['check', 'Controleren', 'k5', 'Certificaten, keuringen en koppelingen.'], ['wb', 'Afronden: werkbonnen', 'k2', 'Alles staat, alleen de werkbonnen nog.'],
+    ['vr', 'Werkvoorraad · inplannen als er ruimte is', 'k7', 'Opvulwerk voor klanten zonder vaste datum.'], ['info', 'Ter info', 'k8', 'Gegevens om aan te vullen.']];
+  async function overzicht({ request, van, tot }) {
+    if (!ctx) ctx = { container: null, request, canEdit: false, navigate: () => {} };
+    ++loadSeq; // een lopende planbordlading mag dit niet overschrijven; het planbord laadt opnieuw bij openen
+    const [orders, sig] = await Promise.all([
+      ctx.request('/api/planning/planbord?from=' + addDays(van, -1) + '&to=' + addDays(tot, 1)),
+      ctx.request('/api/planning/overzicht/signalen?van=' + van + '&tot=' + tot).catch(() => null),
+      laadRefs(), laadBeschikbaarheid(addDays(van, -1), addDays(tot, 1))
+    ]);
+    data.orders = new Map((orders || []).map(o => [o.id, o]));
+    data.klussen = maakKlussen(orders || []);
+    data.van = addDays(van, -1); data.tot = addDays(tot, 1);
+    const groepen = new Map(data.mat.map(m => [m.id, m.groepId]));
+    const abs = k => ({ a: absMs(k.datum, k.start), b: absMs(k.datum, k.start + k.duur) });
+    const raakt = (x, y) => { const p = abs(x), q = abs(y); return p.a < q.b - 1 && q.a < p.b - 1; };
+    const afwRaakt = (a, k) => { const iv = afwInterval(a, k.datum); return !!iv && iv[0] < Math.min(24, k.start + k.duur) - 1e-9 && Math.max(0, k.start) < iv[1] - 1e-9; };
+    const out = [], dub = new Set(), certAgg = new Map(), wbAgg = new Map(), dagen = [];
+    for (let d = van; d <= tot; d = addDays(d, 1)) dagen.push(d);
+    for (const d of dagen) for (const k of dagKlussen(d)) {
+      const naam = k.klant + (kopVan(k) ? ' · ' + kopVan(k) : ''), nr = k.order.nummer ? k.order.nummer + ' · ' : '';
+      const base = { datum: d, klusId: k.id, werkId: k.werkId, wie: nr + naam, tijd: tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur), voorbij: klusStatus(k) === 'voorbij' };
+      // dubbel geboekt
+      for (const o of data.klussen) {
+        if (o.id === k.id) continue;
+        for (const m of k.medewerkers.filter(m => o.medewerkers.includes(m) && raakt(kVoor(k, m), kVoor(o, m)))) {
+          const key = [k.id, o.id].sort().join('|') + m; if (dub.has(key)) continue; dub.add(key);
+          out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
+        }
+        if (raakt(k, o)) for (const x of k.materieel.filter(x => o.materieel.some(y => y.id === x.id))) {
+          const key = [k.id, o.id].sort().join('|') + x.id; if (dub.has(key)) continue; dub.add(key);
+          out.push({ ...base, groep: 'fout', tekst: `${x.naam} is dubbel ingezet`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
+        }
+      }
+      // afwezig maar ingepland
+      for (const m of k.medewerkers) { const a = data.afwLijst.find(a => a.wie === m && afwRaakt(a, kVoor(k, m))); if (a) out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} is afwezig (${String(a.type).toLowerCase()})`, sub: 'maar staat ingepland', acties: [['Vervanging regelen', 'klus', 'primary']] }); }
+      for (const x of k.materieel) { const a = data.afwLijst.find(a => a.wie === x.id && afwRaakt(a, k)); if (a) out.push({ ...base, groep: 'fout', tekst: `${x.naam} is niet beschikbaar (${String(a.type).toLowerCase()})`, sub: 'maar staat ingepland', acties: [['Vervanging regelen', 'klus', 'primary']] }); }
+      // open plekken
+      const v = vulling(k);
+      if (v.open || v.openMat) out.push({ ...base, groep: 'open', tekst: `${v.open + v.openMat} plek${v.open + v.openMat > 1 ? 'ken' : ''} open`, sub: nogNodig(v).join(', '), acties: [['Invullen', 'klus', 'primary']] });
+      else if (!k.medewerkers.length && !k.inhuur.length && !v.nodig) out.push({ ...base, groep: 'open', tekst: 'Nog niemand ingepland', sub: 'losse klus zonder medewerker', acties: [['Openen', 'klus', 'primary']] });
+      // certificaten en keuringen
+      for (const m of k.medewerkers) {
+        const mw = data.mw.find(x => x.id === m); if (!mw) continue;
+        for (const sk of mw.skills || []) if (sk.geldigTot && sk.geldigTot < k.datum) {
+          const key = m + '|' + sk.naam; if (!certAgg.has(key)) certAgg.set(key, { ...base, groep: 'check', tekst: `${mw.naam}: ${sk.naam}`, dt: sk.geldigTot, n: 0, acties: [['Certificaat bijwerken', 'team']] }); certAgg.get(key).n++;
+        }
+      }
+      for (const x of k.materieel) {
+        const kt = (data.matInfo.get(x.id) || {}).keuringTot;
+        if (kt && kt < k.datum) out.push({ ...base, groep: 'check', tekst: `${x.naam}: keuring verlopen`, sub: 'sinds ' + korteDatum(kt), acties: [['Team', 'team']] });
+      }
+      // bediener: materieel moet gekoppeld zijn aan iemand die die dag op de klus staat (behalve losse verhuur)
+      if (window.VsvkBediener) for (const st of window.VsvkBediener.ontbreekt(k.order, k.job, groepen))
+        out.push({ ...base, groep: 'check', tekst: `${st.naam} is aan niemand gekoppeld`, sub: 'wie neemt het mee?', acties: [['Klus openen', 'klus']] });
+      // werkbonnen
+      if (!isOptie(k)) {
+        const inz = (k.job.inzetten || []).filter(i => (!i.datum || i.datum === k.datum) && (i.medewerkerId || i.inhuurmedewerkerId));
+        const zonder = inz.filter(i => !i.werkbon || i.werkbon.status === 'vervallen');
+        const oud = inz.filter(i => i.werkbon && i.werkbon.gewijzigdNaUitgifte && ['uitgereikt', 'aangemaakt', 'niet_geprint'].includes(i.werkbon.status));
+        if (zonder.length) { if (!wbAgg.has(d)) wbAgg.set(d, { datum: d, klusId: null, wie: '', tijd: '', groep: 'wb', n: 0, ks: 0, acties: [['Werkbonnen maken', 'werkbonnen']] }); const g = wbAgg.get(d); g.n += zonder.length; g.ks++; }
+        if (oud.length) out.push({ ...base, groep: 'wb', tekst: `${oud.length} werkbon${oud.length > 1 ? 'nen' : ''} verouderd`, sub: 'gewijzigd na het uitreiken · opnieuw printen', acties: [['Werkbonnen', 'werkbonnen', 'primary']] });
+      }
+    }
+    certAgg.forEach(c => out.push({ ...c, tijd: '', sub: `staat op ${c.n} klus${c.n > 1 ? 'sen' : ''}`, wie: 'verlopen sinds ' + korteDatum(c.dt) }));
+    wbAgg.forEach(g => out.push({ ...g, tekst: `${g.n} werkbon${g.n > 1 ? 'nen' : ''} nog maken`, wie: `${g.ks} klus${g.ks > 1 ? 'sen' : ''} op ${datumKort(g.datum)}` }));
+    for (const x of (sig && sig.info) || []) {
+      const base = { datum: x.startDatum, werkId: x.werkopdrachtId, wie: (x.nummer ? x.nummer + ' · ' : '') + x.klant + (x.kop ? ' · ' + x.kop : ''), tijd: '' };
+      if (x.geenBesteller) out.push({ ...base, groep: 'info', tekst: 'Geen besteller ingevuld', sub: '', acties: [['Werkopdracht', 'werkopdracht']] });
+      if (x.adresOnvolledig) out.push({ ...base, groep: 'info', tekst: 'Adres van de klant onvolledig', sub: x.klant, acties: [['Klanten', 'klanten']] });
+    }
+    const taken = out.filter(t => !(t.voorbij && ['fout', 'open', 'check'].includes(t.groep))).sort((a, b) => a.datum.localeCompare(b.datum));
+    for (const w of (sig && sig.werkvoorraad) || []) taken.push({ datum: '', groep: 'vr', werkId: w.id, tekst: w.kop || 'Opvulwerk', wie: (w.nummer ? w.nummer + ' · ' : '') + w.klant,
+      sub: [w.uiterlijkKlaar ? 'uiterlijk klaar ' + korteDatum(w.uiterlijkKlaar) : '', w.geschatteUren ? '± ' + w.geschatteUren + ' uur' : '', w.prioriteit && w.prioriteit !== 'normaal' ? 'prioriteit ' + w.prioriteit : ''].filter(Boolean).join(' · '),
+      tijd: '', acties: [['Inplannen', 'werkopdracht', 'primary']] });
+    const dagInfo = dagen.map(d => { const ks = dagKlussen(d); return { datum: d, klussen: ks.length, mensen: new Set(ks.flatMap(k => k.medewerkers)).size }; });
+    return { dagen: dagInfo, taken, groepen: TGROEP };
+  }
+  const korteDatum = s => { const d = parseD(s); return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear(); };
+
   window.VsvkPlanbord = {
     open,
+    overzicht,
     model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
   };
 }());

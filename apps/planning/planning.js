@@ -158,7 +158,7 @@
       const showsPlanningPage = section === 'Overzicht';
       document.querySelector('#planbord-panel').hidden = true;
       document.querySelector('#planning-pages-panel').hidden = !showsPlanningPage;
-      if (section === 'Lijsten') { refreshCounts(current); return load(current); }
+      if (section === 'Lijsten') { if (options.list && definitions[options.list]) current = options.list; refreshCounts(current); return load(current); }
       ++loadNumber;
       stopListLoading();
       loading = false;
@@ -205,7 +205,7 @@
         document.querySelector('#description').textContent = descriptions[section];
         window.VsvkPlanningPages.open({
           section: section.toLocaleLowerCase('nl'), container: document.querySelector('#planning-pages-panel'),
-          request, navigate: target => showSection(target),
+          request, navigate: (target, extra) => showSection(target, extra || {}),
           permissions: currentUser.then(user => user?.permissions || {})
         });
         return;

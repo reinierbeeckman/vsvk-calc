@@ -197,3 +197,15 @@ public sealed record PlanningBoardEquipmentInfoDto(
 
 public sealed record PlanningBoardAvailabilityDto(
   List<PlanningBoardAbsenceDto> Afwezigheden, List<PlanningBoardEquipmentInfoDto> Materieel);
+
+/// <summary>Werkvoorraad: opvulwerk zonder vaste datum, voor het overzicht.</summary>
+public sealed record PlanningOverviewStockDto(
+  Guid Id, string Nummer, string Klant, string Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit);
+
+/// <summary>Ontbrekende gegevens bij een werkopdracht in de periode (besteller, klantadres).</summary>
+public sealed record PlanningOverviewInfoDto(
+  Guid WerkopdrachtId, string Nummer, string Klant, int KlantId, string Kop, DateOnly StartDatum,
+  bool GeenBesteller, bool AdresOnvolledig);
+
+public sealed record PlanningOverviewSignalsDto(
+  List<PlanningOverviewStockDto> Werkvoorraad, List<PlanningOverviewInfoDto> Info);

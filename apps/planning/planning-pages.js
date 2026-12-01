@@ -33,6 +33,7 @@
 
   async function open(config) {
     Object.assign(state, config);
+    if (!state.ovGekoppeld) { state.container.addEventListener('click', ovKlik); state.ovGekoppeld = true; }
     state.permissions = await Promise.resolve(config.permissions || {});
     const finish = window.VsvkLoading?.begin() || (() => {});
     state.container.replaceChildren(node('div', 'empty', 'Laden…'));
@@ -43,100 +44,97 @@
     finally { finish(); }
   }
 
+  /* ---------- Overzicht, 1-op-1 het prototype: periode, dagtegels, Te doen per groep en werkopdrachten ---------- */
+  const ov = { periode: '2w', dag: null, filter: '' };
+  const pad2 = n => String(n).padStart(2, '0');
+  const isoS = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const parseS = t => { const [y, m, d] = String(t).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+  const plus = (t, n) => { const d = parseS(t); d.setDate(d.getDate() + n); return isoS(d); };
+  const vandaagS = () => isoS(new Date());
+  const maandagS = t => plus(t, -((parseS(t).getDay() + 6) % 7));
+  const DAGN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+  const MAANDN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const weeknrS = t => { const d = parseS(t); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7); };
+  const langeDatumS = t => { const d = parseS(t); return DAGN[d.getDay()] + ' ' + d.getDate() + ' ' + MAANDN[d.getMonth()] + ' ' + d.getFullYear(); };
+  const datumKortS = t => { const d = parseS(t); return DAGN[d.getDay()].slice(0, 2) + ' ' + d.getDate() + ' ' + MAANDN[d.getMonth()].slice(0, 3); };
+  function ovPeriode() {
+    const nu = vandaagS(), p = ov.periode;
+    if (p === 'dag') return [ov.dag || nu, ov.dag || nu];
+    if (p === 'week') return [maandagS(nu), plus(maandagS(nu), 6)];
+    if (p === 'volgende') return [plus(maandagS(nu), 7), plus(maandagS(nu), 13)];
+    return [nu, plus(nu, 13)];
+  }
+
   async function renderOverview() {
-    const from = monday(), to = addDays(from, 13);
-    const [timeline, slips] = await Promise.all([
-      state.request('/api/planning/planbord/werkopdrachten?van=' + iso(from) + '&tot=' + iso(to) + '&zoom=week'),
-      state.request('/api/planning/werkbonnen')
+    const [van, tot] = ovPeriode();
+    const [timeline, res] = await Promise.all([
+      state.request('/api/planning/planbord/werkopdrachten?van=' + van + '&tot=' + tot + '&zoom=week'),
+      window.VsvkPlanbord.overzicht({ request: state.request, van, tot })
     ]);
     const orders = timeline.groepen.flatMap(group => group.werkopdrachten);
-    const tasks = overviewTasks(orders, slips);
-    const days = Array.from({ length: 14 }, (_, index) => addDays(from, index));
-    const root = node('div', 'planning-pages overview-page');
-    const top = node('div', 'board-toolbar');
-    const period = node('div', 'board-group');
-    for (const [label, offset, amount] of [['Deze week', 0, 7], ['Volgende week', 7, 7], ['14 dagen', 0, 14]])
-      period.append(button(label, () => state.navigate('Overzicht'), amount === 14 ? 'board-toggle active' : 'board-toggle'));
-    top.append(period, node('span', 'board-spacer'),
-      node('strong', 'board-period', dutch.format(from) + ' – ' + dutch.format(to)));
-    const dayStrip = node('div', 'overview-days');
-    for (const date of days) {
-      const key = iso(date);
-      const dayOrders = orders.filter(order => order.dagen[key]);
-      const open = dayOrders.reduce((sum, order) => sum + Number(order.dagen[key]?.open || 0), 0);
-      const todo = dayOrders.reduce((sum, order) => sum + Number(order.dagen[key]?.teDoen || 0), 0);
-      const tile = node('button', 'overview-day ' + (!dayOrders.length ? 'empty' : open ? 'open' : todo ? 'warning' : 'complete'));
-      tile.type = 'button';
-      tile.append(node('small', '', new Intl.DateTimeFormat('nl-NL', { weekday: 'short' }).format(date)),
-        node('b', '', dutch.format(date)),
-        node('span', '', !dayOrders.length ? '—' : open ? open + ' te doen' : todo ? 'Werkbonnen' : '✓ Rond'));
-      tile.addEventListener('click', () => state.navigate('Planbord'));
-      dayStrip.append(tile);
-    }
-    const cols = node('div', 'overview-columns');
-    const taskPanel = node('section', 'panel overview-tasks');
-    taskPanel.append(node('h2', '', 'Te doen en signalen'));
-    if (tasks.length) taskPanel.append(...tasks.map(renderTask));
-    else taskPanel.append(node('div', 'empty', '✓ Niets meer te doen. De planning is rond.'));
-    const workPanel = node('section', 'panel overview-workorders');
-    workPanel.append(node('h2', '', 'Werkopdrachten in deze periode'));
-    if (orders.length) workPanel.append(...orders.map(renderOverviewOrder));
-    else workPanel.append(node('div', 'empty', 'Geen werkopdrachten in deze periode.'));
-    cols.append(taskPanel, workPanel);
-    root.append(top, dayStrip, cols);
-    state.container.replaceChildren(root);
+    state.container.innerHTML = overzichtHTML(van, tot, res, orders);
+    state.ovTaken = res.taken; state.ovZicht = res.taken.filter(t => !ov.filter || t.datum === ov.filter);
   }
 
-  function overviewTasks(orders, slips) {
-    const tasks = [];
-    for (const order of orders) {
-      if (order.openPlekken > 0) tasks.push({
-        group: 'open', date: order.startDatum, title: `${order.openPlekken} plekken nog open`,
-        detail: `${order.nummer} · ${order.klantNaam}`, action: 'Invullen', target: 'Planbord'
-      });
-      if (order.bonnenTeDoen > 0) tasks.push({
-        group: 'werkbon', date: order.startDatum, title: `${order.bonnenTeDoen} werkbonnen te doen`,
-        detail: `${order.nummer} · ${order.klantNaam}`, action: 'Werkbonnen', target: 'Werkbonnen'
-      });
-      if (order.optie) tasks.push({
-        group: 'optie', date: order.startDatum, title: 'Optie bewaken',
-        detail: `${order.nummer} · ${order.klantNaam}`, action: 'Bewerken', target: 'Werkopdrachten'
-      });
-    }
-    const changed = slips.filter(slip => slip.gewijzigdNaUitgifte);
-    if (changed.length) tasks.push({
-      group: 'werkbon', date: changed[0].datum, title: `${changed.length} werkbonnen gewijzigd na uitreiken`,
-      detail: 'Opnieuw controleren en uitreiken', action: 'Openen', target: 'Werkbonnen'
-    });
-    return tasks.sort((left, right) => left.date.localeCompare(right.date));
+  function overzichtHTML(van, tot, res, orders) {
+    const nu = vandaagS(), tk = res.taken, filt = ov.filter, zicht = tk.filter(t => !filt || t.datum === filt);
+    const kort = d => parseS(d).getDate() + ' ' + MAANDN[parseS(d).getMonth()].slice(0, 3);
+    const dagTiles = res.dagen.map(({ datum: d, klussen: n, mensen }) => {
+      const t = tk.filter(x => x.datum === d), f = t.filter(x => x.groep === 'fout').length, o = t.filter(x => x.groep === 'open' || x.groep === 'check').length, wb = t.filter(x => x.groep === 'wb').length;
+      const cls = !n ? 'leeg' : f ? 'fout' : o ? 'open' : wb ? 'wb' : 'rond', st = !n ? '—' : f ? `${f + o} te doen` : o ? `${o} te doen` : wb ? 'Werkbonnen' : '✓ Rond';
+      return `<button type="button" class="ovday ${cls} ${d === nu ? 'vandaag' : ''}" data-ov="filter" data-d="${d}" aria-pressed="${filt === d}" title="${esc(langeDatumS(d))}: ${n} klus${n === 1 ? '' : 'sen'}, ${mensen} mens${mensen === 1 ? '' : 'en'}"><small>${DAGN[parseS(d).getDay()].slice(0, 2)} · wk ${weeknrS(d)}</small><b>${kort(d)}</b><span class="st">${st}</span></button>`;
+    }).join('');
+    const werkdagen = res.dagen.filter(x => x.klussen), rond = werkdagen.filter(x => !tk.some(t => t.datum === x.datum && ['fout', 'open', 'check'].includes(t.groep))).length;
+    const pct = werkdagen.length ? Math.round(rond / werkdagen.length * 100) : 100;
+    const groepen = res.groepen.map(([g, titel, kleur, uitleg]) => {
+      const items = zicht.map((t, n) => [t, n]).filter(([t]) => t.groep === g); if (!items.length) return '';
+      return `<div class="tgroep" style="--tc:var(--${kleur})"><h3 title="${esc(uitleg)}">${titel} <span class="n">${items.length}</span></h3>${items.map(([t, n]) => `<div class="task"><div class="dt">${t.groep === 'vr' ? 'Voorraad' : esc(datumKortS(t.datum))}${t.tijd ? '<br>' + esc(t.tijd) : ''}</div><div class="tx"><b>${esc(t.tekst)}</b><span>${esc(t.wie)}${t.sub ? ' — ' + esc(t.sub) : ''}</span></div><div class="ac">${t.acties.map(([l, doel], i) => `<button type="button" class="btn ${i === 0 ? 'sm' : 'link'}" data-ov="taak" data-n="${n}" data-doel="${doel}">${esc(l)}</button>`).join('')}</div></div>`).join('')}</div>`;
+    }).join('');
+    const woHTML = orders.map(w => {
+      const dagen = Object.entries(w.dagen || {}), alleVol = dagen.length && dagen.every(([, x]) => x.bezetting === 'vol' || !x.nodig), geen = !dagen.some(([, x]) => x.bezet);
+      const st = alleVol ? 'vol' : geen ? 'leeg' : 'deels';
+      return `<div class="wocard"><div class="top"><span><span class="wonr">${esc(w.nummer || '')}</span> <b>${esc(w.klantNaam)}</b></span><span class="chip ws-${st}">${{ deels: 'Deels gepland', vol: 'Gepland', leeg: 'Niet ingepland' }[st]}</span></div>
+      <span class="hint">${w.optie ? 'Optie · ' : ''}${esc(w.kop || '')}</span>
+      <div class="dsq">${dagen.map(([d, x]) => `<button type="button" class="${!x.nodig || x.bezetting === 'vol' ? 'vol' : x.bezet ? 'deels' : 'leeg'}" data-ov="dag" data-d="${d}" title="${esc(langeDatumS(d))}: ${x.bezet}/${x.nodig} gepland">${parseS(d).getDate()}/${parseS(d).getMonth() + 1}</button>`).join('')}</div>
+      <div class="row" style="gap:2px">${w.openPlekken ? `<button type="button" class="btn sm" data-ov="dag" data-d="${esc(w.startDatum)}">Invullen</button>` : ''}<button type="button" class="btn link" data-ov="wo" data-id="${esc(w.id)}">Bewerken</button></div></div>`;
+    }).join('');
+    return `<div class="ovpage" id="ovpage">
+    <div class="ovtop">
+      <div class="seg" role="group" aria-label="Periode">${[['dag', 'Dag'], ['week', 'Deze week'], ['volgende', 'Volgende week'], ['2w', '14 dagen']].map(([k, l]) => `<button type="button" data-ov="per" data-v="${k}" aria-pressed="${ov.periode === k}">${l}</button>`).join('')}</div>
+      ${ov.periode === 'dag' ? `<div class="daybar"><div class="nav"><button type="button" class="btn" data-ov="dagnav" data-n="-1" aria-label="Vorige dag">◀</button><button type="button" class="btn" data-ov="dagnav" data-n="0">Vandaag</button><button type="button" class="btn" data-ov="dagnav" data-n="1" aria-label="Volgende dag">▶</button></div></div>` : ''}
+      <div class="ovpct"><small>${rond} van ${werkdagen.length} werkdag${werkdagen.length === 1 ? '' : 'en'} rond</small><div class="bar"><i style="width:${pct}%"></i></div></div>
+    </div>
+    <div class="ovdays">${dagTiles}</div>
+    <div class="ovcols">
+      <div class="panel"><div class="row" style="justify-content:space-between"><h2>Te doen${filt ? ' · ' + esc(langeDatumS(filt)) : ''}</h2><div class="row">${filt ? `<button type="button" class="btn sm ghost" data-ov="filter" data-d="">Hele periode</button><button type="button" class="btn sm" data-ov="dag" data-d="${filt}">Naar planbord</button>` : ''}</div></div>
+        ${groepen || `<div class="empty">${werkdagen.length ? '✓ Niets meer te doen. De planning is rond.' : 'Er staat nog geen werk in deze periode.'}</div>`}
+      </div>
+      <div class="panel"><h2>Werkopdrachten in deze periode</h2>${woHTML || '<div class="empty">Geen werkopdrachten in deze periode.</div>'}<div><button type="button" class="btn" data-ov="nieuw">+ Nieuwe werkopdracht</button></div></div>
+    </div></div>`;
   }
 
-  function renderTask(task) {
-    const row = node('div', 'overview-task ' + task.group);
-    row.append(node('b', 'overview-task-title', task.title),
-      node('span', 'overview-task-detail', task.detail),
-      button(task.action, () => state.navigate(task.target), 'btn sm'));
-    return row;
-  }
-
-  function renderOverviewOrder(order) {
-    const card = node('article', 'overview-order');
-    const top = node('div', 'overview-order-top');
-    top.append(node('span', 'num', order.nummer), node('b', '', order.klantNaam));
-    const stateText = order.status || (order.openPlekken ? 'OPEN ' + order.openPlekken : 'GEPLAND');
-    top.append(node('span', 'chip', stateText));
-    const days = node('div', 'overview-order-days');
-    for (const [date, data] of Object.entries(order.dagen)) {
-      const day = node('button', data.bezetting === 'vol' ? 'overview-order-day complete' :
-        data.bezet ? 'overview-order-day partial' : 'overview-order-day empty');
-      day.type = 'button'; day.title = `${date}: ${data.bezet}/${data.nodig} gepland`;
-      day.textContent = new Date(date + 'T00:00:00').getDate();
-      day.addEventListener('click', () => state.navigate('Planbord'));
-      days.append(day);
+  async function ovKlik(e) {
+    const b = e.target.closest && e.target.closest('[data-ov]'); if (!b || !state.container.contains(b) || state.section !== 'overzicht') return;
+    const d = b.dataset, a = d.ov;
+    if (a === 'per') { ov.periode = d.v; ov.filter = ''; if (d.v === 'dag') ov.dag = ov.dag || vandaagS(); return herlaad(); }
+    if (a === 'dagnav') { ov.dag = d.n === '0' ? vandaagS() : plus(ov.dag || vandaagS(), +d.n); ov.filter = ''; return herlaad(); }
+    if (a === 'filter') { ov.filter = ov.filter === d.d ? '' : d.d; return herlaad(); }
+    if (a === 'dag') return state.navigate('Planbord', { date: d.d });
+    if (a === 'wo') return state.navigate('Werkopdrachten', { edit: d.id });
+    if (a === 'nieuw') return state.navigate('Werkopdrachten', { nieuw: {} });
+    if (a === 'taak') {
+      const t = (state.ovZicht || [])[+d.n]; if (!t) return;
+      if (d.doel === 'klus') return state.navigate('Planbord', { date: t.datum, klus: t.klusId });
+      if (d.doel === 'werkbonnen') return state.navigate('Werkbonnen', t.datum ? { view: 'alle' } : {});
+      if (d.doel === 'werkopdracht') return state.navigate('Werkopdrachten', { edit: t.werkId });
+      if (d.doel === 'team') return state.navigate('Team');
+      if (d.doel === 'klanten') return state.navigate('Lijsten', { list: 'klanten' });
     }
-    card.append(top, node('p', 'hint', order.kop), days,
-      button('Naar werkopdracht', () => state.navigate('Werkopdrachten'), 'board-btn'));
-    return card;
+  }
+  async function herlaad() {
+    const finish = window.VsvkLoading?.begin() || (() => {});
+    try { await renderOverview(); } catch (reason) { error(state.container, reason); } finally { finish(); }
   }
 
   async function renderWorkSlips() {

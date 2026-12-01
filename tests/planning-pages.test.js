@@ -15,6 +15,9 @@ class Element {
     };
   }
   set textContent(value) { this._text = String(value); this.children = []; }
+  set innerHTML(value) { this._text = String(value).replace(/<[^>]*>/g, ' '); this.html = String(value); this.children = []; }
+  get innerHTML() { return this.html || ''; }
+  contains() { return true; }
   get textContent() { return this._text + this.children.map(child => child.textContent || '').join(''); }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; this._text = ''; }
@@ -38,7 +41,14 @@ function setup() {
       datum: '2026-11-23', startTijd: '07:00', eindTijd: '16:00', medewerker: 'Jan',
       werkopdrachtNummer: 'WO-26-0001', klant: 'Klant', omschrijving: 'Werk' }]
   };
-  const context = { document, window: { VsvkLoading: { begin: () => () => {} } },
+  const overzichtVraag = [];
+  const VsvkPlanbord = { overzicht: async vraag => { overzichtVraag.push(vraag); return {
+    dagen: [{ datum: '2026-11-23', klussen: 1, mensen: 1 }],
+    groepen: [['fout', 'Eerst oplossen', 'danger', ''], ['open', 'Nog plannen', 'warn', ''], ['check', 'Controleren', 'k5', ''], ['wb', 'Afronden: werkbonnen', 'k2', '']],
+    taken: [{ datum: '2026-11-23', groep: 'open', klusId: 'k1', tekst: '1 plek open', wie: 'WO-26-0001 · Klant', sub: '1× VCA', tijd: '07:00–16:00', acties: [['Invullen', 'klus', 'primary']] },
+      { datum: '2026-11-23', groep: 'check', klusId: 'k1', tekst: 'Kraanwagen is aan niemand gekoppeld', wie: 'WO-26-0001 · Klant', sub: 'wie neemt het mee?', tijd: '', acties: [['Klus openen', 'klus']] }]
+  }; } };
+  const context = { document, window: { VsvkLoading: { begin: () => () => {} }, VsvkPlanbord },
     Intl, Date, Set, Object, Array, Number, String };
   vm.runInNewContext(script, context);
   const teamSignals = { nuAfwezig: 1, ziek: 1, botstMetPlanning: 1, certVerlopen: 1,
@@ -58,7 +68,7 @@ function setup() {
   };
   const teamCertificates = { aandachtspunten: [], skills: ['VCA'], rijen: [], keuringen: [],
     signaalDagen: 60, version: 1 };
-  return { context, container: new Element(), request: async url => {
+  return { context, overzichtVraag, container: new Element(), request: async url => {
     if (url === '/api/team/signalen') return teamSignals;
     if (url.startsWith('/api/team/rooster')) return teamRoster;
     if (url === '/api/team/certificaten') return teamCertificates;
@@ -71,11 +81,15 @@ function setup() {
 }
 
 test('overview en werkbonnen tonen dezelfde databasegestuurde procesonderdelen', async () => {
-  const { context, container, request } = setup();
+  const { context, container, request, overzichtVraag } = setup();
   await context.window.VsvkPlanningPages.open({ section: 'overzicht', container, request, navigate: () => {} });
-  assert.match(container.textContent, /Te doen en signalen/);
-  assert.match(container.textContent, /Werkopdrachten in deze periode/);
-  assert.match(container.textContent, /1 plekken nog open/);
+  assert.equal(overzichtVraag.length, 1);
+  assert.match(container.innerHTML, /Te doen/);
+  assert.match(container.innerHTML, /Nog plannen <span class="n">1<\/span>/);
+  assert.match(container.innerHTML, /Controleren <span class="n">1<\/span>/);
+  assert.match(container.innerHTML, /Kraanwagen is aan niemand gekoppeld/);
+  assert.match(container.innerHTML, /Werkopdrachten in deze periode/);
+  assert.match(container.innerHTML, /WO-26-0001/);
 
   await context.window.VsvkPlanningPages.open({ section: 'werkbonnen', container, request, navigate: () => {} });
   for (const label of ['Maken & printen', 'Binnen & digitaliseren', 'Inkoop', 'Verkoop', 'Proforma & factuur', 'Self-bill ZZP'])
