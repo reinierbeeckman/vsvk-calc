@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Vsvk.Bff")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+3b8331afb76ee046dece169be94a688a6bf5e9e0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+a58e3b68e2f02f99c3fe2d9a9cc716ce594fac13")]
 [assembly: System.Reflection.AssemblyProductAttribute("Vsvk.Bff")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Vsvk.Bff")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
