@@ -361,3 +361,5 @@
 #werkbonnen-scherm .wbkoppel{margin-left:6px}
 #werkbonnen-scherm .wbwijz.wbmist{border-color:var(--signal,#ff4e02);color:inherit}
 #werkbonnen-scherm tr.wbgeblokt td{opacity:.92}
+#werkbonnen-scherm table.wb.wbt col.k-c{width:96px}
+#werkbonnen-scherm .todobalk{margin-top:0}

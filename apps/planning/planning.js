@@ -154,11 +154,11 @@
       document.querySelector('#team-scherm').hidden = !showsTeam;
       document.querySelector('#beheer-panel').hidden = true;
       if (!showsTeam) window.VsvkTeam?.stop();
-      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkSlips || showsTeam;
+      document.querySelector('#global-pagehead').hidden = showsWorkOrders;
       const showsPlanningPage = section === 'Overzicht';
       document.querySelector('#planbord-panel').hidden = true;
       document.querySelector('#planning-pages-panel').hidden = !showsPlanningPage;
-      if (section === 'Lijsten') { refreshCounts(current); return load(current); }
+      if (section === 'Lijsten') { if (options.list && definitions[options.list]) current = options.list; refreshCounts(current); return load(current); }
       ++loadNumber;
       stopListLoading();
       loading = false;
@@ -180,6 +180,7 @@
         return;
       }
       if (showsWorkSlips) {
+        document.querySelector('#description').textContent = 'Werkbonnen maken en printen, binnen laten komen en digitaliseren, en doorzetten naar inkoop, verkoop en facturatie.';
         window.VsvkWerkbonnen.open({
           container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workSlipPermissions,
           stappen: mijnRechten.then(rechten => Object.fromEntries(['maak', 'binnen', 'inkoop', 'verkoop', 'proforma', 'selfbill']
@@ -189,6 +190,7 @@
         return;
       }
       if (showsTeam) {
+        document.querySelector('#description').textContent = 'Wie is er, wie niet, en mag iedereen het werk doen waarvoor hij of zij gepland staat. Afwezigheid en verlopen certificaten tellen mee bij voorstellen en ⚡ Vul aan op het planbord.';
         window.VsvkTeam.open({
           container: document.querySelector('#team-scherm'), request,
           navigate: (target, extra) => showSection(target, extra || {}),
@@ -204,7 +206,7 @@
         document.querySelector('#description').textContent = descriptions[section];
         window.VsvkPlanningPages.open({
           section: section.toLocaleLowerCase('nl'), container: document.querySelector('#planning-pages-panel'),
-          request, navigate: target => showSection(target),
+          request, navigate: (target, extra) => showSection(target, extra || {}),
           permissions: currentUser.then(user => user?.permissions || {})
         });
         return;

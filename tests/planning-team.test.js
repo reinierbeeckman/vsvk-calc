@@ -48,10 +48,9 @@ function setup(permissions) {
 const alles = { canViewTeamAfwezigheid: true, canEditTeamAfwezigheid: true, canViewTeamCertificaten: true, canEditTeamCertificaten: true };
 const count = (html, re) => (html.match(re) || []).length;
 
-test('team toont pagehead, tegels, botsingen en het raster zoals in het prototype', async () => {
+test('team toont tegels, botsingen en het raster zoals in het prototype', async () => {
   const t = setup(alles); await t.open();
   const html = t.app.innerHTML;
-  assert.match(html, /<div class="pagehead"><h1>Team<\/h1>/);
   for (const label of ['Nu afwezig', 'Ziek', 'Botst met planning', 'Verlopen', 'Verloopt ≤ 60 dagen'])
     assert.ok(html.includes('<small>' + label + '</small>'), label);
   assert.match(html, /class="tile attn"[^>]*><small>Ziek/);

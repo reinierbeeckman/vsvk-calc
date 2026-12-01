@@ -47,6 +47,43 @@ public static class PlanningBoardEndpoints
     }).WithSummary("Werkopdrachten voor de planbordperiode ophalen")
       .Produces<List<PlanningBoardWorkOrderDto>>(200).Produces(400).Produces(401).Produces(403);
 
+    group.MapGet("/overzicht/signalen", async (
+      DateOnly van, DateOnly tot, ClaimsPrincipal user, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
+    {
+      if (tot < van || tot.DayNumber - van.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
+      Guid? branchId = null;
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branch = VsvkRoles.GetVestiging(user);
+        if (string.IsNullOrWhiteSpace(branch)) return Results.Forbid();
+        branchId = Guid.TryParse(branch, out var parsed) ? parsed
+          : await db.Vestigingen.AsNoTracking().Where(item => item.Naam == branch).Select(item => item.Id).SingleOrDefaultAsync(cancellationToken);
+        if (branchId == Guid.Empty) return Results.Forbid();
+      }
+      var orders = db.Werkopdrachten.AsNoTracking().Where(order => !order.Geannuleerd && (branchId == null || order.VestigingId == branchId));
+      var stock = await orders.Where(order => order.Voorraad)
+        .OrderBy(order => order.UiterlijkKlaar == null).ThenBy(order => order.UiterlijkKlaar).ThenBy(order => order.Nummer)
+        .Select(order => new PlanningOverviewStockDto(order.Id, order.Nummer, order.Klant.Bedrijfsnaam,
+          order.KorteWerkomschrijving ?? order.Omschrijving, order.UiterlijkKlaar, order.GeschatteUren, order.Prioriteit))
+        .ToListAsync(cancellationToken);
+      var info = await orders.Where(order => !order.Voorraad && order.StartDatum <= tot && order.EindDatum >= van)
+        .Select(order => new
+        {
+          order.Id, order.Nummer, Klant = order.Klant.Bedrijfsnaam, order.KlantId,
+          Kop = order.KorteWerkomschrijving ?? order.Omschrijving, order.StartDatum,
+          GeenBesteller = order.BestellerId == null && (order.BestellerNaam == null || order.BestellerNaam == ""),
+          AdresOnvolledig = order.Klant.Straat == null || order.Klant.Straat == "" || order.Klant.Postcode == null
+            || order.Klant.Postcode == "" || order.Klant.Plaats == null || order.Klant.Plaats == ""
+        })
+        .Where(item => item.GeenBesteller || item.AdresOnvolledig)
+        .OrderBy(item => item.StartDatum).ThenBy(item => item.Nummer)
+        .ToListAsync(cancellationToken);
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(new PlanningOverviewSignalsDto(stock, info.Select(item => new PlanningOverviewInfoDto(
+        item.Id, item.Nummer, item.Klant, item.KlantId, item.Kop, item.StartDatum, item.GeenBesteller, item.AdresOnvolledig)).ToList()));
+    }).WithSummary("Werkvoorraad en ontbrekende gegevens voor het overzicht")
+      .Produces<PlanningOverviewSignalsDto>(200).Produces(400).Produces(401).Produces(403);
+
     group.MapGet("/planbord/beschikbaarheid", async (
       DateOnly from, DateOnly to, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
     {
