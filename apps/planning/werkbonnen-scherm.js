@@ -17,7 +17,7 @@
   const DAG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
   const MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
   const STATUS = ['Aangemaakt', 'Uitgereikt', 'Retour', 'Verwerkt', 'Vervallen'];
-  const WBLBL = { Aangemaakt: 'niet geprint', Uitgereikt: 'uitgereikt', Retour: '✓ binnen', Verwerkt: '✓✓ verwerkt', Vervallen: 'vervallen' };
+  const WBLBL = { Aangemaakt: 'niet uitgereikt', Uitgereikt: 'uitgereikt', Retour: '✓ binnen', Verwerkt: '✓✓ verwerkt', Vervallen: 'vervallen' };
   const GRENS = 18; /* dag D = vertrek van D-1 18:00 t/m D 18:00 */
   const API_STATUS = { Aangemaakt: 'aangemaakt', Uitgereikt: 'uitgereikt', Retour: 'retour', Verwerkt: 'verwerkt', Vervallen: 'vervallen' };
   const UI_STATUS = { niet_geprint: 'Aangemaakt', aangemaakt: 'Aangemaakt', uitgereikt: 'Uitgereikt', retour: 'Retour', binnen: 'Retour', verwerkt: 'Verwerkt', vervallen: 'Vervallen' };
@@ -277,6 +277,19 @@
     return gelukt;
   }
 
+  /* Printen verandert de status niet (dat doet het vinkje Uitgereikt in de lijst). Een uitgereikte bon die na
+   * uitgifte is gewijzigd en opnieuw is geprint, is daarna wel weer actueel: alleen die markering gaat eraf. */
+  async function naPrinten(slips) {
+    const ws = slips.filter(verstuurdGewijzigd);
+    if (!ws.length || stapRecht(tabVan(ui.view)) !== 'bewerk') return;
+    for (const [orderId, lijst] of perOrder(ws)) {
+      await muteer(orderId, order => {
+        for (const w of lijst) { const hit = inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer); if (hit) hit.i.werkbon.gewijzigdNaUitgifte = false; }
+        return '';
+      });
+    }
+  }
+
   /* ---------- barcode (Code 128-B) en werkbon-voorbeeld ---------- */
   const C128 = ['212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213', '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132', '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211', '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313', '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331', '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111', '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214', '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111', '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141', '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141', '114131', '311141', '411131', '211412', '211214', '211232', '2331112'];
   const code128B = txt => { const v = [...txt].map(c => c.charCodeAt(0) - 32); let sum = 104; v.forEach((x, i) => { sum += x * (i + 1); }); return [104, ...v, sum % 103, 106].map(i => C128[i]).join(''); };
@@ -366,7 +379,7 @@
     try { window.print(); } finally { setTimeout(() => { const l = ctx.container.querySelector('.printlaag'); if (l) l.remove(); }, 400); }
     return true;
   }
-  /* maakt ontbrekende bonnen, print ze en zet ze daarna op Uitgereikt */
+  /* maakt ontbrekende bonnen en print ze; Uitgereikt zet je met het vinkje in de lijst */
   async function printRijen(rijen) {
     if (!rijen.length) { toast('Vink eerst bonnen aan.', true); return; }
     const stop = rijen.filter(geblokt);
@@ -382,8 +395,7 @@
       : data.slips.find(w => w.id === r.id)).filter(Boolean);
     if (!gekozen.length) { toast('De werkbonnen zijn gemaakt, maar niet terug te vinden om te printen. Ververs het scherm.', true); return; }
     await printBonnen(gekozen);
-    const nog = gekozen.filter(w => w.status === 'Aangemaakt' || verstuurdGewijzigd(w));
-    if (nog.length) await zetStatus(nog, 'Uitgereikt', nog.length + ' werkbon' + (nog.length === 1 ? '' : 'nen') + ' op Uitgereikt');
+    await naPrinten(gekozen);
     ui.printSel = new Set();
     if (stop.length) meldGeblokt(stop);
   }
@@ -450,12 +462,13 @@
     const retR = rows.filter(w => !w._nieuw && w.status === 'Retour');
     [...ui.sel].forEach(id => { if (!retR.some(w => w.id === id)) ui.sel.delete(id); });
     const namen = [...new Set(data.slips.map(w => w.mw).filter(Boolean))].sort(nl);
-    const nSel = [...ui.sel].length;
+    const nSel = [...ui.sel].length, magMaak = stapRecht('maak') === 'bewerk';
     const rij = w => {
       if (w._nieuw) return `<tr class="wbnieuw ${geblokt(w) ? 'wbgeblokt' : ''}"><td class="c"></td><td class="nw">${geblokt(w) ? mistChip(w) : '<span class="chip wbv-nieuw">nog te maken</span>'}</td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}${mistRegel(w)}</td><td class="nw num">${gepland(w)}</td><td></td><td></td></tr>`;
       const open = w.status === 'Aangemaakt' || w.status === 'Uitgereikt';
       return `<tr class="wbst-${w.status} ${verstuurdGewijzigd(w) ? 'wbherrij' : ''}">
-        <td class="c">${w.status === 'Retour' ? `<input type="checkbox" class="wbvink" data-wbsel="${w.id}" ${ui.sel.has(w.id) ? 'checked' : ''} aria-label="${esc(w.nummer)} aanvinken voor verwerken">` : ''}</td>
+        <td class="c">${w.status === 'Retour' ? `<input type="checkbox" class="wbvink" data-wbsel="${w.id}" ${ui.sel.has(w.id) ? 'checked' : ''} aria-label="${esc(w.nummer)} aanvinken voor verwerken">`
+          : open ? `<input type="checkbox" class="wbvink wbuit" data-wbuit="${w.id}" ${w.status === 'Uitgereikt' ? 'checked' : ''} ${magMaak ? '' : 'disabled'} aria-label="${esc(w.nummer)} uitgereikt" title="${w.status === 'Uitgereikt' ? 'Uitgereikt · uitvinken zet de bon terug op niet geprint' : 'Aanvinken als de bon is uitgereikt'}">` : ''}</td>
         <td class="nw num"><b>${esc(w.nummer)}</b></td>
         <td class="nw">${esc(w.mw)}</td>
         <td class="ell">${klantCel(w)}${wijzHTML(w)}${open ? mistRegel(w) : ''}</td>
@@ -490,9 +503,9 @@
     const nNieuw = rijen.filter(r => r._nieuw).length, nOud = rijen.filter(r => !r._nieuw && verstuurdGewijzigd(r)).length;
     const nGeprint = rijen.filter(r => !r._nieuw && r.status !== 'Aangemaakt').length, nTe = rijen.length - nGeprint;
     const klaar = rijen.length && !nTe && !nOud && !nNieuw;
-    const strook = `<div class="wbstrook ${klaar ? 'klaar' : 'open'}"><span>${!rijen.length ? 'Niemand ingepland in deze ronde' : klaar ? '<b>✓ Alle bonnen van deze dag zijn geprint</b>' : `<b>${nTe} nog niet geprint</b>${nNieuw ? ` · ${nNieuw} nog te maken (gebeurt bij printen)` : ''}${nOud ? ` · <b class="wbherp">⚠ ${nOud} gewijzigd · opnieuw printen</b>` : ''}${nMist ? ` · <b class="wbherp">⚠ ${nMist} geblokkeerd · ${[rijen.some(r => geblokt(r) && ziekVan(r)) ? 'ziek gemeld' : '', rijen.some(r => geblokt(r) && !ziekVan(r)) ? 'bediener ontbreekt' : ''].filter(Boolean).join(' / ')}</b>` : ''} <span class="hint">· ${nGeprint} van ${rijen.length} geprint</span>`}</span>
+    const strook = `<div class="wbstrook ${klaar ? 'klaar' : 'open'}"><span>${!rijen.length ? 'Niemand ingepland in deze ronde' : klaar ? '<b>✓ Alle bonnen van deze dag zijn uitgereikt</b>' : `<b>${nTe} nog niet uitgereikt</b>${nNieuw ? ` · ${nNieuw} nog te maken (gebeurt bij printen)` : ''}${nOud ? ` · <b class="wbherp">⚠ ${nOud} gewijzigd · opnieuw printen</b>` : ''}${nMist ? ` · <b class="wbherp">⚠ ${nMist} geblokkeerd · ${[rijen.some(r => geblokt(r) && ziekVan(r)) ? 'ziek gemeld' : '', rijen.some(r => geblokt(r) && !ziekVan(r)) ? 'bediener ontbreekt' : ''].filter(Boolean).join(' / ')}</b>` : ''} <span class="hint">· ${nGeprint} van ${rijen.length} uitgereikt</span>`}</span>
     <button class="btn" data-act="printsel" ${nSel ? '' : 'disabled'}>Aangevinkte printen (${nSel})</button><button class="btn ${klaar ? '' : 'primary'}" data-act="printdag" ${nKan ? '' : 'disabled'}>Alle bonnen printen (${nKan})</button></div>`;
-    const filt = rijen.length ? `<div class="wbfilt"><span class="hint">Aanvinken:</span><button class="btn sm" data-act="pselset" data-v="alle">Alles</button><button class="btn sm" data-act="pselset" data-v="ongeprint">Nog niet geprint</button><button class="btn sm" data-act="pselset" data-v="verouderd">Gewijzigd</button><button class="btn sm ghost" data-act="pselset" data-v="geen" ${nSel ? '' : 'disabled'}>Niets</button><span class="hint wbfilt-r">Eén PDF, gesorteerd per medewerker · daarna Uitgereikt</span></div>` : '';
+    const filt = rijen.length ? `<div class="wbfilt"><span class="hint">Aanvinken:</span><button class="btn sm" data-act="pselset" data-v="alle">Alles</button><button class="btn sm" data-act="pselset" data-v="ongeprint">Nog niet uitgereikt</button><button class="btn sm" data-act="pselset" data-v="verouderd">Gewijzigd</button><button class="btn sm ghost" data-act="pselset" data-v="geen" ${nSel ? '' : 'disabled'}>Niets</button><span class="hint wbfilt-r">Eén PDF, gesorteerd per medewerker · Uitgereikt vink je aan in de lijst Werkbonnen</span></div>` : '';
     const tabel = rijen.length ? `<div class="scroll"><table class="rijen wbt">${colgroup}<thead><tr><th class="c"><input type="checkbox" class="wbvink" data-pselall="1" ${alleAan ? 'checked' : ''} aria-label="Alles aanvinken"></th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
     ${rijen.map(r => `<tr class="prow ${sel.has(r.id) ? 'gekozen' : ''} ${!r._nieuw && r.status !== 'Aangemaakt' && !verstuurdGewijzigd(r) ? 'klaar' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-psel="${r.id}" ${sel.has(r.id) ? 'checked' : ''} ${geblokt(r) ? 'disabled title="Bediener ontbreekt: eerst koppelen"' : ''} aria-label="${esc(r.mw)} aanvinken"></td><td class="nw num"><b>${r._nieuw ? '—' : esc(r.nummer)}</b></td><td class="nw">${esc(r.mw)}</td><td class="ell">${klantCel(r)}${mistRegel(r)}</td><td class="nw num">${gepland(r)}</td><td class="nw">${geblokt(r) ? mistChip(r) : r._nieuw ? '<span class="chip wbv-nieuw">nog te maken</span>' : chip(r)}</td><td class="nw acties">${r._nieuw ? '' : `<button class="btn sm" data-wbview="${r.id}">Bekijk</button>`}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Er staat niemand ingepland in deze ronde.</div>';
@@ -764,7 +777,6 @@
     const url = (nr ? 'https://wa.me/' + nr : 'https://wa.me/') + '?text=' + encodeURIComponent(waTekst(w, order));
     const win = window.open(url, '_blank'); if (win) win.opener = null;
     if (!win) { ui.modal = { type: 'wa', slip: w, url }; render(); }
-    if (w.status === 'Aangemaakt' && stapRecht(tabVan(ui.view)) === 'bewerk') await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt');
     toast(nr ? `WhatsApp geopend voor ${w.mw} · maak met Download PDF de bon en sleep hem in het gesprek`
       : 'Geen (geldig) telefoonnummer bij deze medewerker: kies zelf het gesprek in WhatsApp · maak met Download PDF de bon');
   }
@@ -775,7 +787,7 @@
     if (d.wbview) { await bekijk(d.wbview); return; }
     if (d.wbtijd) { await openTijd(d.wbtijd); return; }
     if (d.wbwa) { const w = data.slips.find(x => x.id === d.wbwa); if (w) await waVersturen(w); return; }
-    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w && geblokt(w)) { meldGeblokt([w]); return; } if (w) { await printBonnen([w]); if (w.status === 'Aangemaakt' || verstuurdGewijzigd(w)) await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt'); } return; }
+    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w && geblokt(w)) { meldGeblokt([w]); return; } if (w) { await printBonnen([w]); await naPrinten([w]); } return; }
     if (d.wbdel) {
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Zeker?'; setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = '✕'; } }, 3000); return; }
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
@@ -791,8 +803,8 @@
     else if (a === 'todo') { ui.view = d.v; if (d.k === 'ret') dagZet('alle'); render(); }
     else if (a === 'wbmaakdag') openMaken(d.tot);
     else if (a === 'wbok') { const rows = ui.modal.rows; const n = await maakBonnen(rows); if (ui.modal) { ui.modal.klaar = n > 0; if (!n) ui.modal = null; } if (n) toast(n + ' nieuwe werkbon' + (n === 1 ? '' : 'nen') + ' gemaakt'); render(); }
-    else if (a === 'pdfalle') { const m = ui.modal; const ws = m ? m.rows.map(r => data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen')).filter(Boolean) : []; await printBonnen(ws); const nog = ws.filter(w => w.status === 'Aangemaakt'); if (nog.length) await zetStatus(nog, 'Uitgereikt', nog.length + ' werkbon' + (nog.length === 1 ? '' : 'nen') + ' op Uitgereikt'); }
-    else if (a === 'wbherprint') { const alle = slipsVan(d.ids), stop = alle.filter(geblokt), ws = alle.filter(w => !geblokt(w)); if (stop.length) meldGeblokt(stop); if (!ws.length) return; await printBonnen(ws); await zetStatus(ws, 'Uitgereikt', ws.length + ' werkbon' + (ws.length === 1 ? '' : 'nen') + ' opnieuw uitgereikt'); }
+    else if (a === 'pdfalle') { const m = ui.modal; const ws = m ? m.rows.map(r => data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen')).filter(Boolean) : []; await printBonnen(ws); await naPrinten(ws); }
+    else if (a === 'wbherprint') { const alle = slipsVan(d.ids), stop = alle.filter(geblokt), ws = alle.filter(w => !geblokt(w)); if (stop.length) meldGeblokt(stop); if (!ws.length) return; await printBonnen(ws); await naPrinten(ws); }
     else if (a === 'wbverwerk') { const ws = slipsVan(d.ids).filter(w => w.status === 'Retour'); if (ws.length && await zetStatus(ws, 'Verwerkt', ws.length + ' werkbon' + (ws.length === 1 ? '' : 'nen') + ' op Verwerkt')) ui.sel = new Set(); }
     else if (a === 'printdag') { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); await printRijen(printRijenVan(dd)); }
     else if (a === 'printsel') { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); await printRijen(printRijenVan(dd).filter(r => ui.printSel.has(r.id))); }
@@ -816,6 +828,13 @@
       const x = document.getElementById('scanin'); if (x) x.focus(); return;
     }
     if (d.wbsetstat) { const w = data.slips.find(x => x.id === d.wbsetstat); if (w && await zetStatus([w], t.value, w.nummer + ' · ' + t.value) && ui.modal) ui.modal.slip = data.slips.find(x => x.id === w.id) || ui.modal.slip; render(); return; }
+    if (d.wbuit) {
+      const w = data.slips.find(x => x.id === d.wbuit); if (!w) return;
+      if (t.checked && w.status === 'Aangemaakt') await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt');
+      else if (!t.checked && w.status === 'Uitgereikt') await zetStatus([w], 'Aangemaakt', w.nummer + ' teruggezet · niet uitgereikt');
+      else render();
+      return;
+    }
     if (d.wbsel) { t.checked ? ui.sel.add(d.wbsel) : ui.sel.delete(d.wbsel); render(); return; }
     if (d.wbselall) { ui.sel = new Set(); if (t.checked) ctx.container.querySelectorAll('input[data-wbsel]').forEach(x => ui.sel.add(x.dataset.wbsel)); render(); return; }
     if (d.psel) { t.checked ? ui.printSel.add(d.psel) : ui.printSel.delete(d.psel); render(); return; }
