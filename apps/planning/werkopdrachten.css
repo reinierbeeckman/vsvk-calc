@@ -408,3 +408,13 @@
 #werkopdrachten-panel .fg>.f:last-child .tippop{left:auto;right:0}
 #werkopdrachten-panel .fg>.f:last-child .tippop::before{left:auto;right:18px}
 @media (hover:none){#werkopdrachten-panel .tip:hover .tippop{display:none}#werkopdrachten-panel .tip:focus-within .tippop{display:grid}}
+/* klantkeuze: veld met ▾ en een eigen keuzelijst (openen én filteren door te typen) */
+#werkopdrachten-panel .kcombo{position:relative;display:block}
+#werkopdrachten-panel .kcombo input{width:100%;padding-right:34px}
+#werkopdrachten-panel .kcombo-knop{position:absolute;right:1px;top:1px;bottom:1px;width:30px;border:0;border-left:1px solid var(--line);background-color:transparent;color:var(--muted);cursor:pointer;font-size:13px}
+#werkopdrachten-panel .kcombo-knop:hover{color:var(--ink);background-color:var(--surface-2)}
+#werkopdrachten-panel .kcombo-lijst{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 2px);max-height:280px;overflow:auto;margin:0;padding:4px 0;list-style:none;background-color:var(--surface);border:1px solid var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.14)}
+#werkopdrachten-panel .kcombo-lijst li{padding:6px 10px;font-size:13.5px;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink)}
+#werkopdrachten-panel .kcombo-lijst li[aria-selected="true"]{font-weight:700}
+#werkopdrachten-panel .kcombo-lijst li.actief,#werkopdrachten-panel .kcombo-lijst li:hover{background-color:var(--signal-soft,rgba(255,78,2,.09))}
+#werkopdrachten-panel .kcombo-lijst li.kcombo-leeg{cursor:default;color:var(--muted);background-color:transparent}

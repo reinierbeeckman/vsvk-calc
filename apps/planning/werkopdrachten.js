@@ -402,7 +402,7 @@
         <div class="adr2"><label class="f">Postcode<input id="wk_postcode" data-nk="postcode" value="${esc(nk.postcode || '')}" placeholder="1234 AB"></label><label class="f">Plaats<input id="wk_plaats" data-nk="plaats" value="${esc(nk.plaats || '')}"></label></div>
         <div class="fg t2"><label class="f">Telefoon algemeen<input id="wk_telefoon" data-nk="telefoon" value="${esc(nk.telefoon || '')}"></label><label class="f">E-mail algemeen<input id="wk_email" data-nk="email" value="${esc(nk.email || '')}"></label></div>
         <span class="hint">Debiteurnummer en overige gegevens vul je later aan op de klantkaart.</span></div>`
-      : `<div class="klantrij"><label class="f">Klant * <span class="fnote">typ om te filteren of kies uit de lijst</span><input id="w_klantId" data-klantzoek="1" list="w_klantlijst" autocomplete="off" placeholder="— kies klant —" value="${esc(kl ? klantLabel(kl) : '')}"><datalist id="w_klantlijst">${refs.klanten.slice().sort((a, c) => String(a.naam).localeCompare(String(c.naam), 'nl')).map(c => `<option value="${esc(klantLabel(c))}"></option>`).join('')}</datalist></label>${w._isNew ? '<button class="btn" data-act="nknew">+ Nieuwe klant</button>' : ''}</div>
+      : `<div class="klantrij"><label class="f">Klant * <span class="fnote">typ om te filteren of kies uit de lijst</span><span class="kcombo"><input id="w_klantId" data-klantzoek="1" role="combobox" aria-expanded="false" aria-controls="w_klantlijst" aria-autocomplete="list" autocomplete="off" placeholder="— kies klant —" value="${esc(kl ? klantLabel(kl) : '')}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle klanten tonen">▾</button><ul id="w_klantlijst" class="kcombo-lijst" role="listbox" aria-label="Klanten" hidden>${refs.klanten.slice().sort((a, c) => String(a.naam).localeCompare(String(c.naam), 'nl')).map(c => `<li role="option" data-kwaarde="${esc(klantLabel(c))}" aria-selected="${kl && String(kl.id) === String(c.id)}">${esc(klantLabel(c))}</li>`).join('')}<li class="kcombo-leeg" hidden>Geen klant gevonden</li></ul></span></label>${w._isNew ? '<button class="btn" data-act="nknew">+ Nieuwe klant</button>' : ''}</div>
         ${kl ? `<div class="kinfo"><div><b>${esc(kl.naam)}</b>${kl.debiteurnummer ? ' · deb. ' + esc(kl.debiteurnummer) : ''}</div><span>${esc(klantAdresVol(kl))}</span>${kl.telefoon || kl.email ? `<span>${esc([kl.telefoon, kl.email].filter(Boolean).join(' · '))}</span>` : ''}</div>` : ''}`}
       <div class="wsub"><h3>Besteller</h3>
       ${!nk && cs.length ? `<select id="w_bkeuze" data-bkeuze="1" aria-label="Besteller"><option value="">— geen besteller —</option>${cs.map(c => `<option value="${esc(c.id)}" ${bKeuze === String(c.id) ? 'selected' : ''}>${esc(c.naam)}</option>`).join('')}<option value="_ander" ${bKeuze === '_ander' ? 'selected' : ''}>Andere persoon…</option></select>` : ''}
@@ -816,6 +816,43 @@
     container.addEventListener('keydown', e => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-act=wdag]')) { e.preventDefault(); klik(e.target); }
     });
+    /* klantkeuze: dropdown openen (▾ of klikken in het veld) én filteren door te typen */
+    const combo = () => container.querySelector('.kcombo');
+    const comboOpties = c => [...c.querySelectorAll('li[data-kwaarde]')];
+    function comboToon(alles) {
+      const c = combo(); if (!c) return;
+      const inp = c.querySelector('input'), lijst = c.querySelector('ul'), q = alles ? '' : inp.value.trim().toLowerCase();
+      let n = 0;
+      for (const li of comboOpties(c)) { const zie = !q || li.dataset.kwaarde.toLowerCase().includes(q); li.hidden = !zie; li.classList.remove('actief'); if (zie) n++; }
+      c.querySelector('.kcombo-leeg').hidden = n > 0;
+      lijst.hidden = false; inp.setAttribute('aria-expanded', 'true');
+      const gekozen = comboOpties(c).find(li => !li.hidden && li.getAttribute('aria-selected') === 'true') || comboOpties(c).find(li => !li.hidden);
+      if (gekozen) { gekozen.classList.add('actief'); gekozen.scrollIntoView({ block: 'nearest' }); }
+    }
+    function comboDicht() { const c = combo(); if (!c) return; c.querySelector('ul').hidden = true; c.querySelector('input').setAttribute('aria-expanded', 'false'); }
+    function comboKies(li) {
+      const inp = combo().querySelector('input'); inp.value = li.dataset.kwaarde; comboDicht();
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    container.addEventListener('mousedown', e => {
+      const li = e.target.closest && e.target.closest('.kcombo li[data-kwaarde]');
+      if (li) { e.preventDefault(); comboKies(li); return; }
+      const knop = e.target.closest && e.target.closest('[data-kcombo]');
+      if (knop) { e.preventDefault(); const c = combo(); if (c.querySelector('ul').hidden) { comboToon(true); c.querySelector('input').focus(); } else comboDicht(); return; }
+      if (e.target.matches && e.target.matches('.kcombo input') && combo().querySelector('ul').hidden) comboToon(true);
+    });
+    container.addEventListener('input', e => { if (e.target.matches && e.target.matches('.kcombo input')) comboToon(false); });
+    container.addEventListener('keydown', e => {
+      if (!(e.target.matches && e.target.matches('.kcombo input'))) return;
+      const c = combo(), lijst = c.querySelector('ul'), zicht = comboOpties(c).filter(li => !li.hidden), i = zicht.findIndex(li => li.classList.contains('actief'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); if (lijst.hidden) { comboToon(!e.target.value); return; }
+        const j = Math.max(0, Math.min(zicht.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+        zicht.forEach(li => li.classList.remove('actief')); if (zicht[j]) { zicht[j].classList.add('actief'); zicht[j].scrollIntoView({ block: 'nearest' }); }
+      } else if (e.key === 'Enter' && !lijst.hidden) { e.preventDefault(); if (zicht[i] || zicht[0]) comboKies(zicht[i] || zicht[0]); }
+      else if (e.key === 'Escape' && !lijst.hidden) { e.preventDefault(); comboDicht(); }
+    });
+    container.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('.kcombo input')) setTimeout(comboDicht, 120); });
     ['input', 'change'].forEach(soort => container.addEventListener(soort, e => {
       const t = e.target; if (!t || !t.matches) return;
       if (t.id === 'werkq') { if (soort === 'input') { ui.q = t.value; clearTimeout(capTimer); capTimer = setTimeout(() => { laadLijst(); render(); }, 300); } return; }
