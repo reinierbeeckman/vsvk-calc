@@ -43,3 +43,8 @@ This file serves as the definitive source of truth for the vsvk-calc project arc
 *   **Transaction Boundaries:** Related rows that form one logical record (for example, a calculation and its article lines) must be committed or rolled back together with the version check.
 *   **Testing:** Following TDD, cover concurrent writes where two clients read the same version and only the first write succeeds, as well as missing, malformed, and stale preconditions and atomic rollback of aggregate updates.
 *   **Locking:** Prefer optimistic concurrency. Use pessimistic locks only when a documented business requirement needs exclusive editing; do not add them as the default multi-user strategy.
+
+## 7. Frontend Consistency (Planning/Calculatie screens)
+*   **Uniform Page Header:** Every screen uses `<div class="pagehead"><h1>…</h1><p>…</p></div>` (title plus one-line description) with the shared styling from `planning.css`; do not restyle it per screen beyond layout.
+*   **Loading Glow:** The orange loading sweep is applied by `apps/shared/layout.css` to `.pagehead` while `data-vsvk-loading` is set. Every screen that fetches data must wrap the request in `window.VsvkLoading.begin()` and call the returned function in `finally`.
+*   **Never override the header background with the `background` shorthand** (it clears the sweep's `background-image`). Use `background-color` in screen-specific CSS, and verify that the glow shows on a new screen (throttle the network).

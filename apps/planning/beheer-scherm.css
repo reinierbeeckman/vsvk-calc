@@ -25,7 +25,7 @@
   --beige:#2c2a26; --beige-light:#22211e; --night:rgba(255,255,255,.035); --head:#1b1b1b; --logo-ink:#ffffff; --th-bg:#34322e; --th-ink:#ffffff;
   --shadow:0 1px 2px rgba(0,0,0,.5),0 6px 20px rgba(0,0,0,.4); --signal-hover:#ff6a2a; --line-strong:#55524b; --info:#8fb8e6; --info-soft:#1c2a38; --paars:#b9a3ec; --paars-soft:#2a2238; --warn-line:#8a6a2a; --danger-line:#7a3a3a; color-scheme:dark}
 #beheer-panel *{box-sizing:border-box}
-#beheer-panel .pagehead{background:var(--beige);padding:20px 120px 18px 22px;clip-path:polygon(0 0,100% 0,calc(100% - 90px) 100%,0 100%)}
+#beheer-panel .pagehead{background-color:var(--beige);padding:20px 120px 18px 22px;clip-path:polygon(0 0,100% 0,calc(100% - 90px) 100%,0 100%)}
 #beheer-panel .pagehead h1{font:400 clamp(22px,3vw,32px)/1.1 var(--f-display);text-transform:uppercase;margin:0;border-left:6px solid var(--signal);padding-left:14px;text-wrap:balance}
 #beheer-panel .pagehead p{margin:6px 0 0 20px;color:var(--muted);max-width:75ch}
 #beheer-panel h2{font:400 16px/1.2 var(--f-display);text-transform:uppercase;margin:0;border-left:5px solid var(--signal);padding-left:10px;text-wrap:balance}
