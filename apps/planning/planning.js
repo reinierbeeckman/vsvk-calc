@@ -29,18 +29,22 @@
     const currentUser = request('/bff/user').catch(error => {
       planningPermissionsFailed = true; console.error('Rechten ophalen mislukt:', error); return false;
     });
-    let canUpdateEmployeeStatus = false;
-    let canUpdateStandardPrice = false;
-    currentUser.then(user => {
-      canUpdateEmployeeStatus = user?.permissions?.canEditWorkOrders === true || user?.permissions?.canManageSettings === true;
-      canUpdateStandardPrice = user?.permissions?.canManageSettings === true;
-      render();
-    });
-    const planningPermissions = currentUser.then(user => user && user.permissions?.canEditPlanningRecords === true);
     /* Rechten in de planning: Keycloak-rol = rolnaam op Lijsten › Rollen & rechten (lowercase); hoogste recht telt. */
     const mijnRechten = request('/api/planning/rechten/mij').catch(error => { console.error('Planningrechten ophalen mislukt:', error); return null; });
     const recht = (rechten, id) => rechten?.beheerder ? 'bewerk' : rechten?.rechten?.[id] || 'geen';
     const magBewerken = (...ids) => mijnRechten.then(rechten => ids.some(id => recht(rechten, id) === 'bewerk'));
+    /* Lijsten: toevoegen en wijzigen mag met Bewerken op Lijsten › <lijst>; met Bekijken alleen lezen. */
+    const lijstBewerken = list => magBewerken('l.' + list);
+    let canUpdateEmployeeStatus = false;
+    let canUpdateStandardPrice = false;
+    let rechtenGeladen = null;
+    mijnRechten.then(rechten => {
+      rechtenGeladen = rechten;
+      if (!rechten) planningPermissionsFailed = true;
+      canUpdateEmployeeStatus = recht(rechten, 'l.medewerkers') === 'bewerk';
+      canUpdateStandardPrice = recht(rechten, 'l.tarieven') === 'bewerk';
+      render();
+    });
     const workOrderPermissions = magBewerken('wk.wo');
     const boardPermissions = magBewerken('pb.bord');
     const workSlipPermissions = magBewerken('wb.maak', 'wb.binnen');
@@ -58,6 +62,23 @@
     Promise.all([currentUser, mijnRechten]).then(([user, rechten]) => {
       if (user) window.VsvkHeader?.setAccount(user.username || user.name, rechten?.rollen || []);
     });
+    /* Balk "Alleen bekijken" bovenaan, zoals in het ontwerp (Werkbonnen en Instellingen tonen hem zelf). */
+    function alleenLezenBalk(section, list) {
+      const balk = document.querySelector('#robalk');
+      if (!balk) return;
+      mijnRechten.then(rechten => {
+        if (section !== currentSection || (section === 'Lijsten' && list !== current)) return;
+        const ids = section === 'Lijsten' ? (BEHEER.includes(list) ? [] : ['l.' + list])
+          : section === 'Werkbonnen' ? [] : SECTIE_ONDERDELEN[section] || [];
+        const zichtbaar = ids.filter(id => recht(rechten, id) !== 'geen');
+        const lezen = !!rechten && zichtbaar.length > 0 && zichtbaar.every(id => recht(rechten, id) === 'bekijk');
+        balk.hidden = !lezen;
+        if (lezen) {
+          balk.replaceChildren('👁 ', Object.assign(document.createElement('b'), { textContent: 'Alleen bekijken' }),
+            ' · als ' + (rechten.rollen?.join(', ') || 'jouw rol') + ' kun je dit onderdeel bekijken maar niet wijzigen.');
+        }
+      });
+    }
     mijnRechten.then(rechten => {
       document.querySelectorAll('[data-section]').forEach(button => { button.hidden = !sectieZichtbaar(rechten, button.dataset.section); });
       document.querySelectorAll('[data-list]').forEach(button => { button.hidden = !lijstZichtbaar(rechten, button.dataset.list); });
@@ -65,6 +86,9 @@
         const eerste = Object.keys(SECTIE_ONDERDELEN).find(section => sectieZichtbaar(rechten, section));
         return showSection(eerste);
       }
+      const alleenHuisstijl = [...document.querySelectorAll('[data-list]')].every(button => button.hidden || button.dataset.list === 'huisstijl');
+      const ander = Object.keys(SECTIE_ONDERDELEN).find(section => section !== 'Lijsten' && sectieZichtbaar(rechten, section));
+      if (currentSection === 'Lijsten' && alleenHuisstijl && ander) return showSection(ander);
       if (currentSection === 'Lijsten' && !lijstZichtbaar(rechten, current)) {
         const eerste = [...document.querySelectorAll('[data-list]')].find(button => !button.hidden);
         if (eerste) load(eerste.dataset.list);
@@ -113,7 +137,11 @@
         .forEach(list => { requestList(list).catch(() => {}); });
     }
     function showSection(section, options = {}) {
+      if (rechtenGeladen && !sectieZichtbaar(rechtenGeladen, section)) {
+        section = Object.keys(SECTIE_ONDERDELEN).find(item => sectieZichtbaar(rechtenGeladen, item)) || 'Lijsten';
+      }
       currentSection = section;
+      alleenLezenBalk(section, current);
       document.querySelectorAll('[data-section]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.section === section)));
       document.querySelector('#list-nav').hidden = section !== 'Lijsten';
       const showsWorkOrders = section === 'Werkopdrachten';
@@ -153,6 +181,8 @@
       if (showsWorkSlips) {
         window.VsvkWerkbonnen.open({
           container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workSlipPermissions,
+          stappen: mijnRechten.then(rechten => Object.fromEntries(['maak', 'binnen', 'inkoop', 'verkoop', 'proforma', 'selfbill']
+            .map(stap => [stap, recht(rechten, 'wb.' + stap)]))),
           navigate: (target, extra) => showSection(target, extra || {}), view: options.view
         });
         return;
@@ -183,7 +213,9 @@
       const sequence = ++loadNumber;
       stopListLoading();
       loading = false;
+      if (rechtenGeladen && !lijstZichtbaar(rechtenGeladen, list)) return;
       current = list; rows = []; search.value = ''; message.textContent = '';
+      alleenLezenBalk('Lijsten', list);
       const definition = definitions[list];
       document.querySelector('#title').textContent = definition.title;
       document.querySelector('#description').textContent = definition.description || 'Dit onderdeel van de planning wordt later gekoppeld.';
@@ -208,15 +240,17 @@
       const add = document.querySelector('#add');
       add.textContent = '+ ' + definition.singular; add.disabled = true; add.title = 'Nog niet beschikbaar';
       document.querySelector('#list-hint').textContent = 'Nieuwe records, import en export zijn nog niet beschikbaar.';
-      planningPermissions.then(canEdit => {
+      lijstBewerken(list).then(canEdit => {
         if (sequence !== loadNumber) return;
         if (!canEdit) {
-          add.title = planningPermissionsFailed ? 'Rechten ophalen mislukt' : 'Alleen beschikbaar voor development';
+          add.hidden = !planningPermissionsFailed;
+          add.title = planningPermissionsFailed ? 'Rechten ophalen mislukt' : 'Je rol mag deze lijst alleen bekijken';
           document.querySelector('#list-hint').textContent = planningPermissionsFailed
             ? 'Rechten ophalen mislukt. Ververs de pagina om het opnieuw te proberen.'
-            : 'Nieuwe records toevoegen is alleen beschikbaar voor development. Import en export zijn nog niet beschikbaar.';
+            : 'Alleen bekijken: je rol mag in deze lijst niets toevoegen of wijzigen. Import en export zijn nog niet beschikbaar.';
           return;
         }
+        add.hidden = false;
         if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'tarieven', 'leveranciers'].includes(list)) return;
         add.disabled = false; add.title = '';
         document.querySelector('#list-hint').textContent = 'Import en export zijn nog niet beschikbaar.';
@@ -453,7 +487,7 @@
     }
     async function openCreate() {
       const list = current;
-      if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'tarieven', 'leveranciers'].includes(list) || !await planningPermissions || current !== list || currentSection !== 'Lijsten') return;
+      if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'tarieven', 'leveranciers'].includes(list) || !await lijstBewerken(list) || current !== list || currentSection !== 'Lijsten') return;
       const sequence = ++detailNumber;
       stopDetailLoading(); customerRatesDirty = false;
       detailSave.disabled = true; detailSave.onclick = null; detailSave.title = '';
@@ -545,7 +579,7 @@
         const finishLoading = window.VsvkLoading.begin();
         stopDetailLoading = finishLoading;
         try {
-          const [customer, canEdit] = await Promise.all([request('/api/planning/klanten/' + encodeURIComponent(item.id)), planningPermissions]);
+          const [customer, canEdit] = await Promise.all([request('/api/planning/klanten/' + encodeURIComponent(item.id)), lijstBewerken('klanten')]);
           if (sequence !== detailNumber || !detail.open) return;
           document.querySelector('#detail-subtitle').textContent = (customer.debiteurnummer ? 'Debiteur ' + customer.debiteurnummer + ' · ' : '') + (canEdit ? 'Klantgegevens wijzigen' : 'Klantgegevens alleen bekijken');
           const rates = renderCustomerDetail(content, customer, canEdit, sequence, item);
@@ -568,7 +602,7 @@
         const finishLoading = window.VsvkLoading.begin(); stopDetailLoading = finishLoading;
         try {
           const [supplier, canEdit] = await Promise.all([
-            request('/api/planning/leveranciers/' + encodeURIComponent(item.id)), planningPermissions
+            request('/api/planning/leveranciers/' + encodeURIComponent(item.id)), lijstBewerken('leveranciers')
           ]);
           if (sequence !== detailNumber || !detail.open) return;
           document.querySelector('#detail-subtitle').textContent = 'Leveranciersgegevens ' + (canEdit ? 'wijzigen' : 'alleen bekijken');
@@ -603,7 +637,7 @@
         } finally { finishLoading(); }
         return;
       }
-      if (list === 'artikelen' && await planningPermissions) {
+      if (list === 'artikelen' && await lijstBewerken('artikelen')) {
         if (sequence !== detailNumber) return;
         detail.showModal();
         content.textContent = 'Artikelgegevens laden…';
@@ -621,7 +655,7 @@
         } finally { finishLoading(); }
         return;
       }
-      if (['medewerkers', 'materieel', 'tarieven'].includes(list) && await planningPermissions) {
+      if (['medewerkers', 'materieel', 'tarieven'].includes(list) && await lijstBewerken(list)) {
         if (sequence !== detailNumber) return;
         detail.showModal(); content.textContent = 'Gegevens laden…';
         const finishLoading = window.VsvkLoading.begin(); stopDetailLoading = finishLoading;

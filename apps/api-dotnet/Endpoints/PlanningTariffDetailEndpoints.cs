@@ -17,15 +17,15 @@ public static class PlanningTariffDetailEndpoints
       http.Response.Headers.CacheControl = "private, no-store";
       return Results.Created($"/api/planning/tarieven/{saved.Id}/detail", saved);
     }).RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireAssertion(auth =>
-      app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled") &&
-      auth.User.IsInRole(VsvkRoles.Development) && VsvkRoles.IsApplicationUser(auth.User)))
+      VsvkRoles.CanEditPlanningRecords(auth.User, "l.tarieven",
+        app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled"))))
       .WithSummary("Ontwikkelomgeving: standaardtarief toevoegen")
       .Produces<PlanningTariffDetailDto>(201).Produces(400).Produces(401).Produces(403);
 
     var group = app.MapGroup("/api/planning/tarieven/{id:int}/detail")
       .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireAssertion(auth =>
-        app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled") &&
-        auth.User.IsInRole(VsvkRoles.Development) && VsvkRoles.IsApplicationUser(auth.User)));
+        VsvkRoles.CanEditPlanningRecords(auth.User, "l.tarieven",
+          app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled"))));
 
     group.MapGet("", async (int id, HttpContext http, IPlanningTariffDetailService service, CancellationToken cancellationToken) =>
     {

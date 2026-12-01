@@ -80,6 +80,15 @@ public static class VsvkRoles
       ? PlanningRechten.Niveau(user, onderdeel) >= minimum
       : user.IsInRole(Directie));
 
+  /// <summary>
+  /// Records in de planningslijsten toevoegen of wijzigen: Bewerken op het lijstonderdeel. Zonder geladen matrix
+  /// (alleen hosts zonder de rechtentransformatie) geldt de oude ontwikkelregel.
+  /// </summary>
+  public static bool CanEditPlanningRecords(ClaimsPrincipal user, string onderdeel, bool developmentAccess) =>
+    IsApplicationUser(user) && (PlanningRechten.IsGeladen(user)
+      ? PlanningRechten.Niveau(user, onderdeel) == PlanningNiveau.Bewerk
+      : developmentAccess && user.IsInRole(Development));
+
   public static bool IsPlanningBeheerder(ClaimsPrincipal user) =>
     IsApplicationUser(user) && PlanningRechten.IsBeheerder(user);
 

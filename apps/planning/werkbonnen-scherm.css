@@ -68,6 +68,8 @@
 #werkbonnen-scherm table.list th.c{text-align:center}
 #werkbonnen-scherm table.list input[type=checkbox]{width:18px;height:18px;accent-color:var(--signal);cursor:pointer}
 #werkbonnen-scherm .empty{padding:22px;color:var(--muted);text-align:center;border:1px dashed var(--line)}
+#werkbonnen-scherm .notice{background:var(--signal-soft);border-left:6px solid var(--signal);padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+#werkbonnen-scherm .nowline{position:absolute;top:0;bottom:0;width:2px;background:var(--signal);z-index:2;pointer-events:none}
 #werkbonnen-scherm .f{display:grid;gap:3px;font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 #werkbonnen-scherm .f input,#werkbonnen-scherm .f select,#werkbonnen-scherm .f textarea{text-transform:none;letter-spacing:0;font-weight:400;font-size:14px}
 #werkbonnen-scherm .modal{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:rgba(10,10,10,.4)}
@@ -97,6 +99,9 @@
 @media (prefers-reduced-motion:reduce){#werkbonnen-scherm .toast{transition:none}}
 #werkbonnen-scherm .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #werkbonnen-scherm .filters input,#werkbonnen-scherm .filters select{width:auto;min-width:160px}
+#werkbonnen-scherm .nrow{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+#werkbonnen-scherm .nrow.mat{grid-template-columns:70px minmax(0,1.3fr) minmax(0,1fr) auto}
+#werkbonnen-scherm .nhead{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 #werkbonnen-scherm .fill{display:grid;gap:3px;min-width:120px}
 #werkbonnen-scherm .fill .bar{height:6px;background:var(--surface-2);border:1px solid var(--line);position:relative;overflow:hidden}
 #werkbonnen-scherm .fill .bar i{position:absolute;inset:0 auto 0 0;background:var(--signal)}
@@ -129,6 +134,7 @@
 #werkbonnen-scherm table.rijen td.acties .btn{margin-left:4px}
 #werkbonnen-scherm table.rijen tr.wkrij td{background:none!important;border:0!important;padding:12px 0 0}
 #werkbonnen-scherm table.rijen .wkkop{margin:0}
+#werkbonnen-scherm table.rijen .btn.link.sub{display:block;padding:0;font-size:11px}
 #werkbonnen-scherm table.rijen select.stsel{padding:4px 6px;font-size:12.5px;min-width:118px}
 #werkbonnen-scherm table.rijen tr.st-open td:first-child{border-left-color:var(--danger)}
 #werkbonnen-scherm table.rijen tr.st-deels td:first-child{border-left-color:var(--warn)}
@@ -151,6 +157,8 @@
 #werkbonnen-scherm table.rijen tr.ouder1 td:first-child{border-left-color:var(--warn)}
 #werkbonnen-scherm table.rijen tr.ouder2 td:first-child{border-left-color:var(--danger)}
 #werkbonnen-scherm table.rijen .wkkop h3 .leeft{margin-left:8px}
+#werkbonnen-scherm .btn.wa{border-color:var(--ok);color:var(--ok)}
+#werkbonnen-scherm .btn.wa:hover{background:var(--ok);color:var(--vsvk-wit)}
 #werkbonnen-scherm .mapslink{font-size:12px;margin-left:6px;white-space:nowrap}
 #werkbonnen-scherm .rijen.wo tr.st-geann td{color:var(--muted);background:var(--surface-2)}
 #werkbonnen-scherm .rijen.wo tr.st-geann .wonr{text-decoration:line-through}
@@ -174,6 +182,9 @@
 @media (max-width:1300px){#werkbonnen-scherm .wbtabs button small{display:none}}
 @media (max-width:1000px){#werkbonnen-scherm .wbtabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:640px){#werkbonnen-scherm .wbtabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#werkbonnen-scherm .wbtabs button{position:relative;flex-direction:row;align-items:center;padding:8px 6px;gap:6px;min-width:0}#werkbonnen-scherm .wbtabs button i{display:none}#werkbonnen-scherm .wbtabs button b{font-size:10.5px;letter-spacing:0;line-height:1.2}#werkbonnen-scherm .wbtabs button em{position:absolute;top:-7px;right:-4px;font-size:10.5px;padding:1px 5px}}
+#werkbonnen-scherm .nkblok{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid var(--signal)}
+#werkbonnen-scherm .nkkop{display:flex;align-items:center;justify-content:space-between}
+#werkbonnen-scherm .nobedlink{background:none;border:0;padding:0;margin-left:8px;font:600 13px var(--f-body);color:var(--warn);cursor:pointer;text-decoration:underline}
 #werkbonnen-scherm .paper .ph .phl{display:grid;gap:8px;justify-items:start}
 #werkbonnen-scherm .paper .ph .phord{display:grid;gap:1px;border-left:3px solid var(--signal);padding-left:8px}
 #werkbonnen-scherm .paper .ph .phord span{font:700 9px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -228,16 +239,26 @@
 #werkbonnen-scherm tr.wbnieuw td{background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(255,78,2,.05) 8px 16px);color:var(--muted)}
 #werkbonnen-scherm tr.wbnieuw .chip{border-color:var(--signal);color:var(--signal)}
 #werkbonnen-scherm .wbv-nieuw{color:var(--ok)}
+#werkbonnen-scherm .need{border:1px solid var(--line);padding:8px 10px;display:grid;gap:6px;background:var(--surface)}
+#werkbonnen-scherm .need.open{border-left:4px solid var(--danger)}
+#werkbonnen-scherm .need.ok{border-left:4px solid var(--ok)}
+#werkbonnen-scherm .need .nt{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+#werkbonnen-scherm .need .nt b{font-size:13.5px}
+#werkbonnen-scherm .need .nt span{font:600 12px var(--f-mono)}
+#werkbonnen-scherm .chip.afw{border-color:var(--kc);color:var(--kc);font-size:9.5px}
 #werkbonnen-scherm .chip.st-Vervallen{text-decoration:line-through;opacity:.7}
 #werkbonnen-scherm .wonr{font:600 12px var(--f-mono);color:var(--signal);letter-spacing:.02em;white-space:nowrap}
 #werkbonnen-scherm table.list tr.klik{cursor:pointer}
 #werkbonnen-scherm table.list tr.klik:hover td{background:var(--signal-soft)}
+#werkbonnen-scherm .nachtchip{font:700 10px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--vsvk-wit);background:var(--ink);padding:1px 6px}
 #werkbonnen-scherm[data-theme="dark"] .dchip.nacht{background:var(--vsvk-wit);color:var(--vsvk-zwart)}
 @media (prefers-color-scheme:dark){#werkbonnen-scherm:not([data-theme="light"]) .dchip.nacht{background:var(--vsvk-wit);color:var(--vsvk-zwart)}}
 #werkbonnen-scherm .btn{border-width:1.5px;border-color:var(--line);font-size:11.5px;letter-spacing:.05em;padding:6px 12px}
 #werkbonnen-scherm .btn:hover{background:var(--surface-2);color:var(--ink);border-color:var(--ink)}
 #werkbonnen-scherm .btn.primary{border-color:var(--signal)}
 #werkbonnen-scherm .btn.sm{border-width:1px;padding:3px 8px;font-size:10.5px}
+#werkbonnen-scherm .btn.link{border-color:transparent;background:none;color:var(--muted);padding:3px 6px;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600}
+#werkbonnen-scherm .btn.link:hover{color:var(--ink);text-decoration:underline;text-decoration-color:var(--signal);text-underline-offset:3px;background:none}
 #werkbonnen-scherm .btn{min-height:32px;box-sizing:border-box;justify-content:center;background:var(--surface);box-shadow:0 1px 0 rgba(26,26,26,.08),0 1px 3px rgba(26,26,26,.05);transition:background .12s,border-color .12s,box-shadow .12s,transform .06s}
 #werkbonnen-scherm .btn:hover{background:var(--beige-light);border-color:var(--ink);color:var(--ink)}
 #werkbonnen-scherm .btn:active:not(:disabled){transform:translateY(1px);box-shadow:none}
@@ -246,8 +267,10 @@
 #werkbonnen-scherm .btn.primary{background:var(--signal);color:var(--vsvk-wit);border-color:var(--signal);box-shadow:0 1px 0 rgba(160,45,0,.45),0 2px 6px rgba(255,78,2,.22);clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%);padding-right:16px}
 #werkbonnen-scherm .btn.primary.sm{clip-path:polygon(0 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%);padding-right:11px}
 #werkbonnen-scherm .btn.primary:hover{background:var(--signal-hover);border-color:var(--signal-hover);color:var(--vsvk-wit)}
-#werkbonnen-scherm .btn.ghost{background:none;box-shadow:none}
+#werkbonnen-scherm .btn.ghost,#werkbonnen-scherm .btn.link{background:none;box-shadow:none}
 #werkbonnen-scherm .btn.ghost:hover{background:var(--surface-2)}
+#werkbonnen-scherm .btn.wa{background:var(--surface)}
+#werkbonnen-scherm .btn.wa:hover{background:var(--ok);border-color:var(--ok);color:var(--vsvk-wit)}
 #werkbonnen-scherm .btn[data-confirm="1"]{background:var(--danger);border-color:var(--danger);color:var(--vsvk-wit)}
 #werkbonnen-scherm .btn:disabled{opacity:.45;box-shadow:none;background:var(--surface)}
 #werkbonnen-scherm .btn.primary:disabled{background:var(--signal);opacity:.4}
@@ -280,6 +303,7 @@
 #werkbonnen-scherm .prow td{vertical-align:middle}
 @media (max-width:980px){#werkbonnen-scherm{--namew:150px}}
 @media (max-width:640px){#werkbonnen-scherm{--namew:120px}}
+#werkbonnen-scherm .tijdwarn{color:var(--warn);min-height:1em}
 @media (prefers-color-scheme:dark){#werkbonnen-scherm:not([data-theme="light"]) .testband{background:var(--warn-soft);color:var(--warn-line);border-color:var(--warn)}#werkbonnen-scherm:not([data-theme="light"]) tr.ukhit td{background:var(--warn-soft)}}
 #werkbonnen-scherm[data-theme="dark"] .testband{background:var(--warn-soft);color:var(--warn-line);border-color:var(--warn)}
 #werkbonnen-scherm .wbtabs{grid-template-columns:repeat(var(--nst,6),minmax(0,1fr))}
@@ -292,6 +316,14 @@
 #werkbonnen-scherm .wbtabs button em{position:absolute;top:-8px;right:8px;margin:0;min-width:20px;height:18px;line-height:18px;padding:0 6px;box-sizing:border-box;text-align:center;white-space:nowrap;border-radius:var(--radius);box-shadow:0 0 0 2px var(--bg,var(--beige-light))}
 @media (max-width:1300px){#werkbonnen-scherm .wbtabs button small{display:none}}
 @media (max-width:640px){#werkbonnen-scherm .wbtabs button{height:48px;padding:6px 8px}#werkbonnen-scherm .wbtabs button b{padding-right:10px}}
+#werkbonnen-scherm .invulbon .paper{padding:18px 20px}
+#werkbonnen-scherm .invulbon .pin{width:100%;box-sizing:border-box;border:0;border-bottom:1.5px solid var(--info);background:var(--info-soft);font:inherit;padding:3px 4px;color:var(--vsvk-zwart);min-height:0;height:auto}
+#werkbonnen-scherm .invulbon textarea.pin{border:1.5px solid var(--info);min-height:60px}
+#werkbonnen-scherm .invulbon .pin:focus{outline:2px solid var(--signal);background:var(--vsvk-wit)}
+#werkbonnen-scherm .overgen,#werkbonnen-scherm .btn.link.overgen{font:600 12.5px var(--f-mono);color:var(--ok);margin-right:4px;white-space:nowrap}
+#werkbonnen-scherm .btn.link.sm{padding:0 6px;height:auto;min-height:0}
+#werkbonnen-scherm .nogt{color:var(--signal)}
+#werkbonnen-scherm .robalk{background:var(--info-soft);border:1.5px solid var(--info);color:var(--info);padding:8px 14px;margin:0 0 12px;font-size:13.5px}
 #werkbonnen-scherm .wbsub{display:flex;flex-wrap:wrap;gap:0;margin:-4px 0 12px;border-bottom:1.5px solid var(--line)}
 #werkbonnen-scherm .wbsub button{background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1.5px;padding:8px 14px;font:inherit;font-size:14px;color:var(--muted);cursor:pointer}
 #werkbonnen-scherm .wbsub button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--signal);font-weight:600}

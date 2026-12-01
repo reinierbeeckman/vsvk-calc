@@ -95,3 +95,9 @@
 /* Witruimte gelijk aan Overzicht: 16px onder de paginakop (gap van main), 12px tussen de blokken (.planning-pages) */
 #werkopdrachten-panel,#team-scherm>[data-team-app]{display:grid;gap:12px;align-content:start;min-width:0}
 #werkopdrachten-panel>.pagehead,#team-scherm>[data-team-app]>.pagehead{margin-bottom:4px}
+
+/* Balk "Alleen bekijken" uit het klantontwerp, voor onderdelen waar de rol alleen Bekijken heeft */
+:root{--info:#1f5f99;--info-soft:#e8f0f8}
+@media(prefers-color-scheme:dark){:root{--info:#8fb8e6;--info-soft:#1c2a38}}
+.robalk{background:var(--info-soft);border:1.5px solid var(--info);color:var(--info);padding:8px 14px;font-size:13.5px}
+#werkbonnen-scherm .robalk{margin:0 0 12px}

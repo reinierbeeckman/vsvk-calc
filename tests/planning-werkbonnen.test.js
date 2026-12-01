@@ -81,3 +81,58 @@ test('tekst in de werkbon wordt geëscaped', () => {
   const html = m.paperHTML({ ...m.normSlip(lijstItem), mw: '<script>x</script>' }, null);
   assert.ok(!html.includes('<script>x'));
 });
+
+test('digitaliseren: registratie uit de API wordt de invoer van het ontwerp', () => {
+  const r = plain(m.normReg({ werkbonId: 'b1', start: '07:30:00', eind: '16:15:00', reistijdMin: 45, pauzeMin: 30, opmerking: 'Regen',
+    extra: [{ omschrijving: 'Zand', aantal: '2', eenheid: 'm3' }], overgenomenDoor: 'Kees', overgenomenOp: '2026-12-01T10:00:00Z',
+    origineel: { start: '07:00:00', eind: '16:15:00', reistijdMin: 45, pauzeMin: 30 }, version: 3 }));
+  assert.deepEqual([r.start, r.eind, r.reis, r.pauze, r.version], ['07:30', '16:15', '0:45', '30', 3]);
+  assert.deepEqual(r.extra, [{ omschr: 'Zand', aantal: '2', eenheid: 'm3' }]);
+  assert.equal(r.overgenomen.door, 'Kees');
+  assert.equal(r.origineel.start, '07:00');
+  assert.equal(m.regTotaal({ start: '07:30', eind: '16:15', pauze: '30' }), 8.25);
+  assert.equal(m.regTotaal({ start: '22:00', eind: '06:00', pauze: '' }), 8);
+  assert.equal(m.duurMin('0:45'), 45);
+  assert.equal(m.duurMin('1,5'), 90);
+  assert.equal(m.duurMin('50'), 50);
+});
+
+test('binnen & digitaliseren: Digitaliseren of de overgenomen tijden met ✎, net als het ontwerp', () => {
+  m.data.dig = new Map([['b2', { tel: '06-12345678', reg: m.normReg({ werkbonId: 'b2', start: '07:00:00', eind: '15:30:00', pauzeMin: 30, extra: [], version: 1 }) }]]);
+  const nog = { id: 'b1', nummer: 'WB-0001-01', status: 'Retour' }, klaar = { id: 'b2', nummer: 'WB-0001-02', status: 'Retour' };
+  assert.equal(m.tijdenNog(nog), true);
+  assert.equal(m.tijdenNog(klaar), false);
+  assert.match(m.digitaalActie(nog, true), /data-wbtijd="b1"[^>]*>Digitaliseren</);
+  // zonder Bewerken op stap 2 (hier: scherm niet geopend) alleen de tijden, geen knoppen om te wijzigen
+  assert.equal(m.digitaalActie(klaar, true), '<span class="overgen">07:00–15:30 · p30</span>');
+  assert.match(m.digitaalActie(nog, true), /disabled>Digitaliseren</);
+  assert.equal(m.digitaalActie({ ...nog, status: 'Uitgereikt' }, false), '');
+});
+
+test('WhatsApp: Nederlands nummer en bericht voor de medewerker', () => {
+  assert.equal(m.waNummer('06-12345678'), '31612345678');
+  assert.equal(m.waNummer('+31 6 1234 5678'), '31612345678');
+  assert.equal(m.waNummer('123'), '');
+  const tekst = m.waTekst({ nummer: 'WB-0001-01', datum: '2026-12-02', start: 7, wo: 'WO-26-0001', klant: 'Gemeente', oms: 'Riolering', mw: 'Jan' }, null);
+  assert.match(tekst, /^\*Werkbon WB-0001-01\*/);
+  assert.match(tekst, /Aankomst locatie: \*07:00\*/);
+  assert.match(tekst, /Klant: Gemeente · WO-26-0001/);
+  assert.match(tekst, /Vul na afloop je uren in/);
+});
+
+test('bekijk-popup heeft Status, WhatsApp, Uren invullen en Download PDF zoals het ontwerp', () => {
+  const w = { id: 'b1', nummer: 'WB-0001-01', status: 'Retour', datum: '2026-12-02', start: 7, eind: 15.5, mw: 'Jan', functie: '', klant: 'Gemeente', wo: 'WO-26-0001', oms: '' };
+  m.data.dig = new Map([['b1', { tel: null, reg: m.normReg({ werkbonId: 'b1', start: '07:00:00', eind: '15:30:00', extra: [], overgenomenDoor: 'Kees', overgenomenOp: '2026-12-02T16:00:00Z', origineel: { start: '06:30:00', eind: '15:30:00' }, version: 1 }) }]]);
+  m.ui.view = 'inleveren'; m.ui.modal = { type: 'bekijk', slip: w, order: null, fout: '' };
+  const html = m.modalHTML();
+  assert.match(html, /<div class="mbox wide"/);
+  assert.match(html, /Gedigitaliseerd door <b>Kees<\/b>/);
+  assert.match(html, /op papier stond: 06:30–15:30/);
+  assert.match(html, /<button class="btn wa" data-wbwa="b1" style="margin-right:auto"[^>]*>WhatsApp<\/button>/);
+  assert.match(html, /<button class="btn" data-wbtijd="b1"[^>]*>Uren invullen<\/button>/);
+  assert.match(html, /<button class="btn primary" data-wbpdf="b1">Download PDF<\/button>/);
+  assert.match(html, /<td>07:00<\/td><td><\/td><td><\/td><td>15:30<\/td><td>8,5 u<\/td>/);
+  m.ui.view = 'alle';
+  assert.doesNotMatch(m.modalHTML(), /Uren invullen/);
+  m.ui.modal = null; m.data.dig = new Map();
+});

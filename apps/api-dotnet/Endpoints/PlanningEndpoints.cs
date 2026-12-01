@@ -46,7 +46,7 @@ public static class PlanningEndpoints
       PlanningRepository repository, IHostEnvironment environment, IConfiguration configuration,
       CancellationToken cancellationToken) =>
     {
-      if (!CanWriteInDevelopment(context.User, environment, configuration)) return Results.Forbid();
+      if (!CanWrite(context.User, "l.leveranciers", environment, configuration)) return Results.Forbid();
       if (!ValidSupplier(request))
         return Results.BadRequest("Controleer de leveranciersgegevens.");
       try
@@ -68,7 +68,7 @@ public static class PlanningEndpoints
       PlanningRepository repository, IHostEnvironment environment, IConfiguration configuration,
       CancellationToken cancellationToken) =>
     {
-      if (!CanWriteInDevelopment(context.User, environment, configuration)) return Results.Forbid();
+      if (!CanWrite(context.User, "l.leveranciers", environment, configuration)) return Results.Forbid();
       if (id <= 0 || !ValidSupplier(request)) return Results.BadRequest();
       var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
@@ -105,9 +105,8 @@ public static class PlanningEndpoints
 
     group.MapPost("/klanten", async (CreatePlanningCustomerRequest request, HttpContext context, IPlanningCustomerService service, IHostEnvironment environment, IConfiguration configuration, CancellationToken cancellationToken) =>
     {
-      if (!environment.IsDevelopment() || !configuration.GetValue<bool>("DevelopmentAccess:Enabled") ||
-          context.User.Identity?.IsAuthenticated != true || !VsvkRoles.IsApplicationUser(context.User) ||
-          !context.User.IsInRole(VsvkRoles.Development)) return Results.Forbid();
+      if (context.User.Identity?.IsAuthenticated != true ||
+          !CanWrite(context.User, "l.klanten", environment, configuration)) return Results.Forbid();
       if (string.IsNullOrWhiteSpace(request.Debiteurnummer) || request.Debiteurnummer.Trim().Length > 50 ||
           request.Debiteurnummer.Any(char.IsControl) || string.IsNullOrWhiteSpace(request.Bedrijfsnaam) ||
           request.Bedrijfsnaam.Trim().Length > 255 || request.Bedrijfsnaam.Any(char.IsControl))
@@ -129,9 +128,8 @@ public static class PlanningEndpoints
 
     group.MapPut("/klanten/{id:int}", async (int id, PlanningCustomerDetailDto request, HttpContext context, IPlanningCustomerService service, IHostEnvironment environment, IConfiguration configuration, CancellationToken cancellationToken) =>
     {
-      if (!environment.IsDevelopment() || !configuration.GetValue<bool>("DevelopmentAccess:Enabled") ||
-          context.User.Identity?.IsAuthenticated != true || !VsvkRoles.IsApplicationUser(context.User) ||
-          !context.User.IsInRole(VsvkRoles.Development)) return Results.Forbid();
+      if (context.User.Identity?.IsAuthenticated != true ||
+          !CanWrite(context.User, "l.klanten", environment, configuration)) return Results.Forbid();
       if (id <= 0 || request.Id != id) return Results.BadRequest();
       var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
@@ -245,6 +243,8 @@ public static class PlanningEndpoints
     group.MapPut("/medewerkers/{id:guid}/actief", async (Guid id, PlanningActiveRequest request, HttpContext context, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(context.User)) return Results.Forbid();
+      if (PlanningRechten.IsGeladen(context.User) &&
+          PlanningRechten.Niveau(context.User, "l.medewerkers") != PlanningNiveau.Bewerk) return Results.Forbid();
       var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
       if (request.Actief is null) return Results.BadRequest("Actief is verplicht.");
@@ -268,10 +268,9 @@ public static class PlanningEndpoints
   private static string? Branch(ClaimsPrincipal user) =>
     VsvkRoles.HasOrganizationWideAccess(user) ? null : VsvkRoles.GetVestiging(user);
 
-  private static bool CanWriteInDevelopment(ClaimsPrincipal user, IHostEnvironment environment, IConfiguration configuration) =>
-    environment.IsDevelopment() && configuration.GetValue<bool>("DevelopmentAccess:Enabled") &&
-    user.Identity?.IsAuthenticated == true && VsvkRoles.IsApplicationUser(user) &&
-    user.IsInRole(VsvkRoles.Development);
+  private static bool CanWrite(ClaimsPrincipal user, string onderdeel, IHostEnvironment environment, IConfiguration configuration) =>
+    user.Identity?.IsAuthenticated == true && VsvkRoles.CanEditPlanningRecords(user, onderdeel,
+      environment.IsDevelopment() && configuration.GetValue<bool>("DevelopmentAccess:Enabled"));
 
   private static bool ValidSupplier(PlanningSupplierWriteDto supplier)
   {

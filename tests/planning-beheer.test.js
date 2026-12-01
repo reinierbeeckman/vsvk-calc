@@ -14,7 +14,7 @@ function laad() {
 const matrix = {
   version: 4,
   rollen: [{ id: 'beheerder', naam: 'Beheerder', vast: true, standaard: true }, { id: 'planner', naam: 'Planner', vast: false, standaard: true },
-    { id: 'bonnen', naam: 'Bonnen maker', vast: false, standaard: true }, { id: 'r_uitvoerder', naam: 'Uitvoerder', vast: false, standaard: false }],
+    { id: 'bonnen', naam: 'Bonnenmaker', vast: false, standaard: true }, { id: 'r_uitvoerder', naam: 'Uitvoerder', vast: false, standaard: false }],
   rechten: {
     beheerder: {}, planner: { 'ov.taken': 'bewerk', 'wb.maak': 'bewerk', 'wb.binnen': 'geen' }, bonnen: {},
     r_uitvoerder: { 'wb.maak': 'bekijk', 'wb.binnen': 'bekijk', 'wb.inkoop': 'bekijk', 'wb.verkoop': 'bekijk', 'wb.proforma': 'bekijk', 'wb.selfbill': 'bekijk' }
@@ -28,7 +28,7 @@ test('rollen & rechten toont de matrix uit het ontwerp met de Keycloak-naam per 
   const html = B.model.rollenHTML();
   assert.match(html, /<table class="rtab">/);
   assert.match(html, /<th>Beheerder<small>altijd alles<\/small><small class="num" title="Naam van de rol in Keycloak">beheerder<\/small><\/th>/);
-  assert.match(html, /title="Naam van de rol in Keycloak">bonnen maker<\/small>/);
+  assert.match(html, /title="Naam van de rol in Keycloak">bonnenmaker<\/small>/);
   assert.match(html, /data-act="rolweg" data-id="r_uitvoerder"/);
   assert.doesNotMatch(html, /data-act="rolweg" data-id="planner"/);
   assert.match(html, /<select class="rsel r-bewerk" data-recht="planner\|ov\.taken"/);
