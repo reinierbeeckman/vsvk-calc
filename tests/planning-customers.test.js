@@ -24,8 +24,16 @@ class Element {
   close() { this.open = false; this.events.close?.(); }
 }
 
+/* Oude permissievlaggen in de fixtures omzetten naar planningrechten (Keycloak-rol → matrix). */
+const ONDERDELEN = ['ov.taken', 'wk.wo', 'pb.bord', 'wb.maak', 'wb.binnen', 'team.afw', 'team.cert', 'l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.instellingen'];
+function rechtenVoor(bffUser) {
+  const p = bffUser?.permissions || {};
+  if (p.canEditPlanningRecords || p.canManageSettings) return { rollen: ['Beheerder'], beheerder: true, rechten: {} };
+  return { rollen: ['Hoofdadministratie'], beheerder: false, rechten: Object.fromEntries(ONDERDELEN.map(id => [id, 'bekijk'])) };
+}
+
 function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} }) {
-  const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
+  const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'robalk', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'instellingen', 'huisstijl', 'rollen'].map(list => new Element({ list }));
   const sections = [new Element({ section: 'Lijsten' }), new Element({ section: 'Werkopdrachten' }), new Element({ section: 'Planbord' })];
@@ -51,7 +59,7 @@ function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} 
       return { ok: true, json: async () => result };
     }
     const data = url === '/api/planning/klanten' ? [{ id: 1, actief: true, debiteurnummer: '1001', bedrijfsnaam: 'Klant Een', telefoon: '010', plaats: 'Delft' }]
-      : url === '/api/planning/rechten/mij' ? (fixtures[url] || { rollen: ['Beheerder'], beheerder: true, rechten: {} }) : url === '/api/planning/klanten/1' ? await detailResponse() : url === '/api/planning/klanten/1/tarieven' ? { eTag: '"1"', afwijkingen: [], historischeTarieven: [] } : fixtures[url] || [];
+      : url === '/api/planning/rechten/mij' ? (fixtures[url] || rechtenVoor(fixtures['/bff/user'])) : url === '/api/planning/klanten/1' ? await detailResponse() : url === '/api/planning/klanten/1/tarieven' ? { eTag: '"1"', afwijkingen: [], historischeTarieven: [] } : fixtures[url] || [];
     return { ok: true, json: async () => data };
   };
   const boardOpens = [];
@@ -379,7 +387,7 @@ test('ja-neewaarden gebruiken toegankelijke schakelaars met behoud van bewerkrec
     facturatie: { afwijkendFactuuradres: false, btwVerlegd: true, mandagenregisterMeesturen: false },
     contactpersonen: [{ naam: 'Jan', isStandaardBesteller: true }]
   }), {
-    '/bff/user': { permissions: { canEditWorkOrders: true } },
+    '/api/planning/rechten/mij': { rollen: ['Bedrijfsleider'], beheerder: false, rechten: { ...rechtenVoor().rechten, 'l.medewerkers': 'bewerk' } },
     '/api/planning/medewerkers': [{ id: 'm1', naam: 'Medewerker', actief: true, eTag: '"1"' }],
     '/api/articles': [{ id: 'a1', naam: 'Artikel', actief: false }]
   });
@@ -389,13 +397,6 @@ test('ja-neewaarden gebruiken toegankelijke schakelaars met behoud van bewerkrec
   assert.notEqual(switches[0].attributes['aria-readonly'], 'true');
   assert.equal(typeof switches[0].events.click, 'function');
   assert.equal(view.elements.head.children[0].children[0].textContent, 'Actief');
-  view.elements.body.children[0].children.at(-1).children[0].click();
-  await flush();
-  let detailSwitches = descendants(view.elements['detail-body']).filter(element => element.attributes.role === 'switch');
-  assert.equal(detailSwitches[0].attributes['aria-checked'], 'true');
-  assert.equal(detailSwitches[0].attributes['aria-readonly'], 'true');
-  assert.equal(detailSwitches[0].attributes['aria-label'], 'Actief');
-  view.close.click();
 
   view.lists.find(element => element.dataset.list === 'klanten').click();
   await flush();

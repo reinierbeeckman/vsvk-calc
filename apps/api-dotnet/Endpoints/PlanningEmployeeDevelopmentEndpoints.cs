@@ -14,8 +14,8 @@ public static class PlanningEmployeeDevelopmentEndpoints
   {
     var group = app.MapGroup("/api/planning/medewerkers")
       .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-        app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled") &&
-        context.User.IsInRole(VsvkRoles.Development) && VsvkRoles.IsApplicationUser(context.User)));
+        VsvkRoles.CanEditPlanningRecords(context.User, "l.medewerkers",
+          app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled"))));
 
     group.MapGet("/vaardigheden", async (IPlanningEmployeeDevelopmentRepository repository, CancellationToken cancellationToken) =>
       Results.Ok(await repository.ListSkillsAsync(cancellationToken)))

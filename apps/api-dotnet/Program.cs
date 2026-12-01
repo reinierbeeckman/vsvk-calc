@@ -96,6 +96,10 @@ builder.Services.AddAuthorization(options =>
 {
   options.AddPolicy(VsvkRoles.Default, policy => policy.RequireAssertion(context => VsvkRoles.IsApplicationUser(context.User)));
   options.AddPolicy("directie", policy => policy.RequireRole(VsvkRoles.Directie));
+  // Artikelcatalogus is gedeeld: directie (Calculatie) of Bewerken op Lijsten › Artikelen in de planning.
+  options.AddPolicy("artikelen-muteer", policy => policy.RequireAssertion(context =>
+    context.User.IsInRole(VsvkRoles.Directie) ||
+    (PlanningRechten.IsGeladen(context.User) && VsvkRoles.HasPlanningRecht(context.User, "l.artikelen", PlanningNiveau.Bewerk))));
   options.AddPolicy("planning-lijsten", policy => policy.RequireAssertion(context => VsvkRoles.CanManagePlanning(context.User)));
   options.AddPolicy("planning-bord-muteer", policy => policy.RequireAuthenticatedUser()
     .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User)));

@@ -129,7 +129,7 @@
   /* ---------- wijzigen via de werkopdracht (If-Match, geen automatische herhaling) ---------- */
   async function muteer(orderId, verander, melding) {
     if (ui.busy) return false;
-    if (!ctx.canEdit) { toast('Je hebt geen rechten om werkbonnen te wijzigen.', true); return false; }
+    if (stapRecht(tabVan(ui.view)) !== 'bewerk') { toast('Je rol mag deze stap alleen bekijken.', true); return false; }
     ui.busy = true;
     try {
       const order = await ctx.request('/api/planning/werkopdrachten/' + orderId);
@@ -434,19 +434,27 @@
     ${binnen.length ? `<div class="scroll"><table class="rijen wbt">${colgroup}<thead><tr><th class="c"></th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>${binnen.map(w => `<tr><td class="c"></td><td class="nw num"><b>${esc(w.nummer)}</b></td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}</td><td class="nw num"><small class="gpdag">${datumKort(w.datum)}</small>${gepland(w)}</td><td class="nw">${chip(w)}</td><td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Geen werkbonnen die binnen zijn.</div>'}</div>`;
   }
 
+  /* Rechten per stap (Lijsten › Rollen & rechten): geen = stap niet zichtbaar, bekijk = alleen lezen. */
+  const tabVan = v => v === 'printen' || v === 'alle' ? 'maak' : v === 'inleveren' ? 'binnen' : v === 'uren' || v === 'werk' ? 'verkoop' : v;
+  const stapRecht = k => (ctx && ctx.stappen ? ctx.stappen[k] : null) || (ctx && ctx.canEdit ? 'bewerk' : 'bekijk');
+
   function paginaHTML() {
     if (ui.loading && !data.slips.length && !ui.fout) return '<div class="empty">Werkbonnen laden…</div>';
     if (ui.fout) return `<div class="empty">${esc(ui.fout)}</div>`;
     const wv = ui.view;
     const WBT = [['maak', '1', 'Maken & printen', 'werkbonnen en PDF', 'alle'], ['binnen', '2', 'Binnen & digitaliseren', 'scannen en overnemen', 'inleveren'], ['inkoop', '3', 'Inkoop', 'tijden controleren', 'inkoop'], ['verkoop', '4', 'Verkoop', 'per werkorder, kansen', 'werk'], ['proforma', '5', 'Proforma & factuur', 'akkoord klant, factuur', 'proforma'], ['selfbill', '6', 'Self-bill ZZP', 'per ZZP\'er per week', 'selfbill']];
     const SUB = { maak: [['alle', 'Werkbonnen'], ['printen', 'Printen voor de ploeg']], verkoop: [['werk', 'Per werkorder'], ['uren', 'Per dag']] };
-    const tabVan = v => v === 'printen' || v === 'alle' ? 'maak' : v === 'inleveren' ? 'binnen' : v === 'uren' || v === 'werk' ? 'verkoop' : v;
     const nOpen = openRetour().length, nHer = herpLijst().length;
     const tab = tabVan(wv), subs = SUB[tab];
-    const nav = `<div class="wbtabs" role="tablist" style="--nst:${WBT.length}">${WBT.map(([k, n, l, sub, dv]) => `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
+    const zichtbaar = WBT.filter(([k]) => stapRecht(k) !== 'geen');
+    if (!zichtbaar.length) return '<div class="empty">Je rol heeft geen toegang tot de werkbonnen.</div>';
+    if (stapRecht(tab) === 'geen') { ui.view = zichtbaar[0][4]; return paginaHTML(); }
+    const nav = `<div class="wbtabs" role="tablist" style="--nst:${zichtbaar.length}">${zichtbaar.map(([k, n, l, sub, dv]) => `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
     const subNav = subs ? `<div class="wbsub" role="tablist">${subs.map(([v, l]) => `<button role="tab" data-act="wbview" data-v="${v}" aria-selected="${wv === v}">${esc(l)}${v === 'printen' && nHer ? ` <em>⚠ ${nHer}</em>` : ''}</button>`).join('')}</div>` : '';
     const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : volgendeStapHTML(wv);
-    return `${todoHTML()}${nav}${subNav}${inhoud}`;
+    const alleenLezen = stapRecht(tab) === 'bekijk'
+      ? '<div class="robalk" role="status">👁 <b>Alleen bekijken</b> · je rol kan deze stap bekijken maar niet wijzigen.</div>' : '';
+    return `${todoHTML()}${nav}${subNav}${alleenLezen}${inhoud}`;
   }
 
   /* ---------- modals ---------- */
@@ -581,7 +589,8 @@
   }
 
   async function open(config) {
-    ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}) };
+    ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}),
+      stappen: (await config.stappen) || null };
     ctx.container.classList.add('wb-scope');
     koppel(ctx.container);
     ui.modal = null;

@@ -26,7 +26,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 async function setup(canEdit, options = {}) {
   const ids = ['head', 'body', 'message', 'search', 'detail', 'detail-save', 'title', 'description',
-    'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body'];
+    'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'robalk', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'tarieven', 'leveranciers'].map(name => {
     const element = new Element('button'); element.dataset.list = name; return element;
@@ -54,7 +54,8 @@ async function setup(canEdit, options = {}) {
     const response = await argumentsForResponse(url, options);
     if (response) return { ok: response.status < 400, status: response.status, json: async () => response.data };
     if (url === '/bff/user') data = { permissions: { canEditPlanningRecords: canEdit, canManageSettings: canEdit } };
-    else if (url === '/api/planning/rechten/mij') data = { rollen: ['Beheerder'], beheerder: true, rechten: {} };
+    else if (url === '/api/planning/rechten/mij') data = canEdit ? { rollen: ['Beheerder'], beheerder: true, rechten: {} }
+      : { rollen: ['Hoofdadministratie'], beheerder: false, rechten: Object.fromEntries(['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.instellingen'].map(id => [id, 'bekijk'])) };
     else if (url === '/api/planning/medewerkers') data = employeeData;
     else if (url === '/api/planning/materieel/referenties') data = { groepen: [], vestigingen: [] };
     else if (url === '/api/article-categories' || url === '/api/article-units') data = [{ id: '123', naam: 'Keuze', actief: true }];
@@ -128,17 +129,19 @@ test('bij een statusconflict wordt de nieuwste versie getoond en alleen na beves
   assert.equal(requests[1].options.headers['If-Match'], '"2"');
 });
 
-test('toevoegen blijft uitgeschakeld zonder developmentrechten', async () => {
+test('toevoegen is er niet met alleen Bekijken op de lijst', async () => {
   const view = await setup(false);
-  for (const list of view.lists) {
+  for (const list of view.lists.filter(item => !item.hidden && !['instellingen', 'huisstijl', 'rollen'].includes(item.dataset.list))) {
     await list.click(); await flush();
     assert.equal(view.elements.add.disabled, true, list.dataset.list);
+    assert.equal(view.elements.add.hidden, true, list.dataset.list);
+    assert.match(view.elements['list-hint'].textContent, /Alleen bekijken/);
   }
 });
 
 test('als rechten ophalen mislukt blijft toevoegen uit en wordt de fout gemeld', async () => {
   const view = await setup(false, { respond(url) {
-    if (url === '/bff/user') return { status: 500 };
+    if (url === '/bff/user' || url === '/api/planning/rechten/mij') return { status: 500 };
   } });
   assert.equal(view.elements.add.disabled, true);
   assert.match(view.elements['list-hint'].textContent, /rechten.*ophalen.*mislukt/i);
