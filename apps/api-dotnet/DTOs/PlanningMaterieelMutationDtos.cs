@@ -6,7 +6,7 @@ namespace Vsvk.Api.DTOs;
 /// <summary>De bewerkbare bestaande materieelgegevens en hun versie.</summary>
 public sealed record PlanningMaterieelEditDto(Guid Id, string? Omschrijving, string? Kenteken, string? Merk,
   string? Zoeknaam, string? Serienummer, Guid? StandplaatsId, Guid? MaterieelGroepId, long Version,
-  Guid? MaterieelCategorieId = null)
+  Guid? MaterieelCategorieId = null, bool Actief = true)
 {
   public string ETag => StrongEtag.Format(Version);
 }
@@ -16,7 +16,7 @@ public sealed record PlanningMaterieelUpdateRequest(
   [property: JsonRequired] string? Omschrijving, [property: JsonRequired] string? Kenteken,
   [property: JsonRequired] string? Merk, [property: JsonRequired] string? Zoeknaam,
   [property: JsonRequired] string? Serienummer, [property: JsonRequired] Guid? StandplaatsId,
-  [property: JsonRequired] Guid? MaterieelGroepId, Guid? MaterieelCategorieId = null);
+  [property: JsonRequired] Guid? MaterieelGroepId, Guid? MaterieelCategorieId = null, bool? Actief = null);
 
 /// <summary>Een bestaande referentie voor de materieelbewerking.</summary>
 public sealed record PlanningMaterieelReferenceDto(Guid Id, string Naam);

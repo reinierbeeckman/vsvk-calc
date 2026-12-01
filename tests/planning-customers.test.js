@@ -208,11 +208,11 @@ test('development kan leverancierdetails wijzigen en opslaan', async () => {
 });
 
 test('ontwikkelaar kan materieeldetails wijzigen en opslaan', async () => {
-  const equipment = { id: 'm1', omschrijving: 'Kraan', standplaatsId: null, materieelGroepId: null, eTag: '"1"' };
+  const equipment = { id: 'm1', omschrijving: 'Kraan', standplaatsId: null, materieelGroepId: null, actief: true, eTag: '"1"' };
   let saved;
   const view = setup(async () => ({}), {
     '/bff/user': { permissions: { canEditPlanningRecords: true } },
-    '/api/planning/materieel': [{ id: 'm1', omschrijving: 'Kraan' }],
+    '/api/planning/materieel': [{ id: 'm1', omschrijving: 'Kraan', actief: true }],
     '/api/planning/materieel/referenties': { groepen: [], vestigingen: [] },
     '/api/planning/materieel/m1': options => { if (options?.method === 'PUT') { saved = options; return { ...equipment, omschrijving: 'Nieuwe kraan', eTag: '"2"' }; } return equipment; }
   });
@@ -227,6 +227,7 @@ test('ontwikkelaar kan materieeldetails wijzigen en opslaan', async () => {
   assert.equal(view.elements['detail-save'].disabled, true);
   assert.equal(saved.headers['If-Match'], '"1"');
   assert.equal(JSON.parse(saved.body).omschrijving, 'Nieuwe kraan');
+  assert.equal(JSON.parse(saved.body).actief, true);
 });
 
 test('ontwikkelaar kan medewerkergegevens inclusief actief opslaan', async () => {

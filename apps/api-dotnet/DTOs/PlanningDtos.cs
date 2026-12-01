@@ -15,7 +15,7 @@ public sealed record PlanningEmployeeDto(
 public sealed record PlanningMaterieelDto(
   Guid Id, string? Omschrijving, string? Kenteken, string? Merk, string? Zoeknaam,
   string? Serienummer, string? Standplaats, string? Materieelgroep, long Version,
-  string? Materieelcategorie = null, Guid? MaterieelCategorieId = null);
+  string? Materieelcategorie = null, Guid? MaterieelCategorieId = null, bool Actief = true);
 
 public sealed record PlanningActiveRequest(bool? Actief);
 

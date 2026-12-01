@@ -17,7 +17,7 @@ public sealed class PlanningMaterieelMutationRepository(VsvkDbContext context) :
   public Task<PlanningMaterieelEditDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
     context.MaterieelItems.AsNoTracking().Where(item => item.Id == id)
       .Select(item => new PlanningMaterieelEditDto(item.Id, item.Omschrijving, item.Kenteken, item.Merk,
-        item.Zoeknaam, item.Serienummer, item.StandplaatsId, item.MaterieelGroepId, item.Version, item.MaterieelCategorieId))
+        item.Zoeknaam, item.Serienummer, item.StandplaatsId, item.MaterieelGroepId, item.Version, item.MaterieelCategorieId, item.IsActive))
       .FirstOrDefaultAsync(cancellationToken);
 
   public async Task<PlanningMaterieelReferencesDto> GetReferencesAsync(CancellationToken cancellationToken)
@@ -42,7 +42,8 @@ public sealed class PlanningMaterieelMutationRepository(VsvkDbContext context) :
     {
       Id = Guid.NewGuid(), Omschrijving = request.Omschrijving, Kenteken = request.Kenteken, Merk = request.Merk,
       Zoeknaam = request.Zoeknaam, Serienummer = request.Serienummer, StandplaatsId = request.StandplaatsId,
-      MaterieelGroepId = request.MaterieelGroepId, MaterieelCategorieId = request.MaterieelCategorieId, Version = 1
+      MaterieelGroepId = request.MaterieelGroepId, MaterieelCategorieId = request.MaterieelCategorieId,
+      IsActive = request.Actief ?? true, Version = 1
     };
     context.MaterieelItems.Add(item);
     await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -77,6 +78,8 @@ public sealed class PlanningMaterieelMutationRepository(VsvkDbContext context) :
           .SetProperty(item => item.StandplaatsId, request.StandplaatsId)
           .SetProperty(item => item.MaterieelGroepId, request.MaterieelGroepId)
           .SetProperty(item => item.MaterieelCategorieId, request.MaterieelCategorieId)
+          // Zonder Actief in het verzoek (oudere clients) blijft de status ongewijzigd.
+          .SetProperty(item => item.IsActive, item => request.Actief ?? item.IsActive)
           .SetProperty(item => item.Version, item => item.Version + 1), cancellationToken);
       if (updated == 0)
       {

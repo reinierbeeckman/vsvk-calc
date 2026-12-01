@@ -85,7 +85,7 @@ public sealed partial class PlanningRepository(VsvkDbContext context)
       .Select(item => new PlanningMaterieelDto(item.Id, item.Omschrijving, item.Kenteken,
         item.Merk, item.Zoeknaam, item.Serienummer, item.Standplaats != null ? item.Standplaats.Naam : null,
         item.MaterieelGroep != null ? item.MaterieelGroep.Omschrijving : null, item.Version,
-        item.MaterieelCategorie != null ? item.MaterieelCategorie.Naam : null, item.MaterieelCategorieId))
+        item.MaterieelCategorie != null ? item.MaterieelCategorie.Naam : null, item.MaterieelCategorieId, item.IsActive))
       .ToListAsync(cancellationToken);
   }
 }

@@ -114,7 +114,7 @@ public sealed class PlanningBoardRepository(
     // "Types" in Wie & wat nodig zijn de materieelcategorieën (hoofdindeling), niet de materieelgroepen uit de import.
     var equipmentTypes = await context.MaterieelCategorieen.AsNoTracking().OrderBy(item => item.Volgorde).ThenBy(item => item.Naam)
       .Select(item => new PlanningMaterialLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
-    var equipment = await context.MaterieelItems.AsNoTracking()
+    var equipment = await context.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
       .OrderBy(item => item.Omschrijving)
       .Select(item => new PlanningEquipmentLookupDto(
         item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId, item.MaterieelCategorieId))
