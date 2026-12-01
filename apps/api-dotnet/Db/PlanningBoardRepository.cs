@@ -243,6 +243,28 @@ public sealed class PlanningBoardRepository(
       return new(exists ? PlanningBoardSaveStatus.Conflict : PlanningBoardSaveStatus.NotFound, null);
     }
     var today = DateOnly.FromDateTime(DateTime.Today);
+    // De klussen worden hieronder opnieuw opgebouwd. Een werkbon houdt daarbij zijn id (op nummer) en zijn
+    // gedigitaliseerde uren, zodat printen/status wijzigen geen bestaande bon of registratie weggooit.
+    var werkbonIds = await context.Werkbonnen.AsNoTracking()
+      .Where(slip => slip.Inzet.Klus.WerkopdrachtId == id)
+      .Select(slip => new { slip.Nummer, slip.Id }).ToDictionaryAsync(slip => slip.Nummer, slip => slip.Id, StringComparer.Ordinal, cancellationToken);
+    var bewaarRegistraties = request.Klussen is { Count: > 0 } && werkbonIds.Count > 0;
+    if (bewaarRegistraties)
+    {
+      // Tijdelijke kopie binnen deze transactie (verdwijnt bij commit of rollback).
+      await context.Database.ExecuteSqlRawAsync(
+        "create temp table tmp_wb_reg (like werkbon_registraties) on commit drop; " +
+        "create temp table tmp_wb_reg_extra (like werkbon_registratie_extra) on commit drop;", cancellationToken);
+      await context.Database.ExecuteSqlInterpolatedAsync($"""
+        insert into tmp_wb_reg
+          select r.* from werkbon_registraties r
+          join werkbonnen w on w.id = r.werkbon_id join inzet i on i.id = w.inzet_id join klussen k on k.id = i.klus_id
+          where k.werkopdracht_id = {id}
+        """, cancellationToken);
+      await context.Database.ExecuteSqlRawAsync(
+        "insert into tmp_wb_reg_extra select e.* from werkbon_registratie_extra e " +
+        "where e.werkbon_id in (select werkbon_id from tmp_wb_reg);", cancellationToken);
+    }
     if (request.Klussen is { Count: > 0 })
       await context.Klussen.Where(job => job.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     else
@@ -252,7 +274,7 @@ public sealed class PlanningBoardRepository(
     await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     var order = new Werkopdracht { Id = id };
-    if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen);
+    if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen, werkbonIds);
     else AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
       .Where(job => job.WerkopdrachtId == id).Select(job => job.Datum).ToListAsync(cancellationToken));
     AddChildren(order, request);
@@ -261,6 +283,17 @@ public sealed class PlanningBoardRepository(
     context.WerkopdrachtVrijeDagen.AddRange(order.VrijeDagen);
     context.WerkopdrachtMaterialen.AddRange(order.Materialen);
     await context.SaveChangesAsync(cancellationToken);
+    if (bewaarRegistraties)
+      await context.Database.ExecuteSqlRawAsync("""
+        insert into werkbon_registraties
+          select t.* from tmp_wb_reg t where exists (select 1 from werkbonnen w where w.id = t.werkbon_id)
+          on conflict do nothing;
+        insert into werkbon_registratie_extra
+          select t.* from tmp_wb_reg_extra t where exists (select 1 from werkbon_registraties r where r.werkbon_id = t.werkbon_id)
+          on conflict do nothing;
+        drop table tmp_wb_reg;
+        drop table tmp_wb_reg_extra;
+        """, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -375,7 +408,8 @@ public sealed class PlanningBoardRepository(
         item => equipmentIds.Contains(item.Id), cancellationToken) == equipmentIds.Count;
   }
 
-  private static void AddJobs(Werkopdracht order, IEnumerable<PlanningBoardJobWriteDto> requests)
+  private static void AddJobs(Werkopdracht order, IEnumerable<PlanningBoardJobWriteDto> requests,
+    IReadOnlyDictionary<string, Guid>? werkbonIds = null)
   {
     foreach (var jobRequest in requests)
     {
@@ -408,7 +442,8 @@ public sealed class PlanningBoardRepository(
         if (assignmentRequest.Werkbon is { } slip)
           assignment.Werkbon = new Werkbon
           {
-            Id = Guid.NewGuid(), InzetId = assignment.Id, Nummer = slip.Nummer!.Trim(),
+            Id = werkbonIds is not null && werkbonIds.TryGetValue(slip.Nummer!.Trim(), out var bestaandId) ? bestaandId : Guid.NewGuid(),
+            InzetId = assignment.Id, Nummer = slip.Nummer!.Trim(),
             MedewerkerId = assignmentRequest.MedewerkerId,
             InhuurmedewerkerId = assignmentRequest.InhuurmedewerkerId,
             Status = slip.Status!, GewijzigdNaUitgifte = slip.GewijzigdNaUitgifte,
