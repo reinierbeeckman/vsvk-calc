@@ -37,7 +37,7 @@ if [ ! -w .env ] || [ "$(grep -c '^IMAGE_TAG=' .env || true)" -ne 1 ]; then
   exit 1
 fi
 
-ref=$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code https://github.com/reinierbeeckman/vsvk-calc.git refs/heads/main)
+ref=$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code https://github.com/reinierbeeckman/vsvk-calc.git refs/heads/feature/planning-schermen-klant)
 sha=${ref%%[[:space:]]*}
 if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
   echo "Kon de commit-SHA van main niet bepalen." >&2
