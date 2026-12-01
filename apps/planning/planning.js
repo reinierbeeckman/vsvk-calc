@@ -154,7 +154,7 @@
       document.querySelector('#team-scherm').hidden = !showsTeam;
       document.querySelector('#beheer-panel').hidden = true;
       if (!showsTeam) window.VsvkTeam?.stop();
-      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsWorkSlips || showsTeam;
+      document.querySelector('#global-pagehead').hidden = showsWorkOrders || showsTeam;
       const showsPlanningPage = section === 'Overzicht';
       document.querySelector('#planbord-panel').hidden = true;
       document.querySelector('#planning-pages-panel').hidden = !showsPlanningPage;
@@ -180,6 +180,7 @@
         return;
       }
       if (showsWorkSlips) {
+        document.querySelector('#description').textContent = 'Werkbonnen maken en printen, binnen laten komen en digitaliseren, en doorzetten naar inkoop, verkoop en facturatie.';
         window.VsvkWerkbonnen.open({
           container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workSlipPermissions,
           stappen: mijnRechten.then(rechten => Object.fromEntries(['maak', 'binnen', 'inkoop', 'verkoop', 'proforma', 'selfbill']
