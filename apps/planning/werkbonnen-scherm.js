@@ -133,7 +133,8 @@
       version: r.version,
       uren: r.uren ? { vertrek: hhmm(r.uren.vertrek), aankomst: hhmm(r.uren.aankomst), vertrekWerk: hhmm(r.uren.vertrekWerk), terug: hhmm(r.uren.terug),
         inkoopMin: r.uren.inkoopMin, inkoopReden: r.uren.inkoopReden || '', vastOp: r.uren.inkoopVastOp || null, vastDoor: r.uren.inkoopVastDoor || '', vastMin: r.uren.inkoopVastMin } : null,
-      pauzeMin: r.pauzeMin
+      pauzeMin: r.pauzeMin,
+      verkoopMin: r.uren && r.uren.verkoopMin != null ? r.uren.verkoopMin : null, functieId: r.uren && r.uren.functieId != null ? r.uren.functieId : null
     };
   }
   const regVan = w => (data.dig.get(w.id) || {}).reg || null;
@@ -889,6 +890,267 @@
     render();
   }
 
+  /* ===== stap 4: Verkoop per werkopdracht per dag (1-op-1 het prototype: overtikken, inkoop, verkoop, goedkeuren) =====
+   * Gegevens: /planbord, /werkbonnen/digitaal, /verkoop/urenstaten en /verkoop/referenties (tarieven, toeslagen,
+   * contracten, materieelprijzen). Schrijven: PUT .../uren (tijden, inkoop), PUT /werkbonnen/{id}/verkoop,
+   * PUT/POST /verkoop/urenstaten/... (extra kosten, materieeluren, goedkeuren, heropenen). */
+  const r2 = x => Math.round((+x || 0) * 100) / 100;
+  const euro = x => '€ ' + r2(x).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const getal = x => { const n = parseFloat(String(x ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+  const UK_ST = { nog: 'Nog niet uitgevoerd', open: 'Overtikken', klaar: 'Klaar om goed te keuren', Goedgekeurd: 'Goedgekeurd' };
+  const CT = { loondienst: 'loondienst', nuluren: 'nuluren', zzp: 'ZZP', inhuur: 'inhuur' };
+  function vkBereik() {
+    const v = vandaag();
+    if (ui.view === 'werk') { const st = wkStand('wl'); return st === 'alle' ? { van: addDays(v, -62), tot: v } : { van: st, tot: addDays(st, 6) }; }
+    const d = ui.ukDag || v; return d === 'alle' ? { van: addDays(v, -62), tot: v } : { van: addDays(d, -1), tot: addDays(d, 1) };
+  }
+  async function laadVerkoop(force) {
+    const b = vkBereik(), key = b.van + '|' + b.tot;
+    if (!force && data.vk && data.vk.key === key) return;
+    data.vk = { ...(data.vk || {}), key, laden: true, fout: '' }; render();
+    const eind = window.VsvkLoading?.begin?.() || (() => {});
+    try {
+      const [orders, staten, refs] = await Promise.all([
+        ctx.request('/api/planning/planbord?from=' + b.van + '&to=' + b.tot),
+        ctx.request('/api/planning/verkoop/urenstaten?van=' + b.van + '&tot=' + b.tot),
+        data.vkRefs && !force ? data.vkRefs : ctx.request('/api/planning/verkoop/referenties'),
+        force ? laadDigitaal() : null
+      ]);
+      data.vkRefs = refs;
+      if (data.vk.key === key) data.vk = { key, orders: orders || [], staten: new Map((staten || []).map(r => [r.werkopdrachtId + '|' + r.datum, r])), laden: false, fout: '' };
+    } catch (error) { if (data.vk.key === key) data.vk = { key, orders: [], staten: new Map(), laden: false, fout: 'Verkoop laden mislukt: ' + error.message }; }
+    finally { eind(); }
+    render();
+  }
+  const vkRec = key => (data.vk.staten.get(key)) || { status: 'open', matMin: {}, extra: [], version: 0 };
+  /* groepen: per werkopdracht per dag de klussen (t/m vandaag), met de bonnen van die dag */
+  function vkGroepen(filter) {
+    const m = new Map(), v = vandaag();
+    for (const o of data.vk.orders || []) for (const j of o.klussen || []) {
+      const d = String(j.datum || j.startDatum || '').slice(0, 10); if (!d || !filter(d)) continue;
+      const key = o.id + '|' + d; if (!m.has(key)) m.set(key, { key, wo: o, datum: d, ks: [] }); m.get(key).ks.push(j);
+    }
+    return [...m.values()].sort((a, b) => a.datum.localeCompare(b.datum) || nl(a.wo.nummer, b.wo.nummer));
+  }
+  const klusEind = (j, d) => { const st = uur(j.startTijd) ?? 7, e0 = uur(j.eindTijd) ?? 15, e = e0 <= st ? e0 + 24 : e0; return parseD(d).getTime() + (e + (uur(j.reisTerug) || 0)) * 36e5; };
+  function toeslagMin(datum, bt, kolom) {
+    if (!bt || bt.bruto <= 0) return { eq: 0, txt: '' };
+    const T = (data.vkRefs && data.vkRefs.toeslagen) || [], p = id => getal((T.find(x => x.id === id) || {})[kolom]);
+    const pc = { nacht: p('nacht'), zaterdag: p('zaterdag'), zondag: p('zondag') }, per = { nacht: 0, zaterdag: 0, zondag: 0 }; let eq = 0;
+    const d0 = parseD(datum).getDay();
+    for (let m = bt.v; m < bt.t; m++) { const dag = (d0 + Math.floor(m / 1440) + 70) % 7, h = ((m % 1440) + 1440) % 1440 / 60; let best = 0, soort = '';
+      if (dag === 0 && pc.zondag > best) { best = pc.zondag; soort = 'zondag'; } if (dag === 6 && pc.zaterdag > best) { best = pc.zaterdag; soort = 'zaterdag'; } if ((h >= 18 || h < 6) && pc.nacht > best) { best = pc.nacht; soort = 'nacht'; }
+      if (best) { eq += best / 100; per[soort]++; } }
+    const f = bt.tot / bt.bruto, NM = { nacht: 'nacht', zaterdag: 'za', zondag: 'zo' };
+    return { eq: eq * f, txt: Object.entries(per).filter(([, n]) => n).map(([k, n]) => `${NM[k]} ${dTxt(Math.round(n * f))} +${String(pc[k]).replace('.', ',')}%`).join(', ') };
+  }
+  function verkoopTarief(klantId, functieId) {
+    const R = data.vkRefs || {}, f = (R.functies || []).find(x => String(x.id) === String(functieId)); if (!f) return null;
+    const af = (R.klantTarieven || []).find(x => String(x.klantId) === String(klantId) && String(x.functieId) === String(functieId));
+    return { id: f.id, naam: f.naam, eenheid: f.eenheid || 'uur', prijs: af ? +af.prijs : +(f.prijs || 0), afwijkend: !!af };
+  }
+  const contractVan = id => ((data.vkRefs && data.vkRefs.medewerkers) || []).find(x => x.id === id) || null;
+  const functieNaam = id => (((data.vkRefs && data.vkRefs.functies) || []).find(x => String(x.id) === String(id)) || {}).naam || '';
+  function bonnenVan(g) {
+    const perNummer = new Map(data.slips.map(w => [w.nummer, w])), uit = [];
+    for (const j of g.ks) for (const i of j.inzetten || []) {
+      if (i.datum && String(i.datum).slice(0, 10) !== g.datum) continue;
+      const w = i.werkbon && perNummer.get(i.werkbon.nummer); uit.push({ j, i, w: w && w.status !== 'Vervallen' ? w : null });
+    }
+    return uit;
+  }
+  function ukDag(g) {
+    const rec = vkRec(g.key), wo = g.wo, regie = wo.soort !== 'aangenomen', rows = [], mat = [], blok = [], waar = []; let nog = false;
+    const opslag = getal((data.vkRefs || {}).loonOpslag ?? 40);
+    for (const j of g.ks.slice().sort((a, b) => (uur(a.startTijd) || 0) - (uur(b.startTijd) || 0))) {
+      if (klusEind(j, g.datum) > Date.now()) nog = true;
+      const rh = Math.round((uur(j.reisHeen) || 0) * 60);
+      for (const { i, w } of bonnenVan(g).filter(x => x.j === j)) {
+        const naam = i.medewerker || i.inhuurmedewerker || (w && w.mw) || 'Medewerker';
+        if (!w) { if (!i.werkbon) blok.push('Nog geen werkbon voor ' + naam); continue; }
+        const reg = regVan(w), bt = bonTijden(reg), ext = !i.medewerkerId, c = ext ? null : contractVan(i.medewerkerId), contract = ext ? 'inhuur' : (c && c.contract) || 'loondienst';
+        const functieId = (reg && reg.functieId) || (c && c.functieId) || '';
+        if (!bt) blok.push(`${w.nummer} (${naam}): tijden nog niet overgetikt` + (reg && reg.start && reg.eind ? ` · op de bon staat ${reg.start}–${reg.eind}` : ''));
+        const zus = ext || !bt ? [] : vkGroepen(() => true).flatMap(x => x.key === g.key ? [] : bonnenVan(x).filter(y => y.w && y.i.medewerkerId === i.medewerkerId && x.datum === g.datum).map(y => bonTijden(regVan(y.w))).filter(Boolean));
+        const reisDeel = bt && zus.length ? Math.round((bt.reis + zus.reduce((a, x) => a + x.reis, 0)) / (1 + zus.length)) : null;
+        const vBasis = bt ? (reisDeel != null ? bt.tot - bt.reis + reisDeel : bt.tot) : 0;
+        const afgerond = bt ? Math.max(240, Math.ceil(vBasis / 15) * 15) : 0, vAanp = reg && reg.verkoopMin != null, vMin = vAanp ? +reg.verkoopMin : afgerond;
+        const vt = !ext && regie ? verkoopTarief(wo.klantId, functieId) : null; if (!ext && regie && !vt) blok.push('Geen functie of tarief voor ' + naam);
+        const tsV = toeslagMin(g.datum, bt, 'verkoop'), sV = bt && bt.tot ? vMin / bt.tot : 0, prijsV = vt ? vt.prijs : 0, toeslagV = r2(tsV.eq * sV / 60 * prijsV), bedragV = r2(vMin * prijsV / 60) + toeslagV;
+        const u = (reg && reg.uren) || {}, iAanp = u.inkoopMin != null && u.inkoopMin !== '', iMin = u.vastOp && u.vastMin != null ? u.vastMin : iAanp ? +u.inkoopMin : (bt ? bt.tot : 0);
+        if (iAanp && !String(u.inkoopReden || '').trim()) blok.push(`${w.nummer} (${naam}): geef een reden bij de aangepaste inkoopuren`);
+        const ul = c && c.uurloon != null ? +c.uurloon : 0, iLoon = (contract === 'loondienst' || contract === 'nuluren') && ul ? r2(iMin / 60 * ul * (1 + opslag / 100)) : null;
+        const vv = bt ? bt.v : null, pv = Math.round((uur(i.startTijd ?? j.startTijd) ?? 7) * 60) - rh;
+        if (vv != null) { const df = Math.abs((((vv - pv) % 1440) + 1440) % 1440), afw = Math.min(df, 1440 - df); if (afw > 120) waar.push(`${w.nummer} ${naam}: vertrek ${kTxt(vv)} wijkt ${dTxt(afw)} af van de planning (${kTxt(pv)}). Klopt de dag en de tijd?`); }
+        if (bt && bt.tot > 16 * 60) waar.push(`${w.nummer} ${naam}: ${dTxt(bt.tot)} op één dag, klopt dat?`);
+        rows.push({ bonId: w.id, bon: w.nummer, klusId: j.id, mw: i.medewerkerId || i.inhuurmedewerkerId, naam, ext, contract, functieId, functie: functieNaam(functieId), bt, reg,
+          tijdTxt: bt ? `${kTxt(bt.v)}–${kTxt(bt.t)}` : '', reisDeel, afgerond, vMin, vAanp, prijsV, afwijkend: !!(vt && vt.afwijkend), toeslagV, toeslagTxt: tsV.txt, bedragV: ext ? 0 : bedragV,
+          iMin, iAanp, iReden: u.inkoopReden || '', iLoon, iUurloon: ul || null, iBedrag: null, inkoopVast: !!u.vastOp, bonStatus: w.status });
+      }
+      for (const x of j.materieelInzetten || []) {
+        if (x.datum && String(x.datum).slice(0, 10) !== g.datum) continue;
+        const m = ((data.vkRefs && data.vkRefs.materieel) || []).find(y => y.id === x.materieelId) || { id: x.materieelId, naam: x.materieel, per: 'dag' };
+        const kop = rows.find(r => r.klusId === j.id && r.mw === (x.medewerkerId || x.inhuurmedewerkerId)), sl = j.id + '|' + x.materieelId, per = m.per || 'dag', ov = (rec.matMin || {})[sl];
+        const duur = (() => { const st = uur(j.startTijd) ?? 7, e0 = uur(j.eindTijd) ?? 15; return ((e0 <= st ? e0 + 24 : e0) - st) * 60; })();
+        const standaard = kop ? kop.vMin : Math.max(240, Math.ceil(duur / 15) * 15), min = ov != null && ov !== '' ? +ov : standaard; let prijs = 0, aantal = 0, eenheid = per, noot = '';
+        if (per === 'uur') { prijs = getal(m.uurprijs); aantal = min / 60; eenheid = 'uur'; }
+        else if (per === 'dag') { prijs = getal(m.dagprijs); aantal = 1; }
+        else { prijs = getal(m.weekprijs); const ma = maandag(g.datum), eerder = (wo.klussen || []).some(k2 => { const d2 = String(k2.datum || k2.startDatum || '').slice(0, 10); return d2 >= ma && d2 < g.datum && (k2.materieelInzetten || []).some(y => y.materieelId === x.materieelId); }); aantal = eerder ? 0 : 1; if (eerder) noot = 'valt onder het weektarief'; }
+        if (!prijs && regie) waar.push(`${m.code || m.naam || x.materieel}: geen ${per}prijs (vul in op de materieelkaart)`);
+        mat.push({ sl, klusId: j.id, matId: x.materieelId, code: m.code || '', naam: m.naam || x.materieel || '', per, min, aanp: ov != null && ov !== '', volgt: kop ? kop.naam : '', aantal, eenheid, prijs, noot, bedrag: r2(aantal * prijs) });
+      }
+    }
+    const extra = (rec.extra || []).map(x => ({ ...x, bedrag: r2(getal(x.aantal) * getal(x.prijs)) }));
+    const totV = r2(rows.reduce((a, r) => a + r.bedragV, 0) + mat.reduce((a, r) => a + r.bedrag, 0) + extra.reduce((a, r) => a + r.bedrag, 0));
+    const totI = r2(rows.reduce((a, r) => a + (r.iBedrag || 0), 0));
+    return { rec, regie, rows, mat, extra, totV, totI, nog, blok: [...new Set(blok)], waar: [...new Set(waar)] };
+  }
+  const ukVast = rec => rec && rec.status === 'goedgekeurd';
+  function ukStaat(g) { const rec = vkRec(g.key); if (ukVast(rec)) return { st: 'Goedgekeurd', rec, u: null }; const u = ukDag(g); return { st: u.nog ? 'nog' : u.blok.length ? 'open' : 'klaar', rec, u }; }
+  const ikOpenIn = u => u.rows.filter(r => !r.ext && !r.inkoopVast && r.bonStatus !== 'Verwerkt');
+  const magVerkoop = () => magAfronden() && stapRecht('verkoop') === 'bewerk';
+  function ukKaartHTML(g) {
+    const s = ukStaat(g), vast = s.st === 'Goedgekeurd', u = vast ? { ...(s.rec.snapshot || {}), totV: +s.rec.totVerkoop || 0, totI: +s.rec.totInkoop || 0, regie: s.rec.regie !== false, blok: [], waar: [] } : s.u;
+    u.rows = u.rows || []; u.mat = u.mat || []; u.extra = u.extra || [];
+    const kan = !vast && magVerkoop() && s.st !== 'nog', k = esc(g.key), dis = kan ? '' : 'disabled';
+    const uit = !!(ui.ukUit || (ui.ukOpen && ui.ukOpen.has(g.key)) || (!vast && u.blok.some(b => /reden/.test(b))));
+    const TIJD = uit ? [['vertrek', 'Vertrek vestiging'], ['aankomst', 'Aankomst werk'], ['vertrekWerk', 'Vertrek werk'], ['terug', 'Terug vestiging']] : [['vertrek', 'Vertrek vestiging'], ['terug', 'Terug vestiging']];
+    const inp = (r, f) => { const vastI = r.inkoopVast || !kan; const val = f === 'pauze' ? (r.reg && r.reg.pauzeMin != null ? r.reg.pauzeMin : '') : ((r.reg && r.reg.uren) || {})[f] || ''; return `<input id="uk_${r.bonId}_${f}" class="tijdin uki" data-uk="${r.bonId}|${f}" value="${esc(val)}" placeholder="${f === 'pauze' ? '0' : 'uu:mm'}" inputmode="numeric" ${vastI || !r.reg ? 'disabled' : ''} aria-label="${esc(r.naam)} ${f}">`; };
+    const fOpts = sel => `<option value="">— functie —</option>${((data.vkRefs && data.vkRefs.functies) || []).map(f => `<option value="${f.id}" ${String(f.id) === String(sel) ? 'selected' : ''}>${esc(f.naam)}${f.prijs != null ? ' · ' + euro(f.prijs) + '/' + esc(f.eenheid || 'uur') : ''}</option>`).join('')}`;
+    const tik = vast ? '' : `<div class="ukblok"><div class="ukkop"><h4>Uren${uit ? ' overtikken' : ''}</h4></div>
+    <div class="scroll"><table class="uktab"><thead><tr><th>Medewerker</th><th>Functie</th>${TIJD.map(([, l]) => `<th>${l}</th>`).join('')}<th class="r">Pauze <small>min</small></th><th class="r">Totaal</th></tr></thead><tbody>
+    ${u.rows.map(r => `<tr class="${r.bt ? '' : 'leeg'}" data-ukbon="${r.bonId}"><td><b>${esc(r.naam)}</b> <span class="chip ct-${r.contract}">${CT[r.contract] || r.contract}</span><small class="num">${esc(r.bon)}</small></td>
+      <td>${r.ext ? '<span class="hint">via inhuur</span>' : `<select id="uk_${r.bonId}_functieId" data-vkf="${r.bonId}" ${dis} aria-label="Functie ${esc(r.naam)}">${fOpts(r.functieId)}</select>`}</td>
+      ${r.reg ? TIJD.map(([f]) => `<td>${inp(r, f)}</td>`).join('') + `<td class="r">${inp(r, 'pauze')}</td>` : `<td colspan="${TIJD.length + 1}"><span class="chip ikst-open">nog digitaliseren</span>${stapRecht('binnen') === 'bewerk' ? ` <button class="btn sm" data-wbtijd="${r.bonId}">Digitaliseren</button>` : ''}</td>`}
+      <td class="r num"><b>${r.bt ? dTxt(r.bt.tot) : '—'}</b>${r.bt ? `<small>reis ${dTxt(r.bt.reis)}</small>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>${u.rows.some(r => r.inkoopVast) ? '<p class="hint">Bonnen met vastgestelde inkoop zijn hier niet te wijzigen; heropen ze in Inkoop.</p>' : ''}</div>`;
+    const loon = r2(u.rows.reduce((a, r) => a + (r.iLoon || 0), 0));
+    const ink = `<div class="ukkol"><div class="ukkop"><h4>2 · Inkoop</h4><span class="hint">echte uren · reden verplicht bij aanpassen</span></div>
+    <table class="uktab ukzij"><thead><tr><th>Medewerker</th><th class="r">Uren</th><th>Reden aanpassing</th><th class="r">Bedrag</th></tr></thead><tbody>
+    ${u.rows.map(r => { const d2 = vast || r.inkoopVast || !kan || !r.reg; return `<tr><td>${esc(r.naam)}<small>${r.bt ? 'geschreven ' + dTxt(r.bt.tot) : ''}${r.inkoopVast ? ' · inkoop vast' : ''}</small></td><td class="r">${d2 ? `<b class="num">${dTxt(r.iMin)}</b>` : `<input id="uk_${r.bonId}_inkoopMin" class="tijdin uki ${r.iAanp ? 'aanp' : ''}" data-ukd="${r.bonId}|inkoopMin" value="${r.iAanp ? dTxt(r.iMin) : ''}" placeholder="${r.bt ? dTxt(r.bt.tot) : 'u:mm'}" aria-label="Inkoopuren ${esc(r.naam)}">`}</td>
+      <td>${d2 ? esc(r.iReden || '') : `<input id="uk_${r.bonId}_inkoopReden" class="uki ${r.iAanp && !r.iReden ? 'fout' : ''}" data-uk="${r.bonId}|inkoopReden" value="${esc(r.iReden || '')}" placeholder="${r.iAanp ? 'Reden is verplicht' : '—'}" aria-label="Reden ${esc(r.naam)}">`}</td>
+      <td class="r num">${r.contract === 'zzp' ? '<span class="hint">self-bill ZZP</span>' : r.ext ? '<span class="hint">inhuur</span>' : r.iLoon != null ? `${euro(r.iLoon)}<small>loon ${euro(r.iUurloon)}/u + ${String(getal((data.vkRefs || {}).loonOpslag ?? 40)).replace('.', ',')}%</small>` : '<span class="hint">loon (geen uurloon)</span>'}</td></tr>`; }).join('')}
+    </tbody></table><div class="uktot sub"><span>Loonkosten (indicatie)</span><span class="num">${euro(loon)}</span></div><div class="uktot"><span>Inkoop totaal</span><b class="num">${euro(r2((u.totI || 0) + loon))}</b></div></div>`;
+    const ver = `<div class="ukkol"><div class="ukkop"><h4>3 · Verkoop</h4><span class="acties">${kan ? `<button class="btn sm" data-act="ukgelijk" data-k="${k}" title="Iedereen op de meest voorkomende uren">Maak gelijk</button><button class="btn sm ghost" data-act="ukreset" data-k="${k}">Terug naar geschreven</button>` : ''}</span></div>
+    ${u.regie ? '' : '<p class="hint">Aangenomen werk: geen regieverkoop, uren alleen voor de nacalculatie.</p>'}
+    <table class="uktab ukzij"><thead><tr><th>Omschrijving</th><th class="r">Aantal</th><th class="r">Prijs</th><th class="r">Bedrag</th></tr></thead><tbody>
+    ${u.rows.filter(r => !r.ext).map(r => `<tr><td>${esc(r.naam)}<small>${esc(r.functie || '—')}${r.afwijkend ? ' · klanttarief' : ''}${r.toeslagTxt ? ' · ' + esc(r.toeslagTxt) : ''}${r.reisDeel != null ? ' · reistijd gedeeld: ' + dTxt(r.reisDeel) : ''}</small></td>
+      <td class="r">${vast || !kan || !r.reg ? `<b class="num">${dTxt(r.vMin)}</b>` : `<input id="uk_${r.bonId}_verkoopMin" class="tijdin uki ${r.vAanp ? 'aanp' : ''}" data-vkm="${r.bonId}" value="${r.vAanp ? dTxt(r.vMin) : ''}" placeholder="${r.bt ? dTxt(r.afgerond) : 'u:mm'}" aria-label="Verkoopuren ${esc(r.naam)}">`}</td>
+      <td class="r num">${euro(r.prijsV)}${r.toeslagV ? `<small>+ ${euro(r.toeslagV)} toeslag</small>` : ''}</td><td class="r num">${euro(r.bedragV)}</td></tr>`).join('')}
+    ${u.mat.map(x => `<tr class="ukmat"><td>${esc(x.code)} ${esc(x.naam)}<small>${x.per === 'uur' ? (x.volgt ? 'volgt ' + esc(x.volgt) : 'geplande uren') : 'per ' + x.per}${x.noot ? ' · ' + esc(x.noot) : ''}</small></td>
+      <td class="r">${x.per === 'uur' && !vast ? `<input id="uk_m_${esc(x.sl.replace(/\W/g, ''))}" class="tijdin uki ${x.aanp ? 'aanp' : ''}" data-ukm="${k}|${esc(x.sl)}" value="${x.aanp ? dTxt(x.min) : ''}" placeholder="${dTxt(x.min)}" ${dis} aria-label="Uren ${esc(x.code || x.naam)}">` : `<span class="num">${x.per === 'uur' ? dTxt(x.min) : x.aantal + ' ' + x.per}</span>`}</td>
+      <td class="r num">${euro(x.prijs)}</td><td class="r num">${euro(x.bedrag)}</td></tr>`).join('')}
+    ${u.extra.map((x, i) => vast || !kan ? `<tr><td>${esc(x.oms)}</td><td class="r num">${String(getal(x.aantal)).replace('.', ',')} ${esc(x.eenheid || '')}</td><td class="r num">${euro(getal(x.prijs))}</td><td class="r num">${euro(x.bedrag)}</td></tr>`
+      : `<tr class="ukx"><td><input id="ukx_${i}_${esc(g.key.replace(/\W/g, ''))}_oms" class="uki" data-ukx="${k}|${i}|oms" value="${esc(x.oms || '')}" placeholder="Omschrijving extra kosten"></td><td class="r"><input id="ukx_${i}_${esc(g.key.replace(/\W/g, ''))}_aantal" class="uki num" data-ukx="${k}|${i}|aantal" value="${esc(x.aantal ?? '')}" placeholder="1" style="width:56px"></td><td class="r"><input id="ukx_${i}_${esc(g.key.replace(/\W/g, ''))}_prijs" class="uki num" data-ukx="${k}|${i}|prijs" value="${esc(x.prijs ?? '')}" placeholder="€" style="width:80px"></td><td class="r num">${euro(x.bedrag)} <button class="btn ghost sm" data-act="ukxdel" data-k="${k}" data-i="${i}" aria-label="Weghalen">✕</button></td></tr>`).join('')}
+    </tbody></table>${kan ? `<button class="btn sm" data-act="ukxplus" data-k="${k}">+ Extra kosten</button>` : ''}<div class="uktot"><span>Verkoop excl. btw</span><b class="num">${euro(u.totV)}</b></div>${(() => { const ik = r2((u.totI || 0) + loon), m = r2(u.totV - ik); return u.regie && u.totV ? `<div class="uktot marge ${m < 0 ? 'neg' : ''}"><span>Marge (verkoop − inkoop)</span><b class="num">${euro(m)} <small>${Math.round(m / u.totV * 100)}%</small></b></div>` : ''; })()}</div>`;
+    const ik = r2((u.totI || 0) + loon), mg = r2(u.totV - ik), open = vast ? [] : ikOpenIn(u);
+    const kop = woKop(g.wo), ordernr = (g.wo.ordernummers || []).join(', ');
+    return `<article class="ukkaart uk-${s.st}" data-uk-k="${k}"><header><div><span class="wonr">${esc(g.wo.nummer || 'Losse klus')}</span> <b>${esc(g.wo.klant || '')}</b>${kop ? ` <span class="hint">· ${esc(kop)}</span>` : ''}${ordernr ? `<small>Ordernummer klant <span class="num">${esc(ordernr)}</span></small>` : ''}</div>
+      <span class="chip ukst ukst-${s.st}">${UK_ST[s.st]}${s.rec.proformaId ? ' · proforma' : ''}</span></header>
+    ${!vast && u.blok.length ? `<ul class="dsmeld dsblok">${u.blok.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${!vast && u.waar.length ? `<ul class="dsmeld warn">${u.waar.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${tik}${uit ? `<div class="ukzijaan">${ink}${ver}</div>${ui.ukUit ? '' : `<button class="btn sm ghost ukdicht" data-act="ukdetail" data-k="${k}">Inkoop &amp; verkoop inklappen ▴</button>`}`
+      : `<div class="uksam"><span>Verkoop <b class="num">${euro(u.totV)}</b></span><span>Inkoop <b class="num">${euro(ik)}</b></span>${u.regie && u.totV ? `<span class="${mg < 0 ? 'neg' : 'pos'}">Marge <b class="num">${euro(mg)}</b> <small>${Math.round(mg / u.totV * 100)}%</small></span>` : ''}<button class="btn sm" data-act="ukdetail" data-k="${k}">Inkoop &amp; verkoop ${vast ? 'bekijken' : 'bekijken of aanpassen'} ▾</button></div>`}
+    <footer><span class="hint">${vast ? `Goedgekeurd ${esc(datumKort(String(s.rec.goedgekeurdOp || '').slice(0, 10)))} door ${esc(s.rec.goedgekeurdDoor || '')}` : magVerkoop() ? 'Na goedkeuren liggen de uren vast en gaan de bonnen op Verwerkt.' : 'Alleen de bedrijfsleider, administratie of hoofdadministratie tikt over en keurt goed.'}</span>
+      <span class="acties">${s.st === 'klaar' && magVerkoop() ? (open.length ? `<button class="btn" data-act="ikopen" data-k="${esc('w_' + g.wo.id)}" data-naar="inkoop" title="Eerst de inkoop van deze bonnen vaststellen">Eerst inkoop vaststellen ▶</button>` : `<button class="btn primary" data-act="ukok" data-k="${k}">Goedkeuren</button>`) : ''}${vast && magVerkoop() && !s.rec.proformaId ? `<button class="btn sm" data-act="ukheropen" data-k="${k}">Heropenen</button>` : ''}</span></footer></article>`;
+  }
+  function vkKlaar() { if (!data.vk || data.vk.key !== vkBereik().van + '|' + vkBereik().tot) { setTimeout(() => laadVerkoop(), 0); return '<div class="panel"><div class="empty">Verkoop laden…</div></div>'; } if (data.vk.fout) return `<div class="panel"><div class="empty">${esc(data.vk.fout)}</div></div>`; return ''; }
+  function ukHTML() {
+    const wacht = vkKlaar(); if (wacht) return wacht;
+    const st = ui.ukDag || vandaag(), alle = st === 'alle', v = vandaag();
+    const gs = vkGroepen(alle ? d => d <= v : d => d === st);
+    const met = gs.map(g => ({ g, s: ukStaat(g) })), toon = alle ? met.filter(x => x.s.st === 'open' || x.s.st === 'klaar') : met;
+    const nK = met.filter(x => x.s.st === 'klaar').length, nO = met.filter(x => x.s.st === 'open').length, nG = met.filter(x => x.s.st === 'Goedgekeurd').length;
+    const bar = `<div class="wkbar"><div class="wknav"><button class="btn" data-act="ukdag" data-n="-1" aria-label="Vorige dag" ${alle ? 'disabled' : ''}>◀</button><div class="wklbl dagl">${alle ? 'Alle open dagen' : esc(dagVol(st).replace(/^./, c => c.toUpperCase()))}</div><button class="btn" data-act="ukdag" data-n="1" aria-label="Volgende dag" ${alle ? 'disabled' : ''}>▶</button></div>
+      <button class="btn sm" data-act="ukdag" data-n="0" ${!alle && st === v ? 'disabled' : ''}>Vandaag</button><span class="swl"><button class="sw" role="switch" aria-checked="${alle}" data-act="ukalle" aria-label="Alle open dagen"></button>Alle open dagen</span>
+      <span class="swl" style="margin-left:auto"><button class="sw" role="switch" aria-checked="${!!ui.ukUit}" data-act="ukuit" aria-label="Alles uitgeklapt tonen"></button>Alles uitgeklapt</span><span class="hint wkn">${toon.length} ${toon.length === 1 ? 'opdracht' : 'opdrachten'}</span></div>`;
+    const toek = !alle && st > v ? `<div class="dsmeld warn">Deze dag ligt na vandaag (${esc(datumKort(v))}). Overtikken en goedkeuren kan pas als het werk voorbij is.</div>` : '';
+    return `<div class="panel">${bar}${toek}
+    <div class="wbstrook ${nO || nK ? 'open' : 'klaar'}"><span><b>${alle ? 'Alle open dagen' : 'Uren ' + esc(langeDatum(st))}</b><br><span class="hint">Controleer de tijden en keur de dag goed. Inkoop en verkoop rekent de app zelf uit.</span></span><span class="wbstrook-tel"><b>${nO}</b> overtikken · <b>${nK}</b> klaar${alle ? '' : ` · <b>${nG}</b> goedgekeurd`}</span>${nK > 1 && magVerkoop() ? `<button class="btn primary" data-act="ukok" data-k="${esc(met.filter(x => x.s.st === 'klaar').map(x => x.g.key).join('~'))}">Alle ${nK} goedkeuren</button>` : ''}</div>
+    ${data.vk.laden ? '<div class="empty">Laden…</div>' : toon.length ? `<div class="dslijst">${toon.map(x => (alle ? `<h3 class="dsdag">${esc(langeDatum(x.g.datum))}</h3>` : '') + ukKaartHTML(x.g)).join('')}</div>` : `<div class="empty">${alle ? 'Alles is goedgekeurd.' : 'Geen werk op deze dag.'}</div>`}</div>`;
+  }
+  /* werklijst per week: per werkopdracht de dagen afwerken */
+  const WL_ST = { open: ['overtikken', 'open'], klaar: ['goedkeuren', 'klaar'], Goedgekeurd: ['goedgekeurd', 'ok'], nog: ['nog niet uitgevoerd', 'nog'] };
+  function wlLijst() {
+    const st = wkStand('wl'), v = vandaag(), b = st === 'alle' ? { van: addDays(v, -62), tot: v, alle: true } : { van: st, tot: addDays(st, 6), alle: false };
+    const m = new Map();
+    for (const g of vkGroepen(d => d >= b.van && d <= b.tot && d <= v)) { const key = 'w_' + g.wo.id; if (!m.has(key)) m.set(key, { key, wo: g.wo, dagen: [] }); m.get(key).dagen.push({ g, st: ukStaat(g).st }); }
+    let ws = [...m.values()].map(x => { x.tel = {}; x.dagen.forEach(d => { x.tel[d.st] = (x.tel[d.st] || 0) + 1; }); x.klaarOk = x.dagen.every(d => d.st === 'Goedgekeurd'); x.teDoen = x.dagen.some(d => d.st === 'open' || d.st === 'klaar'); x.som = x.dagen.reduce((a, d) => { if (d.st === 'nog') return a; const s = ukStaat(d.g), u = s.st === 'Goedgekeurd' ? { totV: +s.rec.totVerkoop || 0 } : s.u; return a + (u.totV || 0); }, 0); return x; });
+    if (b.alle) ws = ws.filter(x => !x.klaarOk);
+    return { ws: ws.sort((a, c) => a.dagen[0].g.datum.localeCompare(c.dagen[0].g.datum) || nl(a.wo.nummer, c.wo.nummer)), b };
+  }
+  const wlStip = d => `<span class="wlstip wl-${WL_ST[d.st][1]}" title="${esc(dagVol(d.g.datum) + ': ' + WL_ST[d.st][0])}">${esc(DAG[parseD(d.g.datum).getDay()].slice(0, 2))}</span>`;
+  function wlHTML() {
+    const wacht = vkKlaar(); if (wacht) return wacht;
+    const { ws, b } = wlLijst();
+    if (ui.wlWO) { const i = ws.findIndex(x => x.key === ui.wlWO); if (i >= 0) return wlWoHTML(ws, i); ui.wlWO = null; }
+    return `<div class="panel">${weekBar('wl', ws.length, ws.length === 1 ? 'werkopdracht' : 'werkopdrachten')}
+    <div class="wbstrook ${ws.some(x => x.teDoen) ? 'open' : 'klaar'}"><span><b>Verkoop per werkopdracht</b><br><span class="hint">Werk per werkopdracht de dagen af: overtikken, controleren en goedkeuren. Daarna gaan ze naar de proforma.</span></span></div>
+    ${data.vk.laden ? '<div class="empty">Laden…</div>' : ws.length ? `<div class="wllijst">${ws.map(x => { const st = x.klaarOk ? 'ok' : x.tel.klaar ? 'klaar' : x.tel.open ? 'open' : 'nog', kop = woKop(x.wo);
+      return `<button class="wlrij wlr-${st}" data-act="wlopen" data-k="${esc(x.key)}"><span class="wlwo"><span class="wonr">${esc(x.wo.nummer || 'Losse klus')}</span><b>${esc(x.wo.klant || '')}</b>${kop ? `<small>${esc(kop)}</small>` : ''}</span>
+        <span class="wlstippen">${x.dagen.map(wlStip).join('')}</span><span class="wlinfo">${x.som ? `<b class="num">${euro(x.som)}</b>` : `${x.dagen.length} dag${x.dagen.length === 1 ? '' : 'en'}`}<small>${x.klaarOk ? '✓ klaar' : [x.tel.open ? x.tel.open + ' overtikken' : '', x.tel.klaar ? x.tel.klaar + ' goedkeuren' : '', x.tel.nog ? x.tel.nog + ' nog niet uitgevoerd' : ''].filter(Boolean).join(' · ')}</small></span><span class="wlpijl" aria-hidden="true">›</span></button>`; }).join('')}</div>
+      <p class="hint wllegenda"><span class="wlstip wl-open">ma</span> overtikken <span class="wlstip wl-klaar">ma</span> goedkeuren <span class="wlstip wl-ok">ma</span> goedgekeurd <span class="wlstip wl-nog">ma</span> nog niet uitgevoerd</p>` : `<div class="empty">${b.alle ? 'Alles is goedgekeurd.' : 'Geen werk in deze week.'}</div>`}</div>`;
+  }
+  function wlWoHTML(ws, i) {
+    const x = ws[i], volg = ws.slice(i + 1).concat(ws.slice(0, i)).find(y => y.teDoen && y.key !== x.key), kop = woKop(x.wo), rest = x.dagen.filter(d => d.st === 'open' || d.st === 'klaar');
+    const eind = x.klaarOk || !rest.length ? `<div class="wbstrook ${x.klaarOk ? 'klaar' : 'open'} wleind"><span><b>${x.klaarOk ? '✓ Deze werkopdracht is klaar' : 'Alles wat binnen is, is goedgekeurd'}</b></span><span class="acties">${volg ? `<button class="btn primary" data-act="wlopen" data-k="${esc(volg.key)}">Volgende werkopdracht ▶</button>` : ''}<button class="btn" data-act="wlterug">Terug naar werklijst</button></span></div>` : '';
+    return `<div class="panel"><div class="wlkop"><button class="btn sm" data-act="wlterug">◀ Werklijst</button><div><span class="wonr">${esc(x.wo.nummer || 'Losse klus')}</span> <b>${esc(x.wo.klant || '')}</b>${kop ? ` <span class="hint">· ${esc(kop)}</span>` : ''}<small>Werkopdracht ${i + 1} van ${ws.length} · ${x.dagen.map(wlStip).join('')}</small></div>${volg ? `<button class="btn sm" data-act="wlopen" data-k="${esc(volg.key)}">Volgende ▶</button>` : ''}</div>
+    ${eind}<div class="dslijst">${x.dagen.map(d => `<h3 class="dsdag">${esc(langeDatum(d.g.datum))}</h3>` + ukKaartHTML(d.g)).join('')}</div></div>`;
+  }
+  /* --- schrijven --- */
+  async function vkUrenstaat(key, wijzig) {
+    const rec = vkRec(key), [wo, datum] = key.split('|'), body = { matMin: { ...(rec.matMin || {}) }, extra: (rec.extra || []).map(x => ({ ...x })) };
+    wijzig(body);
+    const headers = { 'Content-Type': 'application/json', ...(rec.version ? { 'If-Match': '"' + rec.version + '"' } : { 'If-None-Match': '*' }) };
+    try { const r = await ctx.request('/api/planning/verkoop/urenstaten/' + wo + '/' + datum, { method: 'PUT', headers, body: JSON.stringify(body) }); data.vk.staten.set(key, r); }
+    catch (error) { toast(error.status === 412 ? 'Deze dag is intussen gewijzigd; de nieuwste stand staat er nu. Voer je wijziging opnieuw in.' : 'Opslaan mislukt: ' + error.message, true); if (error.status === 412) await laadVerkoop(true); }
+    render();
+  }
+  async function vkBonVerkoop(id, patch) {
+    const e = data.dig.get(id), reg = e && e.reg; if (!reg) return;
+    const body = { verkoopMin: reg.verkoopMin ?? null, functieId: reg.functieId ?? null, ...patch };
+    try { const r = await ctx.request('/api/planning/werkbonnen/' + id + '/verkoop', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + reg.version + '"' }, body: JSON.stringify(body) }); e.reg = normReg(r && r.registratie ? r.registratie : r); }
+    catch (error) { toast(error.status === 412 ? 'Deze werkbon is intussen gewijzigd; de nieuwste stand staat er nu. Voer je wijziging opnieuw in.' : 'Opslaan mislukt: ' + error.message, true); if (error.status === 412) await laadDigitaal(); }
+    render();
+  }
+  async function ukGoedkeuren(keys) {
+    let n = 0, over = 0;
+    for (const key of keys) {
+      const g = vkGroepen(() => true).find(x => x.key === key); if (!g) continue;
+      const s = ukStaat(g); if (s.st !== 'klaar') { over++; continue; }
+      const u = s.u, [wo, datum] = key.split('|');
+      const snapshot = { rows: u.rows.map(r => ({ bonId: r.bonId, bon: r.bon, naam: r.naam, ext: r.ext, contract: r.contract, functieId: r.functieId, functie: r.functie, tijdTxt: r.tijdTxt,
+        bt: r.bt ? { tot: r.bt.tot, reis: r.bt.reis, pauze: r.bt.pauze } : null, vMin: r.vMin, prijsV: r.prijsV, afwijkend: r.afwijkend, toeslagV: r.toeslagV, toeslagTxt: r.toeslagTxt, bedragV: r.bedragV,
+        reisDeel: r.reisDeel, iMin: r.iMin, iReden: r.iReden, iLoon: r.iLoon, iUurloon: r.iUurloon, iBedrag: r.iBedrag })), mat: u.mat, extra: u.extra };
+      try {
+        const r = await ctx.request('/api/planning/verkoop/urenstaten/' + wo + '/' + datum + '/goedkeuren', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: u.rec.version || 0, snapshot, totVerkoop: u.totV, totInkoop: r2(u.totI + u.rows.reduce((a, x) => a + (x.iLoon || 0), 0)), regie: u.regie }) });
+        data.vk.staten.set(key, r); n++;
+        u.rows.forEach(x => { const w = data.slips.find(y => y.id === x.bonId); if (w && !x.ext && (w.status === 'Retour')) w.status = 'Verwerkt'; });
+      } catch (error) { over++; toast((error.status === 409 ? '' : 'Goedkeuren mislukt: ') + error.message, true); if (error.status === 412) await laadVerkoop(true); }
+    }
+    if (n) toast(`${n} dag${n === 1 ? '' : 'en'} goedgekeurd${over ? ' · ' + over + ' nog niet compleet' : ''}`);
+    render();
+  }
+  async function ukHeropen(key) {
+    const rec = vkRec(key), [wo, datum] = key.split('|');
+    try { const r = await ctx.request('/api/planning/verkoop/urenstaten/' + wo + '/' + datum + '/heropen', { method: 'POST', headers: { 'If-Match': '"' + rec.version + '"' } }); data.vk.staten.set(key, r); toast('Dag heropend'); }
+    catch (error) { toast(error.status === 409 ? error.message : error.status === 412 ? 'Intussen gewijzigd; probeer opnieuw.' : 'Heropenen mislukt: ' + error.message, true); if (error.status === 412) await laadVerkoop(true); }
+    render();
+  }
+  async function ukGelijk(key) {
+    const g = vkGroepen(() => true).find(x => x.key === key); if (!g) return; const u = ukDag(g), rs = u.rows.filter(r => !r.ext && r.bt && r.reg);
+    if (rs.length < 2) { toast('Gelijk maken kan pas vanaf twee medewerkers met tijden', true); return; }
+    const tel = new Map(); rs.forEach(r => tel.set(r.afgerond, (tel.get(r.afgerond) || 0) + 1)); const doel = [...tel.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+    for (const r of rs) await vkBonVerkoop(r.bonId, { verkoopMin: doel });
+    toast('Verkoop gelijk gemaakt op ' + dTxt(doel) + ' per medewerker');
+  }
+  async function ukReset(key) {
+    const g = vkGroepen(() => true).find(x => x.key === key); if (!g) return; const u = ukDag(g);
+    for (const r of u.rows.filter(r => r.vAanp)) await vkBonVerkoop(r.bonId, { verkoopMin: null });
+    if (Object.keys(vkRec(key).matMin || {}).length) await vkUrenstaat(key, b => { b.matMin = {}; });
+    toast('Verkoop terug naar de geschreven uren');
+  }
+
   /* Rechten per stap (Lijsten › Rollen & rechten): geen = stap niet zichtbaar, bekijk = alleen lezen. */
   const tabVan = v => v === 'printen' || v === 'alle' ? 'maak' : v === 'inleveren' ? 'binnen' : v === 'uren' || v === 'werk' ? 'verkoop' : v;
   const stapRecht = k => (ctx && ctx.stappen ? ctx.stappen[k] : null) || (ctx && ctx.canEdit ? 'bewerk' : 'bekijk');
@@ -906,7 +1168,7 @@
     if (stapRecht(tab) === 'geen') { ui.view = zichtbaar[0][4]; return paginaHTML(); }
     const nav = `<div class="wbtabs" role="tablist" style="--nst:${zichtbaar.length}">${zichtbaar.map(([k, n, l, sub, dv]) => `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
     const subNav = subs ? `<div class="wbsub" role="tablist">${subs.map(([v, l]) => `<button role="tab" data-act="wbview" data-v="${v}" aria-selected="${wv === v}">${esc(l)}${v === 'printen' && nHer ? ` <em>⚠ ${nHer}</em>` : ''}</button>`).join('')}</div>` : '';
-    const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : wv === 'inkoop' ? inkoopHTML() : volgendeStapHTML(wv);
+    const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : wv === 'inkoop' ? inkoopHTML() : wv === 'werk' ? wlHTML() : wv === 'uren' ? ukHTML() : volgendeStapHTML(wv);
     const alleenLezen = stapRecht(tab) === 'bekijk'
       ? '<div class="robalk" role="status">👁 <b>Alleen bekijken</b> · je rol kan deze stap bekijken maar niet wijzigen.</div>' : '';
     return `${todoHTML()}${nav}${subNav}${alleenLezen}${inhoud}`;
@@ -1122,6 +1384,19 @@
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
     }
     const a = d.act; if (!a) return;
+    if (a === 'ukdag') { const st = ui.ukDag && ui.ukDag !== 'alle' ? ui.ukDag : vandaag(); ui.ukDag = d.n === '0' ? vandaag() : addDays(st, +d.n); render(); return; }
+    if (a === 'ukalle') { ui.ukDag = ui.ukDag === 'alle' ? vandaag() : 'alle'; render(); return; }
+    if (a === 'ukuit') { ui.ukUit = !ui.ukUit; render(); return; }
+    if (a === 'ukdetail') { ui.ukOpen = ui.ukOpen || new Set(); ui.ukOpen.has(d.k) ? ui.ukOpen.delete(d.k) : ui.ukOpen.add(d.k); render(); return; }
+    if (a === 'ukok') { if (!ui.busy) { ui.busy = true; try { await ukGoedkeuren(String(d.k).split('~')); } finally { ui.busy = false; } } return; }
+    if (a === 'ukheropen') { await ukHeropen(d.k); return; }
+    if (a === 'ukgelijk') { await ukGelijk(d.k); return; }
+    if (a === 'ukreset') { await ukReset(d.k); return; }
+    if (a === 'ukxplus') { await vkUrenstaat(d.k, x => { x.extra.push({ oms: '', aantal: 1, prijs: 0, eenheid: '' }); }); return; }
+    if (a === 'ukxdel') { await vkUrenstaat(d.k, x => { x.extra.splice(+d.i, 1); }); return; }
+    if (a === 'wlopen') { ui.wlWO = d.k; render(); window.scrollTo?.({ top: 0 }); return; }
+    if (a === 'wlterug') { ui.wlWO = null; render(); return; }
+    if (a === 'ikopen' && d.naar) { ui.view = 'inkoop'; ui.ikWO = d.k; ui.ikConflict = null; render(); window.scrollTo?.({ top: 0 }); return; }
     if (a === 'ikopen') { ui.ikWO = d.k; ui.ikConflict = null; render(); window.scrollTo?.({ top: 0 }); return; }
     if (a === 'ikterug') { ui.ikWO = null; ui.ikConflict = null; render(); return; }
     if (a === 'wk') { const st = wkStand(d.k); ui.wk[d.k] = d.n === '0' ? maandag(vandaag()) : addDays(st === 'alle' ? maandag(vandaag()) : st, 7 * +d.n); render(); return; }
@@ -1156,6 +1431,10 @@
 
   async function wijzigEvent(e) {
     const t = e.target, d = t.dataset || {};
+    if (d.vkf) { await vkBonVerkoop(d.vkf, { functieId: t.value ? +t.value : null }); return; }
+    if (d.vkm) { const v = String(t.value).trim(), m = v ? tMin(v) : null; if (v && m == null) { toast('Typ uren als 8:00 of 0800', true); render(); return; } await vkBonVerkoop(d.vkm, { verkoopMin: m }); return; }
+    if (d.ukm) { const [k, sl] = String(d.ukm).split(/\|(?=[^|]*\|[^|]*$)/); const v = String(t.value).trim(), m = v ? tMin(v) : null; if (v && m == null) { toast('Typ uren als 8:00 of 0800', true); render(); return; } await vkUrenstaat(k, x => { if (m == null) delete x.matMin[sl]; else x.matMin[sl] = m; }); return; }
+    if (d.ukx) { const p = String(d.ukx).split('|'), veld = p.pop(), i = +p.pop(), k = p.join('|'); await vkUrenstaat(k, x => { if (!x.extra[i]) return; x.extra[i][veld] = veld === 'oms' ? t.value : getal(t.value); }); return; }
     if (d.uk || d.ukd) { const [id, veld] = String(d.uk || d.ukd).split('|'); await ikZet(id, veld, t.value); return; }
     if (t.id === 'wbst') { ui.filter.status = t.value; render(); return; }
     if (t.id === 'wbmw') { ui.filter.mw = t.value; render(); return; }
