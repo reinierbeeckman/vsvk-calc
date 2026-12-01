@@ -373,3 +373,55 @@ update werkbon_registraties set
   vertrek_werk = eind_tijd - make_interval(mins => coalesce(reistijd_min, 0) - coalesce(reistijd_min, 0) / 2),
   terug = eind_tijd
 where vertrek is null and start_tijd is not null and eind_tijd is not null;
+
+-- Werkbonnen › Verkoop: stamgegevens voor bedragen (contract/uurloon/functie per medewerker, prijzen per machine),
+-- verkoop-uren en functie per werkbon, en de urenstaat per werkopdracht per dag (goedkeuren).
+create table if not exists planning_medewerker_contract (
+  medewerker_id text primary key,
+  contract varchar(20) not null default 'loondienst',
+  uurloon numeric(10,2),
+  functie_id integer references functies(id) on delete set null,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  constraint ck_planning_medewerker_contract check (contract in ('loondienst', 'nuluren', 'zzp')),
+  constraint ck_planning_medewerker_uurloon check (uurloon is null or uurloon between 0 and 1000)
+);
+create table if not exists materieel_prijs (
+  materieel_id uuid primary key references materieel(id) on delete cascade,
+  per varchar(5) not null default 'dag',
+  uurprijs numeric(10,2),
+  dagprijs numeric(10,2),
+  weekprijs numeric(10,2),
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  constraint ck_materieel_prijs_per check (per in ('uur', 'dag', 'week')),
+  constraint ck_materieel_prijs_bedrag check (
+    (uurprijs is null or uurprijs between 0 and 100000) and (dagprijs is null or dagprijs between 0 and 100000)
+    and (weekprijs is null or weekprijs between 0 and 100000))
+);
+alter table werkbon_registraties
+  add column if not exists verkoop_min integer,
+  add column if not exists functie_id integer;
+alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_verkoop;
+alter table werkbon_registraties add constraint ck_werkbon_registraties_verkoop check (verkoop_min is null or verkoop_min between 0 and 1440);
+create table if not exists urenstaten (
+  werkopdracht_id uuid not null references werkopdrachten(id) on delete cascade,
+  datum date not null,
+  status varchar(20) not null default 'open',
+  mat_min jsonb not null default '{}'::jsonb,
+  extra jsonb not null default '[]'::jsonb,
+  snapshot jsonb,
+  tot_verkoop numeric(12,2),
+  tot_inkoop numeric(12,2),
+  regie boolean,
+  goedgekeurd_op timestamptz,
+  goedgekeurd_door text,
+  proforma_id uuid,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  primary key (werkopdracht_id, datum),
+  constraint ck_urenstaten_status check (status in ('open', 'goedgekeurd'))
+);

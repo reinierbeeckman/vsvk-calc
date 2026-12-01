@@ -23,7 +23,8 @@ public sealed record WerkbonRegistratieResultDto(WerkbonRegistratieDto Registrat
 /// <summary>Overgetikte tijden voor Inkoop en de vaststelling. Tijden als op de klok; over middernacht loopt door.</summary>
 public sealed record WerkbonUrenDto(
   TimeOnly? Vertrek, TimeOnly? Aankomst, TimeOnly? VertrekWerk, TimeOnly? Terug,
-  int? InkoopMin, string? InkoopReden, DateTimeOffset? InkoopVastOp, string? InkoopVastDoor, int? InkoopVastMin);
+  int? InkoopMin, string? InkoopReden, DateTimeOffset? InkoopVastOp, string? InkoopVastDoor, int? InkoopVastMin,
+  int? VerkoopMin = null, int? FunctieId = null);
 
 /// <summary>Tijden wijzigen in Inkoop (volledige vervanging van deze velden).</summary>
 public sealed record WerkbonUrenWriteRequest(

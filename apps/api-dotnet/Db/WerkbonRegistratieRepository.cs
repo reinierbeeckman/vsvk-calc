@@ -43,7 +43,7 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
              r.overgenomen_door, r.overgenomen_op, r.origineel_start, r.origineel_eind,
              r.origineel_reistijd_min, r.origineel_pauze_min, r.version,
              r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden,
-             r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min
+             r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min, r.verkoop_min, r.functie_id
       from werkbonnen wb
       join inzet i on i.id = wb.inzet_id
       join klussen k on k.id = i.klus_id
@@ -92,7 +92,7 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     await using (var bestaand = new NpgsqlCommand("""
       select werkbon_id, start_tijd, eind_tijd, reistijd_min, pauze_min, opmerking, overgenomen_door, overgenomen_op,
              origineel_start, origineel_eind, origineel_reistijd_min, origineel_pauze_min, version,
-             vertrek, aankomst, vertrek_werk, terug, inkoop_min, inkoop_reden, inkoop_vast_op, inkoop_vast_door, inkoop_vast_min
+             vertrek, aankomst, vertrek_werk, terug, inkoop_min, inkoop_reden, inkoop_vast_op, inkoop_vast_door, inkoop_vast_min, verkoop_min, functie_id
       from werkbon_registraties where werkbon_id = @id
       """, connection, transaction))
     {
@@ -202,7 +202,7 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     await using (var lees = new NpgsqlCommand("""
       select werkbon_id, start_tijd, eind_tijd, reistijd_min, pauze_min, opmerking, overgenomen_door, overgenomen_op,
              origineel_start, origineel_eind, origineel_reistijd_min, origineel_pauze_min, version,
-             vertrek, aankomst, vertrek_werk, terug, inkoop_min, inkoop_reden, inkoop_vast_op, inkoop_vast_door, inkoop_vast_min
+             vertrek, aankomst, vertrek_werk, terug, inkoop_min, inkoop_reden, inkoop_vast_op, inkoop_vast_door, inkoop_vast_min, verkoop_min, functie_id
       from werkbon_registraties where werkbon_id = @id
       """, connection, transaction))
     {
@@ -280,7 +280,8 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     var vastOp = reader.IsDBNull(o + 19) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(o + 19);
     return new(reader.GetGuid(o), Tijd(1), Tijd(2), Getal(3), Getal(4), Tekst(5), extra, Tekst(6), op,
       op is null ? null : new WerkbonOrigineelDto(Tijd(8), Tijd(9), Getal(10), Getal(11)), reader.GetInt64(o + 12),
-      new WerkbonUrenDto(Tijd(13), Tijd(14), Tijd(15), Tijd(16), Getal(17), Tekst(18), vastOp, Tekst(20), Getal(21)));
+      new WerkbonUrenDto(Tijd(13), Tijd(14), Tijd(15), Tijd(16), Getal(17), Tekst(18), vastOp, Tekst(20), Getal(21),
+        Getal(22), Getal(23)));
   }
 
   private static async Task<Dictionary<Guid, List<WerkbonExtraDto>>> ExtraAsync(

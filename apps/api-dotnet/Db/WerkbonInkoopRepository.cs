@@ -13,7 +13,7 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
   private const string RegKolommen = """
     r.werkbon_id, r.start_tijd, r.eind_tijd, r.reistijd_min, r.pauze_min, r.opmerking, r.overgenomen_door, r.overgenomen_op,
     r.origineel_start, r.origineel_eind, r.origineel_reistijd_min, r.origineel_pauze_min, r.version,
-    r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden, r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min
+    r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden, r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min, r.verkoop_min, r.functie_id
     """;
 
   public async Task<WerkbonRegistratieMutatieResultaat> SaveUrenAsync(Guid werkbonId, long version, WerkbonUrenWriteRequest request,
