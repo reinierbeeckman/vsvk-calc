@@ -97,11 +97,12 @@
 #team-scherm .subnav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line)}
 #team-scherm .subnav button{font:400 11.5px var(--f-display);text-transform:uppercase;letter-spacing:.03em;padding:9px 12px;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);cursor:pointer;margin-bottom:-1px}
 #team-scherm .subnav button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--signal)}
-#team-scherm .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-#team-scherm .tile{background:var(--surface);border:1px solid var(--line);padding:10px 12px;display:grid;gap:2px;cursor:pointer;text-align:left;font:inherit;color:inherit}
-#team-scherm .tile small{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
-#team-scherm .tile b{font:600 22px var(--f-mono)}
-#team-scherm .tile[aria-pressed="true"]{border-color:var(--signal);box-shadow:inset 0 -3px 0 var(--signal)}
+#team-scherm .tiles{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:8px}
+#team-scherm .tile{display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-left:5px solid var(--signal);background:var(--surface);color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+#team-scherm .tile small{text-transform:uppercase;color:var(--muted);font-weight:700}
+#team-scherm .tile b{font:400 24px var(--f-display)}
+@media(max-width:900px){#team-scherm .tiles{grid-template-columns:1fr 1fr}}
+#team-scherm .tile[aria-pressed="true"]{border-color:var(--signal)}
 #team-scherm .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #team-scherm .filters input,#team-scherm .filters select{width:auto;min-width:160px}
 #team-scherm .chip.ws-open{border-color:var(--danger);color:var(--danger);background:var(--danger-soft)}
@@ -124,7 +125,7 @@
 #team-scherm i.sig.verlopen{background:var(--danger)}
 #team-scherm i.sig.binnenkort{background:var(--warn)}
 #team-scherm .warnbox .row{margin-top:6px}
-#team-scherm .tile.alert{border-color:var(--danger);box-shadow:inset 0 -3px 0 var(--danger)}
+#team-scherm .tile.alert{border-left-color:var(--danger)}
 #team-scherm .tile.alert b{color:var(--danger)}
 #team-scherm .tile.attn b{color:var(--warn)}
 #team-scherm .tgrid{border-collapse:separate;border-spacing:0;table-layout:fixed;width:calc(180px + 36px * 28)}
