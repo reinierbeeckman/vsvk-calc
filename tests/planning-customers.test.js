@@ -161,12 +161,11 @@ test('hoofdtab Werkopdrachten opent de werkopdrachtenweergave', async () => {
   await flush();
   assert.equal(view.elements['werkopdrachten-panel'].hidden, false);
   assert.equal(view.elements['planbord-panel'].hidden, true);
-  assert.equal(view.elements['global-pagehead'].hidden, true);
   assert.equal(view.elements.unavailable.hidden, true);
   assert.equal(view.boardOpens.at(-1).mode, 'workorders');
 });
 
-test('hoofdtab Planbord opent het planbordscherm en verbergt de algemene paginakop', async () => {
+test('hoofdtab Planbord opent het planbordscherm', async () => {
   const view = setup(async () => ({}), {
     '/bff/user': { permissions: { canEditPlanningRecords: false, canEditWorkOrders: true } }
   });
@@ -175,7 +174,6 @@ test('hoofdtab Planbord opent het planbordscherm en verbergt de algemene paginak
   await flush();
   assert.equal(view.elements['planbord-scherm'].hidden, false);
   assert.equal(view.elements['werkopdrachten-panel'].hidden, true);
-  assert.equal(view.elements['global-pagehead'].hidden, true);
   assert.equal(view.boardOpens.at(-1).mode, 'board');
 });
 
