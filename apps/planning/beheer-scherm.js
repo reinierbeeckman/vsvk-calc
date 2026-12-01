@@ -112,7 +112,10 @@
     <div class="row"><button class="btn" data-act="vestsave" disabled title="Vestigingen beheer je in Calculatie & offerte">Vestigingen opslaan</button><span class="hint">Vestigingen (met adres, KvK en bankgegevens) beheer je in Calculatie &amp; offerte; hier zie je de lijst.</span></div>
     <h3>Vaardigheden in de skillmatrix</h3>
     <label class="f">Eén per regel<textarea id="set_skills" rows="7"${dis}>${esc(s.vaardigheden.join('\n'))}</textarea></label>
-    <div class="row"><button class="btn" data-act="skillsave"${dis}>Vaardigheden opslaan</button></div></div>
+    <div class="row"><button class="btn" data-act="skillsave"${dis}>Vaardigheden opslaan</button></div>
+    <h3>Materieelcategorieën</h3>
+    <label class="f">Eén per regel, in deze volgorde<textarea id="set_matcat" rows="5"${dis}>${esc((s.materieelcategorieen || []).join('\n'))}</textarea></label>
+    <div class="row"><button class="btn" data-act="matcatsave"${dis}>Materieelcategorieën opslaan</button><span class="hint">Werkopdrachten vragen materieel per categorie (Wie &amp; wat nodig, drukte en voorstellen op het planbord). Een regel overschrijven is hernoemen. Machines deel je in bij Lijsten › Materieel.</span></div></div>
   <div class="fsec"><h3>Reistijd</h3>
     <div class="fg" style="max-width:420px"><label class="f">Standaard reistijd heen (min)<input type="number" class="num" id="set_rh" data-setmin="reisHeenMin" min="0" max="600" step="5" value="${esc(s.reisHeenMin)}"${dis}></label><label class="f">Standaard reistijd terug (min)<input type="number" class="num" id="set_rt" data-setmin="reisTerugMin" min="0" max="600" step="5" value="${esc(s.reisTerugMin)}"${dis}></label></div>
     <p class="hint">Wordt vooringevuld bij een nieuwe werkopdracht. Heb je eerder voor dezelfde klant gereden, dan wordt die reistijd gebruikt.</p></div>
@@ -191,6 +194,21 @@
         try {
           st.inst = await ctx.request('/api/planning/instellingen/vaardigheden', json('PUT', { namen }, st.inst.version));
           st.conflict = null; toast('Vaardigheden opgeslagen');
+        } catch (reason) {
+          if (reason.status === 409) toast(reason.message, true);
+          else await opslagFout(reason, opslaan);
+        }
+        render();
+      };
+      await opslaan(); return;
+    }
+    if (a === 'matcatsave') {
+      const namen = [...new Set((document.getElementById('set_matcat')?.value || '').split('\n').map(s => s.trim()).filter(Boolean))];
+      if (!namen.length) { toast('Minimaal één categorie', true); return; }
+      const opslaan = async () => {
+        try {
+          st.inst = await ctx.request('/api/planning/instellingen/materieelcategorieen', json('PUT', { namen }, st.inst.version));
+          st.conflict = null; toast('Materieelcategorieën opgeslagen');
         } catch (reason) {
           if (reason.status === 409) toast(reason.message, true);
           else await opslagFout(reason, opslaan);

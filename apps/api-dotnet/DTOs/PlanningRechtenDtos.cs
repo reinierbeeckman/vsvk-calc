@@ -20,10 +20,13 @@ public sealed record PlanningToeslagDto(string Id, string Naam, decimal Verkoop,
 public sealed record PlanningInstellingenDto(
   int ReisHeenMin, int ReisTerugMin, decimal OpslagInhuur, decimal OpslagInkoop, decimal VroegKorting,
   int VroegDagen, decimal LoonOpslag, bool TarievenOpBon, bool ContactOpBon, List<PlanningToeslagDto> Toeslagen,
-  List<string> Vaardigheden, List<string> Vestigingen, long Version);
+  List<string> Vaardigheden, List<string> Vestigingen, long Version, List<string> Materieelcategorieen);
 
 public sealed record PlanningInstellingenWriteRequest(
   int ReisHeenMin, int ReisTerugMin, decimal OpslagInhuur, decimal OpslagInkoop, decimal VroegKorting,
   int VroegDagen, decimal LoonOpslag, bool TarievenOpBon, bool ContactOpBon, List<PlanningToeslagDto>? Toeslagen);
 
 public sealed record PlanningVaardighedenWriteRequest(List<string>? Namen);
+
+/// <summary>Materieelcategorieën in volgorde, één per regel zoals op het scherm.</summary>
+public sealed record PlanningMaterieelcategorieenWriteRequest(List<string>? Namen);

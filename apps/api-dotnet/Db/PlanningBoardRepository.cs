@@ -38,7 +38,7 @@ public sealed class PlanningBoardRepository(
                   assignment.Werkbon.GewijzigdNaUitgifte, assignment.Werkbon.UitgereiktOp,
                   assignment.Werkbon.BinnenOp) : null)).ToList(),
             job.Behoeften.OrderBy(need => need.Id)
-              .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort)).ToList(),
+              .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId)).ToList(),
             job.Datum, job.ReisHeen, job.ReisTerug,
             job.MaterieelInzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
               .OrderBy(assignment => assignment.Datum)
@@ -56,10 +56,10 @@ public sealed class PlanningBoardRepository(
         order.Ordernummers.OrderBy(item => item.Sorteervolgorde).Select(item => item.Nummer).ToList(),
         order.Klussen.Where(job => job.Sorteervolgorde == 0).SelectMany(job => job.Behoeften)
           .Where(need => need.Soort == "mens")
-          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens")).ToList(),
+          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
         order.Klussen.Where(job => job.Sorteervolgorde == 0).SelectMany(job => job.Behoeften)
           .Where(need => need.Soort == "materieel")
-          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel")).ToList(),
+          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId)).ToList(),
         order.Materialen.Select(item => new PlanningWorkMaterialWriteDto(
           item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid)).ToList()))
       .ToListAsync(cancellationToken);
@@ -111,12 +111,13 @@ public sealed class PlanningBoardRepository(
       .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
     var functions = await context.PlanningFuncties.AsNoTracking().Where(item => item.Aan)
       .OrderBy(item => item.Naam).Select(item => item.Naam).ToListAsync(cancellationToken);
-    var equipmentTypes = await context.MaterieelGroepen.AsNoTracking().OrderBy(item => item.Omschrijving)
-      .Select(item => new PlanningMaterialLookupDto(item.Id, item.Omschrijving)).ToListAsync(cancellationToken);
+    // "Types" in Wie & wat nodig zijn de materieelcategorieën (hoofdindeling), niet de materieelgroepen uit de import.
+    var equipmentTypes = await context.MaterieelCategorieen.AsNoTracking().OrderBy(item => item.Volgorde).ThenBy(item => item.Naam)
+      .Select(item => new PlanningMaterialLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
     var equipment = await context.MaterieelItems.AsNoTracking()
       .OrderBy(item => item.Omschrijving)
       .Select(item => new PlanningEquipmentLookupDto(
-        item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId))
+        item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId, item.MaterieelCategorieId))
       .ToListAsync(cancellationToken);
     var articles = await context.Artikelen.AsNoTracking().Where(item => item.Actief)
       .OrderBy(item => item.Naam).Select(item => new PlanningArticleLookupDto(
@@ -393,6 +394,7 @@ public sealed class PlanningBoardRepository(
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Aantal = need.Aantal, Rol = need.Rol, Skill = need.Skill,
           Soort = need.Soort, MaterieelId = need.MaterieelId, MaterieelGroepId = need.MaterieelGroepId,
+          MaterieelCategorieId = need.MaterieelCategorieId,
           LosseVerhuur = need.LosseVerhuur
         });
       foreach (var assignmentRequest in jobRequest.Inzetten!)
@@ -445,7 +447,7 @@ public sealed class PlanningBoardRepository(
       needsTemplate.AddRange((request.Materieel ?? []).Select(need => new KlusBehoefte
       {
         Id = Guid.NewGuid(), Aantal = need.Aantal, MaterieelId = need.MaterieelId,
-        MaterieelGroepId = need.MaterieelGroepId,
+        MaterieelGroepId = need.MaterieelGroepId, MaterieelCategorieId = need.MaterieelCategorieId,
         Rol = need.Type, LosseVerhuur = need.LosseVerhuur, Soort = "materieel"
       }));
       var services = request.Diensten is { Count: > 0 }
@@ -471,7 +473,8 @@ public sealed class PlanningBoardRepository(
           {
             Id = Guid.NewGuid(), KlusId = job.Id, Aantal = sourceNeed.Aantal,
             Rol = sourceNeed.Rol, Skill = sourceNeed.Skill, MaterieelId = sourceNeed.MaterieelId,
-            MaterieelGroepId = sourceNeed.MaterieelGroepId, LosseVerhuur = sourceNeed.LosseVerhuur,
+            MaterieelGroepId = sourceNeed.MaterieelGroepId, MaterieelCategorieId = sourceNeed.MaterieelCategorieId,
+            LosseVerhuur = sourceNeed.LosseVerhuur,
             Soort = sourceNeed.Soort
           });
         order.Klussen.Add(job);

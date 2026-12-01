@@ -44,7 +44,9 @@ test('opslaan stuurt klussen: [] zodat de API de klussen genereert en bestaande 
   assert.equal(out.werkInhoud, 'Inhoud');
   assert.deepEqual(plain(out.ordernummers), ['A1']);
   assert.equal(out.behoeften[0].rol, 'Vakman');
-  assert.equal(out.materieel[0].materieelGroepId, 'g1');
+  // materieelTypes zijn materieelcategorieën: Graafmachine wordt opgeslagen op de categorie, niet op een groep
+  assert.equal(out.materieel[0].materieelCategorieId, 'g1');
+  assert.equal(out.materieel[0].materieelGroepId, null);
   assert.match(out.kleur, /^#[0-9a-f]{6}$/i);
 });
 
@@ -78,4 +80,15 @@ test('lijstregel bepaalt status en bezetting uit de tijdlijn', () => {
   const item = { id: 'w1', nummer: 'WO-26-0001', klantNaam: 'K', kop: 'x', startDatum: '2026-12-01', eindDatum: '2026-12-01', dagen: { '2026-12-01': { nodig: 3, bezet: 1 } }, bonnen: 0 };
   const r = m.lijstRegel(item, detail, refs);
   assert.equal(r.st, 'deels'); assert.equal(r.open, 2); assert.equal(r.vestiging, 'VSVK Pijnacker BV');
+});
+
+test('oude materieelbehoefte op een groep blijft staan tot hij een categorie krijgt', () => {
+  const oud = { ...detail, materieel: [{ aantal: 2, rol: 'Kranen (oud)', materieelGroepId: 'oudeGroep', materieelCategorieId: null, losseVerhuur: false }] };
+  const out = m.naarApi(m.uitApi(oud, refs), refs);
+  assert.equal(out.materieel[0].type, 'Kranen (oud)');
+  assert.equal(out.materieel[0].materieelGroepId, 'oudeGroep');
+  assert.equal(out.materieel[0].materieelCategorieId, null);
+  const nieuw = { ...detail, materieel: [{ aantal: 1, rol: 'Graafmachine', materieelGroepId: null, materieelCategorieId: 'g1', losseVerhuur: false }] };
+  const uit = m.naarApi(m.uitApi(nieuw, refs), refs);
+  assert.equal(uit.materieel[0].materieelCategorieId, 'g1');
 });

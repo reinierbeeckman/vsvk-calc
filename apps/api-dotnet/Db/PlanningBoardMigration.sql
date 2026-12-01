@@ -317,3 +317,36 @@ create table if not exists werkbon_registratie_extra (
   eenheid varchar(30) not null default '',
   primary key (werkbon_id, volgorde)
 );
+
+-- Materieelcategorieën: hoofdindeling voor de planning (Wie & wat nodig, drukte, voorstellen op het planbord).
+-- Een machine kan optioneel aan één categorie hangen; de materieelgroep uit de import blijft als detail bestaan.
+create table if not exists materieelcategorie (
+  id uuid primary key default gen_random_uuid(),
+  naam varchar(100) not null,
+  volgorde integer not null default 0,
+  constraint ck_materieelcategorie_naam check (btrim(naam) <> '' and naam = btrim(naam))
+);
+create unique index if not exists ux_materieelcategorie_naam on materieelcategorie (lower(naam));
+insert into materieelcategorie (naam, volgorde)
+select v.naam, v.volgorde from (values ('Aanhanger', 0), ('Graafmachine', 1), ('Klein materieel', 2), ('Voertuig', 3)) as v(naam, volgorde)
+where not exists (select 1 from materieelcategorie);
+
+alter table materieel add column if not exists materieelcategorie_id uuid references materieelcategorie(id) on delete set null;
+create index if not exists ix_materieel_materieelcategorie on materieel(materieelcategorie_id);
+alter table klus_behoeften add column if not exists materieelcategorie_id uuid references materieelcategorie(id) on delete restrict;
+
+-- Bestaande behoeften op een materieelgroep omzetten zodra alle machines van die groep in één categorie zitten.
+-- (Dezelfde omzetting draait opnieuw na het indelen van materieel; de versie van de werkopdracht gaat mee omhoog.)
+with groep as (
+  select m.materieelgroep_id as groep_id, (array_agg(distinct m.materieelcategorie_id))[1] as categorie_id
+  from materieel m where m.materieelgroep_id is not null
+  group by m.materieelgroep_id
+  having count(*) = count(m.materieelcategorie_id) and count(distinct m.materieelcategorie_id) = 1
+), omgezet as (
+  update klus_behoeften kb set materieelcategorie_id = groep.categorie_id, rol = c.naam
+  from groep join materieelcategorie c on c.id = groep.categorie_id
+  where kb.soort = 'materieel' and kb.materieelcategorie_id is null and kb.materieelgroep_id = groep.groep_id
+  returning kb.klus_id
+)
+update werkopdrachten wo set version = wo.version + 1
+where wo.id in (select k.werkopdracht_id from klussen k join omgezet on omgezet.klus_id = k.id);

@@ -126,6 +126,18 @@ public static class PlanningRechtenEndpoints
     }).WithSummary("Vaardigheden in de skillmatrix vervangen met If-Match")
       .Produces<PlanningInstellingenDto>(200).Produces(400).Produces(401).Produces(403).Produces(409).Produces(412).Produces(428);
 
+    group.MapPut("/instellingen/materieelcategorieen", async (PlanningMaterieelcategorieenWriteRequest request,
+      ClaimsPrincipal user, HttpContext http, PlanningInstellingenRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!VsvkRoles.HasPlanningRecht(user, "l.instellingen", PlanningNiveau.Bewerk)) return Results.Forbid();
+      var precondition = ReadIfMatch(http.Request);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      var result = await repository.SaveMaterieelcategorieenAsync(request.Namen ?? [], precondition.Version!.Value,
+        Actor(user), cancellationToken);
+      return InstellingenResultaat(result, http);
+    }).WithSummary("Materieelcategorieën vervangen (volgorde, hernoemen) met If-Match")
+      .Produces<PlanningInstellingenDto>(200).Produces(400).Produces(401).Produces(403).Produces(409).Produces(412).Produces(428);
+
     return app;
   }
 
@@ -166,7 +178,7 @@ public static class PlanningRechtenEndpoints
       case PlanningInstellingenMutatie.Conflict:
         return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
       case PlanningInstellingenMutatie.InGebruik:
-        return Results.Conflict("Nog in gebruik bij medewerkers, haal deze eerst bij hen weg: " +
+        return Results.Conflict("Nog in gebruik (bij medewerkers, machines of werkopdrachten), haal dit eerst daar weg: " +
           string.Join(", ", result.InGebruik ?? []) + ".");
       default:
         return Results.BadRequest("Controleer de invoer.");

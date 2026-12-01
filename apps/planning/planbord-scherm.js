@@ -171,7 +171,8 @@
             String(skill).toLocaleLowerCase() === String(regel.behoefte.skill).toLocaleLowerCase()));
       }
       return (!regel.behoefte.materieelId || regel.behoefte.materieelId === resource.id)
-        && (!regel.behoefte.materieelGroepId || regel.behoefte.materieelGroepId === resource.materieelGroepId);
+        && (regel.behoefte.materieelCategorieId ? regel.behoefte.materieelCategorieId === resource.materieelCategorieId
+          : !regel.behoefte.materieelGroepId || regel.behoefte.materieelGroepId === resource.materieelGroepId);
     };
     for (const resource of resources || []) {
       const key = (resource.soort || '') + ':' + resource.id;
@@ -254,7 +255,7 @@
         ctx.request('/api/planning/medewerkers').catch(() => [])
       ]);
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
-      data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, type: (data.types.find(t => t.id === m.groepId) || {}).naam || '', code: '' }));
+      data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, categorieId: m.categorieId, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
       data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '' })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;

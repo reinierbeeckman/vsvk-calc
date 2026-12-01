@@ -242,10 +242,11 @@ public static class PlanningBoardEndpoints
           item.Klussen.Select(job => job.BenodigdeMedewerkers).Max(),
           item.Klussen.SelectMany(job => job.Behoeften)
             .Where(need => need.Soort == "mens").Select(need => new PlanningJobNeedDto(
-              need.Aantal, need.Rol, need.Skill, null, false, null, "mens")).ToList(),
+              need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
           item.Klussen.SelectMany(job => job.Behoeften)
             .Where(need => need.Soort == "materieel").Select(need => new PlanningJobNeedDto(
-              need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel")).ToList()))
+              need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel",
+              need.MaterieelCategorieId)).ToList()))
         .ToListAsync(cancellationToken)))
       .WithSummary("Laatste vier werkopdrachten van klant voor snel starten ophalen")
       .Produces<List<PlanningRecentWorkOrderDto>>(200).Produces(401).Produces(403);
@@ -282,17 +283,53 @@ public static class PlanningBoardEndpoints
           ? (available == 0 ? "Vol" : "Rustig") : worst >= available ? "Vol" : worst >= .7m * available ? "Druk" : "Rustig";
         peopleResults.Add(new(grouped.Key, worst, available, label, worstDay));
       }
+      // Materieel per categorie: per werkdag de vrije machines in de categorie (actief, keuring geldig, niet de hele
+      // dag afwezig) tegenover wat andere opdrachten die dag al vragen plus deze opdracht. De krapste dag telt.
       var materialResults = new List<PlanningCapacityItemDto>();
       foreach (var grouped in (request.Materieel ?? []).GroupBy(item => item.Type ?? "Materieel"))
       {
-        var groupId = grouped.Select(item => item.MaterieelGroepId).FirstOrDefault();
-        var available = groupId is { } id
-          ? await db.MaterieelItems.AsNoTracking().CountAsync(item => item.MaterieelGroepId == id, cancellationToken)
-          : 0;
-        var requested = grouped.Sum(item => item.Aantal);
-        materialResults.Add(new(grouped.Key, requested, available,
-          requested > available ? "Overvraagd" : available == 0 || requested >= available ? "Vol"
-            : requested >= .7m * available ? "Druk" : "Rustig", days.FirstOrDefault()));
+        var categoryId = grouped.Select(item => item.MaterieelCategorieId).FirstOrDefault(item => item.HasValue);
+        var requestedNow = grouped.Sum(item => item.Aantal);
+        if (categoryId is not { } category)
+        {
+          materialResults.Add(new(grouped.Key, requestedNow, 0, requestedNow > 0 ? "Overvraagd" : "Rustig", null));
+          continue;
+        }
+        var machines = await db.MaterieelItems.AsNoTracking()
+          .Where(item => item.IsActive && item.MaterieelCategorieId == category)
+          .Select(item => new { item.Id, item.KeuringGeldigTot }).ToListAsync(cancellationToken);
+        var machineIds = machines.Select(item => item.Id).ToList();
+        var firstDay = days.Count > 0 ? days[0] : request.Van;
+        var lastDay = days.Count > 0 ? days[^1] : request.Tot;
+        var absences = await db.Afwezigheden.AsNoTracking()
+          .Where(item => item.Soort == "mat" && item.HeleDag && item.MaterieelId.HasValue &&
+            machineIds.Contains(item.MaterieelId.Value) && item.Van <= lastDay && item.Tot >= firstDay)
+          .Select(item => new { MaterieelId = item.MaterieelId!.Value, item.Van, item.Tot }).ToListAsync(cancellationToken);
+        var requestedByDay = await db.Klussen.AsNoTracking()
+          .Where(job => job.Datum >= firstDay && job.Datum <= lastDay && job.Werkopdracht.Geannuleerd == false)
+          .SelectMany(job => job.Behoeften
+            .Where(need => need.Soort == "materieel" && need.MaterieelCategorieId == category)
+            .Select(need => new { job.Datum, need.Aantal }))
+          .GroupBy(item => item.Datum).Select(item => new { Datum = item.Key, Aantal = item.Sum(x => x.Aantal) })
+          .ToDictionaryAsync(item => item.Datum, item => item.Aantal, cancellationToken);
+        int? worstOver = null;
+        var worstRequested = requestedNow;
+        var worstAvailable = machines.Count;
+        DateOnly? worstDay = null;
+        foreach (var day in days)
+        {
+          var free = machines.Count(machine =>
+            (!machine.KeuringGeldigTot.HasValue || machine.KeuringGeldigTot.Value >= day) &&
+            !absences.Any(absence => absence.MaterieelId == machine.Id && absence.Van <= day && absence.Tot >= day));
+          var requested = (requestedByDay.TryGetValue(day, out var other) ? other : 0) + requestedNow;
+          if (worstOver is null || free - requested < worstOver)
+          {
+            worstOver = free - requested; worstRequested = requested; worstAvailable = free; worstDay = day;
+          }
+        }
+        var label = worstRequested > worstAvailable ? "Overvraagd" : worstRequested == 0 ? "Rustig"
+          : worstRequested >= worstAvailable ? "Vol" : worstRequested >= .7m * worstAvailable ? "Druk" : "Rustig";
+        materialResults.Add(new(grouped.Key, worstRequested, worstAvailable, label, days.Count > 1 ? worstDay : null));
       }
       return Results.Ok(new PlanningWorkOrderCapacityDto(peopleResults, materialResults,
         peopleResults.OrderByDescending(item => item.Beschikbaar == 0 ? double.MaxValue : (double)item.Gevraagd / item.Beschikbaar)

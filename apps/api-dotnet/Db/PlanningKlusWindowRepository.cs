@@ -16,7 +16,14 @@ public sealed class PlanningKlusWindowRepository(
 
   private sealed record EquipmentRow(
     Guid Id, string Naam, string Code, Guid? GroepId, string? Type,
-    Guid? VestigingId, DateOnly? KeuringTot, bool Actief);
+    Guid? VestigingId, DateOnly? KeuringTot, bool Actief, Guid? CategorieId, string? Categorie);
+
+  /// <summary>Past een machine bij de behoefte? Categorie gaat voor; oude behoeften op een groep blijven op de groep.</summary>
+  private static bool PastBij(PlanningJobNeedDto need, EquipmentRow item) =>
+    (!need.MaterieelId.HasValue || need.MaterieelId == item.Id) &&
+    (need.MaterieelCategorieId.HasValue
+      ? need.MaterieelCategorieId == item.CategorieId
+      : !need.MaterieelGroepId.HasValue || need.MaterieelGroepId == item.GroepId);
 
   private sealed record AbsenceRow(
     Guid Id, string Soort, Guid? MedewerkerId, Guid? MaterieelId, string Type,
@@ -472,7 +479,8 @@ public sealed class PlanningKlusWindowRepository(
         item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel",
         item.Kenteken ?? item.Serienummer ?? item.Id.ToString(),
         item.MaterieelGroepId, item.MaterieelGroep == null ? null : item.MaterieelGroep.Omschrijving,
-        item.StandplaatsId, item.KeuringGeldigTot, item.IsActive))
+        item.StandplaatsId, item.KeuringGeldigTot, item.IsActive,
+        item.MaterieelCategorieId, item.MaterieelCategorie == null ? null : item.MaterieelCategorie.Naam))
       .ToListAsync(cancellationToken);
 
   private static List<PlanningKlusWindowNeedDto> BuildNeeds(
@@ -497,18 +505,16 @@ public sealed class PlanningKlusWindowRepository(
         {
           var item = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
           if (item is null || filled.Count >= count) continue;
-          var matches = (!need.MaterieelId.HasValue || need.MaterieelId == item.Id) &&
-            (!need.MaterieelGroepId.HasValue || need.MaterieelGroepId == item.GroepId);
+          var matches = PastBij(need, item);
           var inspectionValid = !item.KeuringTot.HasValue || item.KeuringTot.Value >= date;
           if (matches && inspectionValid && used.Add("mat:" + item.Id))
-            filled.Add(new(item.Id, item.Code + " " + item.Naam, item.Type, null));
+            filled.Add(new(item.Id, item.Code + " " + item.Naam, item.Categorie ?? item.Type, null));
         }
         var suggestions = equipment.Where(item => item.Actief &&
             (!item.KeuringTot.HasValue || item.KeuringTot.Value >= date) &&
             !assignedEquipmentIds.Contains(item.Id) &&
             !used.Contains("mat:" + item.Id) &&
-            (!need.MaterieelId.HasValue || need.MaterieelId == item.Id) &&
-            (!need.MaterieelGroepId.HasValue || need.MaterieelGroepId == item.GroepId))
+            PastBij(need, item))
           .Select(item => new
           {
             Item = item,
@@ -522,7 +528,7 @@ public sealed class PlanningKlusWindowRepository(
           .OrderByDescending(item => item.Branch).ThenBy(item => item.Absence is not null)
           .ThenBy(item => item.Busy).ThenBy(item => item.Item.Code, StringComparer.Ordinal)
           .Take(8).Select(item => new PlanningKlusWindowResourceDto(
-            item.Item.Id, item.Item.Code + " " + item.Item.Naam, item.Item.Type,
+            item.Item.Id, item.Item.Code + " " + item.Item.Naam, item.Item.Categorie ?? item.Item.Type,
             item.Absence?.Type ?? (item.Busy ? "in gebruik" : null))).ToList();
         result.Add(new("materieel", need.Rol ?? need.Skill ?? need.MaterieelId?.ToString() ?? need.MaterieelGroepId?.ToString() ?? "Materieel",
           count, filled.Count(item => !item.PastNiet), filled, suggestions));
