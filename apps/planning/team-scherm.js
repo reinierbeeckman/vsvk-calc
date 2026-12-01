@@ -218,11 +218,14 @@
         const st = keurStatus(r.keuringStatus || (r.keuringTot ? '' : 'geen'));
         certs = `<div class="crow"><label>Keuring geldig tot</label><input type="date" id="kk_keuring" data-kf="keuring" value="${esc(r.keuringTot || '')}" ${dis}><span class="cd ${st}">${{ verlopen: 'verlopen', binnenkort: 'binnenkort', ok: 'geldig', geen: 'geen datum' }[st]}</span></div>`;
       } else {
-        const alle = model.certs?.skills || (r.skills || []).map(s => s.naam);
-        certs = alle.map(sk => {
+        /* alleen wat de medewerker heeft; met bewerkrecht kun je via de keuzelijst een certificaat toevoegen */
+        const alle = model.certs?.skills || (r.skills || []).map(s => s.naam), eigen = (r.skills || []).map(s => s.naam);
+        const heeft = [...alle.filter(sk => eigen.includes(sk)), ...eigen.filter(sk => !alle.includes(sk))], rest = alle.filter(sk => !eigen.includes(sk));
+        certs = heeft.map(sk => {
           const s = (r.skills || []).find(x => x.naam === sk), has = !!s, dt = s?.geldigTot || '', st = s?.status || 'geen';
           return `<div class="crow"><label><input type="checkbox" data-kcs="${esc(sk)}" ${has ? 'checked' : ''} ${dis}>${esc(sk)}</label><input type="date" data-kcd="${esc(sk)}" value="${esc(dt)}" ${has && can.certEdit ? '' : 'disabled'} aria-label="Vervaldatum ${esc(sk)}"><span class="cd ${has ? esc(st) : ''}">${has ? CERT_LABEL[st] || '' : ''}</span></div>`;
-        }).join('') || '<p class="hint">Er zijn nog geen vaardigheden vastgelegd.</p>';
+        }).join('') || '<p class="hint">Geen vaardigheden of certificaten.</p>';
+        if (can.certEdit && rest.length) certs += `<div class="crow"><label for="kk_nieuw">Toevoegen</label><select id="kk_nieuw" data-kca="1" aria-label="Certificaat toevoegen" style="grid-column:2/4"><option value="">Kies een vaardigheid of certificaat…</option>${rest.map(sk => `<option>${esc(sk)}</option>`).join('')}</select></div>`;
       }
     }
     const afws = (r.afwezigheden || []).slice().sort((a, b) => String(a.van).localeCompare(String(b.van)));
@@ -507,6 +510,7 @@
   function onChange(e) {
     const t = e.target, d = t.dataset;
     if (d.setnum) { signaalDagenOpslaan(t); return; }
+    if (kaart && d.kca) { if (t.value) kaartCertOpslaan(t.value, 'heeft', true); return; }
     if (kaart && d.kcs) { kaartCertOpslaan(d.kcs, 'heeft', t.checked); return; }
     if (kaart && d.kcd) { kaartCertOpslaan(d.kcd, 'datum', t.value); return; }
     if (kaart && d.kf === 'keuring') { kaartKeuringOpslaan(t.value); return; }
