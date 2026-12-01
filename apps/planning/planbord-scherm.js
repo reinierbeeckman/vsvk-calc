@@ -1614,6 +1614,8 @@
     if (config.date) ui.week = false;
     render();
     await laad();
+    /* vanuit Werkbonnen (bediener ontbreekt / vervanger kiezen): open meteen de snelkaart van die klus */
+    if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); } }
   }
 
   window.VsvkPlanbord = {

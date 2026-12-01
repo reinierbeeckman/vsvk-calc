@@ -355,3 +355,9 @@
 #werkbonnen-scherm .paper table.ploeg tr.jij td{font-weight:700}
 #werkbonnen-scherm .paper table.ploeg td.tel a{color:inherit;text-decoration:none;font-family:var(--f-mono,monospace)}
 #werkbonnen-scherm .paper table.ploeg td small{font-weight:400;color:var(--muted,#5d5a54)}
+
+/* bediener / ziek (uit het klantprototype) */
+#werkbonnen-scherm .chip.wbv-mist{background:var(--signal,#ff4e02);border-color:var(--signal,#ff4e02);color:#fff}
+#werkbonnen-scherm .wbkoppel{margin-left:6px}
+#werkbonnen-scherm .wbwijz.wbmist{border-color:var(--signal,#ff4e02);color:inherit}
+#werkbonnen-scherm tr.wbgeblokt td{opacity:.92}

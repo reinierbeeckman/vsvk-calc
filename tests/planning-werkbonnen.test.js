@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const window = {};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/bediener.js'), 'utf8'), { window, Date, Math });
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8'),
   { window, document: { querySelector: () => null }, console, Date, Math, JSON, Promise, setTimeout, clearTimeout, encodeURIComponent });
 const m = window.VsvkWerkbonnen.model;
@@ -135,4 +136,12 @@ test('bekijk-popup heeft Status, WhatsApp, Uren invullen en Download PDF zoals h
   m.ui.view = 'alle';
   assert.doesNotMatch(m.modalHTML(), /Uren invullen/);
   m.ui.modal = null; m.data.dig = new Map();
+});
+
+test('bediener ontbreekt: materieel zonder bediener op de klus blokkeert, losse verhuur niet', () => {
+  const B = window.VsvkBediener;
+  const job = { id: 'k1', datum: '2026-12-01', inzetten: [{ medewerkerId: 'm1', datum: '2026-12-01' }], materieelInzetten: [{ materieelId: 'x1', materieel: 'Kraan', datum: '2026-12-01' }, { materieelId: 'x2', materieel: 'Dumper', datum: '2026-12-01', medewerkerId: 'm1' }] };
+  assert.deepEqual(B.ontbreekt({}, job, new Map()).map(x => x.naam), ['Kraan']);
+  assert.equal(B.ontbreekt({ materieel: [{ materieelId: 'x1', losseVerhuur: true }] }, job, new Map()).length, 0);
+  assert.equal(B.tekst([{ naam: 'Kraan' }]), 'Bediener ontbreekt: Kraan');
 });

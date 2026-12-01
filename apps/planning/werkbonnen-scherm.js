@@ -55,7 +55,33 @@
     view: 'alle', dag: null, filter: { status: '', mw: '', q: '' }, sel: new Set(), printSel: new Set(), printSelDag: '',
     scanLog: [], busy: false, modal: null, fout: '', loading: false
   };
-  const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map(), tel: new Map() };
+  const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map(), groepen: new Map(), mist: new Map(), bonKlus: new Map(), afw: [], tel: new Map() };
+  /* bediener bij materieel: zonder bediener geen werkbonnen voor die klus (zie planning/bediener.js) */
+  function bedienerStand(orders) {
+    data.mist = new Map(); data.bonKlus = new Map();
+    for (const o of orders || []) for (const j of o.klussen || []) {
+      const mist = window.VsvkBediener.ontbreekt(o, j, data.groepen);
+      if (mist.length) data.mist.set(j.id, mist);
+      for (const i of j.inzetten || []) if (i.werkbon && i.werkbon.nummer) data.bonKlus.set(i.werkbon.nummer, { klusId: j.id, datum: j.datum || String(i.datum).slice(0, 10), mwId: i.medewerkerId || null });
+    }
+  }
+  /* afwezigheid (ziek, verlof …) uit /planbord/beschikbaarheid: medewerker `wie`, hele dag of deel van de dag */
+  const afwOp = (mwId, datum) => data.afw.find(a => a.soort !== 'materieel' && a.wie === mwId && a.van <= datum && (a.tot || a.van) >= datum && a.hele !== false) || null;
+  const klusVan = r => r._nieuw ? { klusId: r.klusId, datum: r.datum, mwId: r.mwId } : data.bonKlus.get(r.nummer) || null;
+  const mistVan = r => { const k = klusVan(r); return (k && data.mist.get(k.klusId)) || []; };
+  /* zieke medewerker: zijn bon wordt pas gemaakt of geprint als een collega zijn plek heeft overgenomen */
+  const ziekVan = r => { const k = klusVan(r); return k && k.mwId ? afwOp(k.mwId, r.datum) : null; };
+  const geblokt = r => mistVan(r).length > 0 || !!ziekVan(r);
+  const redenVan = r => ziekVan(r) ? r.mw + ' is ' + String(ziekVan(r).type || 'afwezig').toLowerCase() + ' gemeld · kies een collega, die neemt deze bon over' : window.VsvkBediener.tekst(mistVan(r)) + ' · eerst koppelen, daarna kun je deze bon maken of printen';
+  const mistChip = r => ziekVan(r) ? `<span class="chip wbv-mist" title="${esc(redenVan(r))}">${esc(String(ziekVan(r).type || 'afwezig').toLowerCase())} · vervangen</span>` : `<span class="chip wbv-mist" title="${esc(window.VsvkBediener.tekst(mistVan(r)))}. Eerst koppelen op het planbord.">bediener ontbreekt</span>`;
+  const koppelKnop = r => { const k = klusVan(r), z = ziekVan(r); return `<button class="btn sm wbkoppel" data-act="naarpb" data-k="${esc(k.klusId)}" data-d="${esc(k.datum)}" title="Open deze klus op het planbord">${z ? 'Vervanger kiezen' : 'Koppelen'}</button>`; };
+  const mistRegel = r => geblokt(r) ? `<div class="wbwijz wbmist">⚠ ${esc(redenVan(r))} ${koppelKnop(r)}</div>` : '';
+  function meldGeblokt(rijen) {
+    const ziek = rijen.filter(ziekVan), bed = rijen.filter(r => !ziekVan(r));
+    const namen = [...new Set(bed.flatMap(r => mistVan(r).map(s => s.naam)))];
+    const delen = [ziek.length ? 'ziek gemeld: ' + [...new Set(ziek.map(r => r.mw))].join(', ') + ' (kies eerst een vervanger)' : '', bed.length ? 'bediener ontbreekt bij ' + namen.join(', ') : ''].filter(Boolean);
+    toast(rijen.length + ' bon' + (rijen.length === 1 ? '' : 'nen') + ' overgeslagen · ' + delen.join(' · ') + '.', true);
+  }
   let ctx = null, loadSeq = 0, toastTimer = null;
 
   function toast(tekst, slecht) {
@@ -140,7 +166,7 @@
       for (const j of o.klussen || []) for (const i of j.inzetten || []) {
         if (i.werkbon) continue;
         uit.push({
-          _nieuw: true, id: 'n' + j.id + i.id, key: j.id + '|' + i.id, orderId: o.id, klusId: j.id, inzetId: i.id,
+          _nieuw: true, id: 'n' + j.id + i.id, key: j.id + '|' + i.id, orderId: o.id, klusId: j.id, inzetId: i.id, mwId: i.medewerkerId || null,
           wo: o.nummer, klant: o.klant, oms: o.korteWerkomschrijving || o.omschrijving || j.omschrijving || '',
           datum: String(i.datum).slice(0, 10), start: uur(i.startTijd ?? j.startTijd), eind: uur(i.eindTijd ?? j.eindTijd),
           mw: i.medewerker || i.inhuurmedewerker || '', optie: !!o.isOptie
@@ -155,17 +181,22 @@
     ui.loading = true; ui.fout = '';
     try {
       const van = addDays(vandaag(), -4), tot = addDays(vandaag(), 10);
-      const [slips, orders] = await Promise.all([
+      const [slips, orders, refs] = await Promise.all([
         ctx.request('/api/planning/werkbonnen'),
         ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot).catch(() => []),
         laadDigitaal(),
-        laadTelefoons()
+        laadTelefoons(),
+        ctx.request('/api/planning/werkopdrachten/form-referenties').catch(() => ({}))
       ]);
       if (seq !== loadSeq) return;
       data.slips = (slips || []).map(normSlip);
       /* een open venster volgt de bon op nummer, ook als de server een nieuwe versie teruggeeft */
       if (ui.modal && ui.modal.slip) { const nu = data.slips.find(w => w.nummer === ui.modal.slip.nummer); if (nu) ui.modal.slip = nu; }
       data.orders = new Map((orders || []).map(o => [o.id, o]));
+      data.groepen = window.VsvkBediener.groepVan(refs);
+      data.afw = await ctx.request('/api/planning/planbord/beschikbaarheid?from=' + van + '&to=' + tot).then(r => (r && r.afwezigheden) || []).catch(() => []);
+      if (seq !== loadSeq) return;
+      bedienerStand(orders || []);
       data.nieuw = maakNieuw(orders || []);
     } catch (error) {
       if (seq === loadSeq) ui.fout = 'Werkbonnen laden mislukt: ' + error.message;
@@ -204,7 +235,8 @@
     const nummer = pre + pad(n); gebruikt.push(nummer); return nummer;
   }
   async function maakBonnen(rijen) {
-    const nieuw = rijen.filter(r => r._nieuw); let n = 0;
+    const alleNieuw = rijen.filter(r => r._nieuw), stop = alleNieuw.filter(geblokt), nieuw = alleNieuw.filter(r => !geblokt(r)); let n = 0;
+    if (stop.length) meldGeblokt(stop);
     for (const [orderId, lijst] of perOrder(nieuw)) {
       const ok = await muteer(orderId, order => {
         const gebruikt = [];
@@ -212,6 +244,10 @@
           const hit = inzettenVan(order).find(x => x.i.id === r.inzetId);
           if (!hit) return 'Een inzet bestaat niet meer.';
           if (order.isOptie) return 'Deze werkopdracht is nog een optie: eerst definitief maken, dan pas werkbonnen.';
+          const mist = window.VsvkBediener.ontbreekt(order, hit.j, data.groepen);
+          if (mist.length) return window.VsvkBediener.tekst(mist) + ' (' + (order.nummer || '') + '). Koppel eerst een bediener op het planbord.';
+          const af = hit.i.medewerkerId && afwOp(hit.i.medewerkerId, String(hit.i.datum || hit.j.datum).slice(0, 10));
+          if (af) return (hit.i.medewerker || 'Deze medewerker') + ' is ' + String(af.type || 'afwezig').toLowerCase() + ' gemeld. Kies eerst een vervanger.';
           if (!hit.i.werkbon) { hit.i.werkbon = { nummer: volgendNummer(order, gebruikt), status: 'aangemaakt', gewijzigdNaUitgifte: false, uitgereiktOp: null, binnenOp: null }; n++; }
         }
         return '';
@@ -262,8 +298,8 @@
     const ploeg = j ? (j.inzetten || []).filter(x => !x.datum || String(x.datum).slice(0, 10) === dag).map(x => {
       const key = x.medewerkerId || (x.inhuurmedewerkerId ? 'ih:' + x.inhuurmedewerkerId : '');
       const st = uur(x.startTijd ?? j.startTijd);
-      const mt = (j.materieelInzetten || []).filter(m => (!m.datum || m.datum === dag) && ((x.medewerkerId && m.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && m.inhuurmedewerkerId === x.inhuurmedewerkerId))).map(m => m.materieel || 'Materieel');
-      return { naam: x.medewerker || x.inhuurmedewerker || '', tel: data.tel.get(key) || '', vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat: mt, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
+      const mat = (j.materieelInzetten || []).filter(m => (!m.datum || m.datum === dag) && ((x.medewerkerId && m.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && m.inhuurmedewerkerId === x.inhuurmedewerkerId))).map(m => m.materieel || 'Materieel');
+      return { naam: x.medewerker || x.inhuurmedewerker || '', tel: data.tel.get(key) || '', vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     const mat = j ? (j.materieelInzetten || []) : [];
     const materialen = order ? (order.materialen || []) : [];
@@ -294,7 +330,7 @@
     <h4>Wat moet er gebeuren</h4>
     <div class="wbwat">${esc([o.werkInhoud, o.instructies].filter(Boolean).join('\n\n')) || '&nbsp;'}</div>
     ${ploeg.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam</th><th>Telefoon</th><th>Vertrek VSVK</th><th>Materieel</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td>${esc(p.naam)}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}</td><td class="tel">${p.tel ? `<a href="tel:${esc(p.tel.replace(/\s+/g, ''))}">${esc(p.tel)}</a>` : '—'}</td><td class="num">${p.vertrek != null ? tijdD(p.vertrek) : '—'}</td><td>${esc(p.mat.join(', ')) || '—'}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${mat.length ? `<h4>Materieel</h4><table><thead><tr><th>Omschrijving</th><th>Bij</th></tr></thead><tbody>${mat.map(x => { const eigen = i && ((x.medewerkerId && x.medewerkerId === i.medewerkerId) || (x.inhuurmedewerkerId && x.inhuurmedewerkerId === i.inhuurmedewerkerId)); const wie = (j.inzetten || []).find(y => (x.medewerkerId && y.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && y.inhuurmedewerkerId === x.inhuurmedewerkerId)); return `<tr style="${eigen ? 'font-weight:700' : 'font-weight:400;color:var(--muted)'}"><td>${esc(x.materieel || '')}</td><td>${eigen ? 'Jij' : wie ? esc(wie.medewerker || wie.inhuurmedewerker || '') : '—'}</td></tr>`; }).join('')}</tbody></table>` : ''}
+    ${mat.length ? `<h4>Materieel</h4><table><thead><tr><th>Omschrijving</th><th>Bij</th></tr></thead><tbody>${mat.map(x => { const eigen = i && ((x.medewerkerId && x.medewerkerId === i.medewerkerId) || (x.inhuurmedewerkerId && x.inhuurmedewerkerId === i.inhuurmedewerkerId)); const wie = (j.inzetten || []).find(y => (x.medewerkerId && y.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && y.inhuurmedewerkerId === x.inhuurmedewerkerId)); const verh = window.VsvkBediener.isVerhuur(order, x, data.groepen); return `<tr style="${eigen ? 'font-weight:700' : 'font-weight:400;color:var(--muted)'}"><td>${esc(x.materieel || '')}</td><td>${eigen ? 'Jij' : verh ? 'losse verhuur' : wie ? esc(wie.medewerker || wie.inhuurmedewerker || '') : '—'}</td></tr>`; }).join('')}</tbody></table>` : ''}
     ${materialen.length ? `<h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>` : ''}
     <h4>Uren</h4>
     <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd</th><th>Pauze</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>
@@ -333,6 +369,8 @@
   /* maakt ontbrekende bonnen, print ze en zet ze daarna op Uitgereikt */
   async function printRijen(rijen) {
     if (!rijen.length) { toast('Vink eerst bonnen aan.', true); return; }
+    const stop = rijen.filter(geblokt);
+    if (stop.length) { rijen = rijen.filter(r => !geblokt(r)); if (!rijen.length) { meldGeblokt(stop); return; } }
     const sleutels = new Set(rijen.filter(r => r._nieuw).map(r => r.key));
     if (sleutels.size) {
       const n = await maakBonnen(rijen);
@@ -347,6 +385,7 @@
     const nog = gekozen.filter(w => w.status === 'Aangemaakt' || verstuurdGewijzigd(w));
     if (nog.length) await zetStatus(nog, 'Uitgereikt', nog.length + ' werkbon' + (nog.length === 1 ? '' : 'nen') + ' op Uitgereikt');
     ui.printSel = new Set();
+    if (stop.length) meldGeblokt(stop);
   }
 
   /* ---------- weergave ---------- */
@@ -413,16 +452,16 @@
     const namen = [...new Set(data.slips.map(w => w.mw).filter(Boolean))].sort(nl);
     const nSel = [...ui.sel].length;
     const rij = w => {
-      if (w._nieuw) return `<tr class="wbnieuw"><td class="c"></td><td class="nw"><span class="chip wbv-nieuw">nog te maken</span></td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}</td><td class="nw num">${gepland(w)}</td><td></td><td></td></tr>`;
+      if (w._nieuw) return `<tr class="wbnieuw ${geblokt(w) ? 'wbgeblokt' : ''}"><td class="c"></td><td class="nw">${geblokt(w) ? mistChip(w) : '<span class="chip wbv-nieuw">nog te maken</span>'}</td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}${mistRegel(w)}</td><td class="nw num">${gepland(w)}</td><td></td><td></td></tr>`;
       const open = w.status === 'Aangemaakt' || w.status === 'Uitgereikt';
       return `<tr class="wbst-${w.status} ${verstuurdGewijzigd(w) ? 'wbherrij' : ''}">
         <td class="c">${w.status === 'Retour' ? `<input type="checkbox" class="wbvink" data-wbsel="${w.id}" ${ui.sel.has(w.id) ? 'checked' : ''} aria-label="${esc(w.nummer)} aanvinken voor verwerken">` : ''}</td>
         <td class="nw num"><b>${esc(w.nummer)}</b></td>
         <td class="nw">${esc(w.mw)}</td>
-        <td class="ell">${klantCel(w)}${wijzHTML(w)}</td>
+        <td class="ell">${klantCel(w)}${wijzHTML(w)}${open ? mistRegel(w) : ''}</td>
         <td class="nw num">${wbAlle ? `<small class="gpdag">${datumKort(w.datum)}</small>` : ''}${gepland(w)}</td>
         <td class="nw">${chip(w)}</td>
-        <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open ? `<button class="btn sm" data-wbpdf="${w.id}" title="Print deze werkbon of bewaar hem als PDF">PDF</button>` : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
+        <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open && geblokt(w) ? koppelKnop(w) : open ? `<button class="btn sm" data-wbpdf="${w.id}" title="Print deze werkbon of bewaar hem als PDF">PDF</button>` : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
       </tr>`;
     };
     return `<div class="panel">
@@ -446,14 +485,16 @@
     if (ui.printSelDag !== d) { ui.printSel = new Set(); ui.printSelDag = d; }
     const sel = ui.printSel; [...sel].forEach(x => { if (!rijen.some(r => r.id === x)) sel.delete(x); });
     const nSel = sel.size, alleAan = rijen.length && nSel === rijen.length;
+    [...sel].forEach(x => { const r = rijen.find(y => y.id === x); if (r && geblokt(r)) sel.delete(x); });
+    const nMist = rijen.filter(geblokt).length, nKan = rijen.length - nMist;
     const nNieuw = rijen.filter(r => r._nieuw).length, nOud = rijen.filter(r => !r._nieuw && verstuurdGewijzigd(r)).length;
     const nGeprint = rijen.filter(r => !r._nieuw && r.status !== 'Aangemaakt').length, nTe = rijen.length - nGeprint;
     const klaar = rijen.length && !nTe && !nOud && !nNieuw;
-    const strook = `<div class="wbstrook ${klaar ? 'klaar' : 'open'}"><span>${!rijen.length ? 'Niemand ingepland in deze ronde' : klaar ? '<b>✓ Alle bonnen van deze dag zijn geprint</b>' : `<b>${nTe} nog niet geprint</b>${nNieuw ? ` · ${nNieuw} nog te maken (gebeurt bij printen)` : ''}${nOud ? ` · <b class="wbherp">⚠ ${nOud} gewijzigd · opnieuw printen</b>` : ''} <span class="hint">· ${nGeprint} van ${rijen.length} geprint</span>`}</span>
-    <button class="btn" data-act="printsel" ${nSel ? '' : 'disabled'}>Aangevinkte printen (${nSel})</button><button class="btn ${klaar ? '' : 'primary'}" data-act="printdag" ${rijen.length ? '' : 'disabled'}>Alle bonnen printen (${rijen.length})</button></div>`;
+    const strook = `<div class="wbstrook ${klaar ? 'klaar' : 'open'}"><span>${!rijen.length ? 'Niemand ingepland in deze ronde' : klaar ? '<b>✓ Alle bonnen van deze dag zijn geprint</b>' : `<b>${nTe} nog niet geprint</b>${nNieuw ? ` · ${nNieuw} nog te maken (gebeurt bij printen)` : ''}${nOud ? ` · <b class="wbherp">⚠ ${nOud} gewijzigd · opnieuw printen</b>` : ''}${nMist ? ` · <b class="wbherp">⚠ ${nMist} geblokkeerd · ${[rijen.some(r => geblokt(r) && ziekVan(r)) ? 'ziek gemeld' : '', rijen.some(r => geblokt(r) && !ziekVan(r)) ? 'bediener ontbreekt' : ''].filter(Boolean).join(' / ')}</b>` : ''} <span class="hint">· ${nGeprint} van ${rijen.length} geprint</span>`}</span>
+    <button class="btn" data-act="printsel" ${nSel ? '' : 'disabled'}>Aangevinkte printen (${nSel})</button><button class="btn ${klaar ? '' : 'primary'}" data-act="printdag" ${nKan ? '' : 'disabled'}>Alle bonnen printen (${nKan})</button></div>`;
     const filt = rijen.length ? `<div class="wbfilt"><span class="hint">Aanvinken:</span><button class="btn sm" data-act="pselset" data-v="alle">Alles</button><button class="btn sm" data-act="pselset" data-v="ongeprint">Nog niet geprint</button><button class="btn sm" data-act="pselset" data-v="verouderd">Gewijzigd</button><button class="btn sm ghost" data-act="pselset" data-v="geen" ${nSel ? '' : 'disabled'}>Niets</button><span class="hint wbfilt-r">Eén PDF, gesorteerd per medewerker · daarna Uitgereikt</span></div>` : '';
     const tabel = rijen.length ? `<div class="scroll"><table class="rijen wbt">${colgroup}<thead><tr><th class="c"><input type="checkbox" class="wbvink" data-pselall="1" ${alleAan ? 'checked' : ''} aria-label="Alles aanvinken"></th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
-    ${rijen.map(r => `<tr class="prow ${sel.has(r.id) ? 'gekozen' : ''} ${!r._nieuw && r.status !== 'Aangemaakt' && !verstuurdGewijzigd(r) ? 'klaar' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-psel="${r.id}" ${sel.has(r.id) ? 'checked' : ''} aria-label="${esc(r.mw)} aanvinken"></td><td class="nw num"><b>${r._nieuw ? '—' : esc(r.nummer)}</b></td><td class="nw">${esc(r.mw)}</td><td class="ell">${klantCel(r)}</td><td class="nw num">${gepland(r)}</td><td class="nw">${r._nieuw ? '<span class="chip wbv-nieuw">nog te maken</span>' : chip(r)}</td><td class="nw acties">${r._nieuw ? '' : `<button class="btn sm" data-wbview="${r.id}">Bekijk</button>`}</td></tr>`).join('')}
+    ${rijen.map(r => `<tr class="prow ${sel.has(r.id) ? 'gekozen' : ''} ${!r._nieuw && r.status !== 'Aangemaakt' && !verstuurdGewijzigd(r) ? 'klaar' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-psel="${r.id}" ${sel.has(r.id) ? 'checked' : ''} ${geblokt(r) ? 'disabled title="Bediener ontbreekt: eerst koppelen"' : ''} aria-label="${esc(r.mw)} aanvinken"></td><td class="nw num"><b>${r._nieuw ? '—' : esc(r.nummer)}</b></td><td class="nw">${esc(r.mw)}</td><td class="ell">${klantCel(r)}${mistRegel(r)}</td><td class="nw num">${gepland(r)}</td><td class="nw">${geblokt(r) ? mistChip(r) : r._nieuw ? '<span class="chip wbv-nieuw">nog te maken</span>' : chip(r)}</td><td class="nw acties">${r._nieuw ? '' : `<button class="btn sm" data-wbview="${r.id}">Bekijk</button>`}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Er staat niemand ingepland in deze ronde.</div>';
     return `<div class="panel">${dagBar(rijen.length, rijen.length === 1 ? 'bon' : 'bonnen', false, true)}${strook}${filt}${tabel}</div>`;
   }
@@ -532,23 +573,24 @@
   function modalHTML() {
     const m = ui.modal; if (!m) return '';
     if (m.type === 'maken') {
-      const rows = m.rows, nNieuw = rows.length;
+      const rows = m.rows, nStop = m.klaar ? 0 : rows.filter(geblokt).length, nNieuw = rows.length - nStop;
       return `<div class="modal" data-modalbg="1"><div class="mbox wide" role="dialog" aria-modal="true">
       <div class="mhead"><h2>${m.klaar ? 'Werkbonnen klaar' : 'Werkbonnen maken'}</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
       <div class="mbody">
        ${rows.length ? '' : '<div class="empty">Deze klussen hebben nog geen medewerkers.</div>'}
-       ${m.klaar ? `<p class="hint">Elke medewerker heeft een eigen werkbon met uniek nummer. Print ze los of als één PDF.</p>` : `<p class="hint">${nNieuw} nieuwe werkbon${nNieuw === 1 ? '' : 'nen'}. Werkbonnen die al bestaan blijven ongewijzigd.</p>`}
+       ${m.klaar ? `<p class="hint">Elke medewerker heeft een eigen werkbon met uniek nummer. Print ze los of als één PDF.</p>` : `<p class="hint">${nNieuw} nieuwe werkbon${nNieuw === 1 ? '' : 'nen'}. Werkbonnen die al bestaan blijven ongewijzigd.</p>${nStop ? `<div class="wbwijz wbmist">⚠ ${nStop} bon${nStop === 1 ? ' kan' : 'nen kunnen'} nog niet gemaakt worden: er ontbreekt een bediener bij het materieel, of de medewerker is ziek gemeld. Regel dat eerst op het planbord; de rest wordt gewoon gemaakt.</div>` : ''}`}
        <div class="scroll"><table class="list"><thead><tr><th>Nummer</th><th>Medewerker</th><th>Klant · klus</th><th>Tijd</th><th>Status</th>${m.klaar ? '<th></th>' : ''}</tr></thead><tbody>
-       ${rows.map(r => { const w = m.klaar ? data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen') : null; return `<tr><td class="num">${w ? esc(w.nummer) : '<span class="chip">nieuw</span>'}</td><td>${esc(r.mw)}</td><td>${esc(r.klant)}${r.oms ? ' · ' + esc(r.oms) : ''}</td><td class="num">${korteDatum(r.datum)} ${gepland(r)}</td><td>${w ? `<span class="chip st-${w.status}">${w.status}</span>` : ''}</td>${m.klaar && w ? `<td><div class="row"><button class="btn sm" data-wbview="${w.id}">Bekijk</button><button class="btn sm" data-wbpdf="${w.id}">PDF</button></div></td>` : m.klaar ? '<td></td>' : ''}</tr>`; }).join('')}
+       ${rows.map(r => { const w = m.klaar ? data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen') : null; return `<tr><td class="num">${w ? esc(w.nummer) : '<span class="chip">nieuw</span>'}</td><td>${esc(r.mw)}</td><td>${esc(r.klant)}${r.oms ? ' · ' + esc(r.oms) : ''}</td><td class="num">${korteDatum(r.datum)} ${gepland(r)}</td><td>${w ? `<span class="chip st-${w.status}">${w.status}</span>` : !m.klaar && geblokt(r) ? mistChip(r) + ' ' + koppelKnop(r) : ''}</td>${m.klaar && w ? `<td><div class="row"><button class="btn sm" data-wbview="${w.id}">Bekijk</button><button class="btn sm" data-wbpdf="${w.id}">PDF</button></div></td>` : m.klaar ? '<td></td>' : ''}</tr>`; }).join('')}
        </tbody></table></div>
       </div>
-      <div class="mfoot">${m.klaar ? `<button class="btn primary" data-act="pdfalle">Alle werkbonnen als één PDF</button><button class="btn" data-act="sluitmodal">Sluiten</button>` : `<button class="btn" data-act="sluitmodal">Annuleren</button><button class="btn primary" data-act="wbok" ${rows.length ? '' : 'disabled'}>Werkbonnen maken</button>`}</div></div></div>`;
+      <div class="mfoot">${m.klaar ? `<button class="btn primary" data-act="pdfalle">Alle werkbonnen als één PDF</button><button class="btn" data-act="sluitmodal">Sluiten</button>` : `<button class="btn" data-act="sluitmodal">Annuleren</button><button class="btn primary" data-act="wbok" ${nNieuw ? '' : 'disabled'}>Werkbonnen maken${nStop ? ' (' + nNieuw + ')' : ''}</button>`}</div></div></div>`;
     }
     if (m.type === 'bekijk') {
       const w = m.slip, r = regVan(w), magUren = stapRecht('binnen') === 'bewerk';
       return `<div class="modal" data-modalbg="1"><div class="mbox wide" role="dialog" aria-modal="true">
       <div class="mhead"><h2>${esc(w.nummer)}</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
       <div class="mbody">${r && r.overgenomen ? `<p class="hint" style="margin:0 0 8px">Gedigitaliseerd door <b>${esc(r.overgenomen.door)}</b> op ${esc(tijdStip(r.overgenomen.op))}${papierAnders(r)}</p>` : ''}${w.status === 'Vervallen' ? `<div class="wbwijz groot verv">Deze bon is <b>vervallen</b> en telt niet meer mee. Het nummer blijft bewaard. Terughalen kan met de keuzelijst Status hieronder.</div>` : ''}${verstuurdGewijzigd(w) ? `<div class="wbwijz groot">⚠ De planning is gewijzigd nadat deze bon is verstuurd. Hieronder de oude versie; Download PDF of WhatsApp maakt en verstuurt de nieuwe.</div>` : ''}${m.fout ? `<div class="empty">${esc(m.fout)}</div>` : paperHTML(w, m.order)}</div>
+      ${geblokt(w) && (w.status === 'Aangemaakt' || w.status === 'Uitgereikt') ? `<div class="wbwijz wbmist">⚠ ${esc(redenVan(w))}. Printen kan weer zodra dat geregeld is.</div>` : ''}
       <div class="mfoot"><label class="stwijzig">Status <select class="stsel" data-wbsetstat="${w.id}" aria-label="Status aanpassen">${STATUS.map(x => `<option ${x === w.status ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn wa" data-wbwa="${w.id}" style="margin-right:auto" title="Stuur de werkbon naar ${esc(w.mw || 'de medewerker')} via WhatsApp">WhatsApp</button>${['alle', 'printen'].includes(ui.view) || w.status === 'Vervallen' ? '' : `<button class="btn" data-wbtijd="${w.id}"${magUren ? '' : ' disabled title="Je rol mag werkbonnen niet digitaliseren"'}>Uren invullen</button>`}<button class="btn primary" data-wbpdf="${w.id}">Download PDF</button></div></div></div>`;
     }
     if (m.type === 'tijd') {
@@ -733,7 +775,7 @@
     if (d.wbview) { await bekijk(d.wbview); return; }
     if (d.wbtijd) { await openTijd(d.wbtijd); return; }
     if (d.wbwa) { const w = data.slips.find(x => x.id === d.wbwa); if (w) await waVersturen(w); return; }
-    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w) { await printBonnen([w]); if (w.status === 'Aangemaakt' || verstuurdGewijzigd(w)) await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt'); } return; }
+    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w && geblokt(w)) { meldGeblokt([w]); return; } if (w) { await printBonnen([w]); if (w.status === 'Aangemaakt' || verstuurdGewijzigd(w)) await zetStatus([w], 'Uitgereikt', w.nummer + ' op Uitgereikt'); } return; }
     if (d.wbdel) {
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Zeker?'; setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = '✕'; } }, 3000); return; }
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
@@ -750,16 +792,17 @@
     else if (a === 'wbmaakdag') openMaken(d.tot);
     else if (a === 'wbok') { const rows = ui.modal.rows; const n = await maakBonnen(rows); if (ui.modal) { ui.modal.klaar = n > 0; if (!n) ui.modal = null; } if (n) toast(n + ' nieuwe werkbon' + (n === 1 ? '' : 'nen') + ' gemaakt'); render(); }
     else if (a === 'pdfalle') { const m = ui.modal; const ws = m ? m.rows.map(r => data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen')).filter(Boolean) : []; await printBonnen(ws); const nog = ws.filter(w => w.status === 'Aangemaakt'); if (nog.length) await zetStatus(nog, 'Uitgereikt', nog.length + ' werkbon' + (nog.length === 1 ? '' : 'nen') + ' op Uitgereikt'); }
-    else if (a === 'wbherprint') { const ws = slipsVan(d.ids); await printBonnen(ws); await zetStatus(ws, 'Uitgereikt', ws.length + ' werkbon' + (ws.length === 1 ? '' : 'nen') + ' opnieuw uitgereikt'); }
+    else if (a === 'wbherprint') { const alle = slipsVan(d.ids), stop = alle.filter(geblokt), ws = alle.filter(w => !geblokt(w)); if (stop.length) meldGeblokt(stop); if (!ws.length) return; await printBonnen(ws); await zetStatus(ws, 'Uitgereikt', ws.length + ' werkbon' + (ws.length === 1 ? '' : 'nen') + ' opnieuw uitgereikt'); }
     else if (a === 'wbverwerk') { const ws = slipsVan(d.ids).filter(w => w.status === 'Retour'); if (ws.length && await zetStatus(ws, 'Verwerkt', ws.length + ' werkbon' + (ws.length === 1 ? '' : 'nen') + ' op Verwerkt')) ui.sel = new Set(); }
     else if (a === 'printdag') { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); await printRijen(printRijenVan(dd)); }
     else if (a === 'printsel') { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); await printRijen(printRijenVan(dd).filter(r => ui.printSel.has(r.id))); }
     else if (a === 'pselset') {
       const dd = dagStand() === 'alle' ? vandaag() : dagStand(), S = new Set();
-      printRijenVan(dd).forEach(r => { const ok = d.v === 'alle' || (d.v === 'ongeprint' && (r._nieuw || r.status === 'Aangemaakt')) || (d.v === 'verouderd' && !r._nieuw && verstuurdGewijzigd(r)); if (ok && d.v !== 'geen') S.add(r.id); });
+      printRijenVan(dd).forEach(r => { const ok = d.v === 'alle' || (d.v === 'ongeprint' && (r._nieuw || r.status === 'Aangemaakt')) || (d.v === 'verouderd' && !r._nieuw && verstuurdGewijzigd(r)); if (ok && d.v !== 'geen' && !geblokt(r)) S.add(r.id); });
       ui.printSel = S; ui.printSelDag = dd; render();
     }
     else if (a === 'achteraf') ctx.navigate('Werkopdrachten', { nieuw: true });
+    else if (a === 'naarpb') { ui.modal = null; ctx.navigate('Planbord', { date: d.d, klus: d.k }); }
   }
 
   async function wijzigEvent(e) {
@@ -776,7 +819,7 @@
     if (d.wbsel) { t.checked ? ui.sel.add(d.wbsel) : ui.sel.delete(d.wbsel); render(); return; }
     if (d.wbselall) { ui.sel = new Set(); if (t.checked) ctx.container.querySelectorAll('input[data-wbsel]').forEach(x => ui.sel.add(x.dataset.wbsel)); render(); return; }
     if (d.psel) { t.checked ? ui.printSel.add(d.psel) : ui.printSel.delete(d.psel); render(); return; }
-    if (d.pselall) { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); ui.printSel = new Set(t.checked ? printRijenVan(dd).map(r => r.id) : []); render(); }
+    if (d.pselall) { const dd = dagStand() === 'alle' ? vandaag() : dagStand(); ui.printSel = new Set(t.checked ? printRijenVan(dd).filter(r => !geblokt(r)).map(r => r.id) : []); render(); }
   }
   function invoer(e) {
     if (e.target.id === 'wbq') { ui.filter.q = e.target.value; render(); return; }
