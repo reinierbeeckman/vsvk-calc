@@ -192,6 +192,14 @@ public static class PlanningRechten
     return new(rollen, IsBeheerder(user), rechten);
   }
 
+  /// <summary>Rollen die inkoop vaststellen, de week afronden en proforma's en self-bills maken en akkoord zetten.</summary>
+  public static readonly IReadOnlyList<string> AfrondRollen = ["Bedrijfsleider", "Administratie", "Hoofdadministratie"];
+
+  /// <summary>Mag afronden (vaststellen, akkoord): beheerder of een van de <see cref="AfrondRollen"/>.</summary>
+  public static bool MagAfronden(ClaimsPrincipal user) =>
+    IsBeheerder(user) || user.FindAll(RolClaimType).Any(claim => claim.Issuer == Issuer &&
+      AfrondRollen.Any(rol => string.Equals(rol, claim.Value, StringComparison.OrdinalIgnoreCase)));
+
   /// <summary>Heeft de gebruiker ergens in de planning minimaal Bekijken?</summary>
   public static bool HeeftToegang(ClaimsPrincipal user) =>
     IsBeheerder(user) || AlleOnderdelen.Any(onderdeel => Niveau(user, onderdeel) >= PlanningNiveau.Bekijk);

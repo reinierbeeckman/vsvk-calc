@@ -37,6 +37,10 @@ builder.Services.AddSingleton<PlanningRechtenRepository>();
 builder.Services.AddSingleton<PlanningRechtenCache>();
 builder.Services.AddSingleton<PlanningInstellingenRepository>();
 builder.Services.AddSingleton<WerkbonRegistratieRepository>();
+builder.Services.AddSingleton<WerkbonInkoopRepository>();
+builder.Services.AddSingleton<VerkoopRepository>();
+builder.Services.AddSingleton<ProformaRepository>();
+builder.Services.AddSingleton<SelfbillRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
 builder.Services.AddScoped<PlanningKlusWindowRepository>();
 builder.Services.AddScoped<PlanningCrewRepository>();
@@ -104,6 +108,10 @@ builder.Services.AddAuthorization(options =>
   options.AddPolicy("planning-lijsten", policy => policy.RequireAssertion(context => VsvkRoles.CanManagePlanning(context.User)));
   options.AddPolicy("planning-bord-muteer", policy => policy.RequireAuthenticatedUser()
     .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User)));
+  // Inhuurmedewerkers: vanuit het planbord (werkopdrachten wijzigen) of vanuit Lijsten › Leveranciers (bewerken).
+  options.AddPolicy("inhuur-muteer", policy => policy.RequireAuthenticatedUser()
+    .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User) ||
+      (PlanningRechten.IsGeladen(context.User) && VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bewerk))));
 });
 
 var app = builder.Build();
@@ -380,6 +388,8 @@ app.MapPlanningTariffDetailEndpoints();
 app.MapTeamEndpoints();
 app.MapPlanningRechtenEndpoints();
 app.MapWerkbonRegistratieEndpoints();
+app.MapVerkoopEndpoints();
+app.MapFacturatieEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)

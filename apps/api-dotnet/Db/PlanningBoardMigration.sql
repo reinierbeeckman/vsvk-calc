@@ -350,3 +350,348 @@ with groep as (
 )
 update werkopdrachten wo set version = wo.version + 1
 where wo.id in (select k.werkopdracht_id from klussen k join omgezet on omgezet.klus_id = k.id);
+
+-- Werkbonnen › Inkoop: de overgetikte tijden (vertrek vestiging, aankomst werk, vertrek werk, terug vestiging)
+-- en het vaststellen van de inkoop per werkbon. Staan in dezelfde rij als de registratie (zelfde versieteller).
+alter table werkbon_registraties
+  add column if not exists vertrek time,
+  add column if not exists aankomst time,
+  add column if not exists vertrek_werk time,
+  add column if not exists terug time,
+  add column if not exists inkoop_min integer,
+  add column if not exists inkoop_reden text,
+  add column if not exists inkoop_vast_op timestamptz,
+  add column if not exists inkoop_vast_door text,
+  add column if not exists inkoop_vast_min integer;
+alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_inkoop;
+alter table werkbon_registraties add constraint ck_werkbon_registraties_inkoop check (
+  (inkoop_min is null or inkoop_min between 0 and 1440) and (inkoop_vast_min is null or inkoop_vast_min between 0 and 1440));
+-- Bestaande registraties: start = vertrek, eind = terug, reistijd half heen en half terug.
+update werkbon_registraties set
+  vertrek = start_tijd,
+  aankomst = start_tijd + make_interval(mins => coalesce(reistijd_min, 0) / 2),
+  vertrek_werk = eind_tijd - make_interval(mins => coalesce(reistijd_min, 0) - coalesce(reistijd_min, 0) / 2),
+  terug = eind_tijd
+where vertrek is null and start_tijd is not null and eind_tijd is not null;
+
+-- Werkbonnen › Verkoop: stamgegevens voor bedragen (contract/uurloon/functie per medewerker, prijzen per machine),
+-- verkoop-uren en functie per werkbon, en de urenstaat per werkopdracht per dag (goedkeuren).
+create table if not exists planning_medewerker_contract (
+  medewerker_id text primary key,
+  contract varchar(20) not null default 'loondienst',
+  uurloon numeric(10,2),
+  functie_id integer references functies(id) on delete set null,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  constraint ck_planning_medewerker_contract check (contract in ('loondienst', 'nuluren', 'zzp')),
+  constraint ck_planning_medewerker_uurloon check (uurloon is null or uurloon between 0 and 1000)
+);
+create table if not exists materieel_prijs (
+  materieel_id uuid primary key references materieel(id) on delete cascade,
+  per varchar(5) not null default 'dag',
+  uurprijs numeric(10,2),
+  dagprijs numeric(10,2),
+  weekprijs numeric(10,2),
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  constraint ck_materieel_prijs_per check (per in ('uur', 'dag', 'week')),
+  constraint ck_materieel_prijs_bedrag check (
+    (uurprijs is null or uurprijs between 0 and 100000) and (dagprijs is null or dagprijs between 0 and 100000)
+    and (weekprijs is null or weekprijs between 0 and 100000))
+);
+alter table werkbon_registraties
+  add column if not exists verkoop_min integer,
+  add column if not exists functie_id integer;
+alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_verkoop;
+alter table werkbon_registraties add constraint ck_werkbon_registraties_verkoop check (verkoop_min is null or verkoop_min between 0 and 1440);
+create table if not exists urenstaten (
+  werkopdracht_id uuid not null references werkopdrachten(id) on delete cascade,
+  datum date not null,
+  status varchar(20) not null default 'open',
+  tot_verkoop numeric(12,2),
+  tot_inkoop numeric(12,2),
+  regie boolean,
+  goedgekeurd_op timestamptz,
+  goedgekeurd_door text,
+  proforma_id uuid,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  primary key (werkopdracht_id, datum),
+  constraint ck_urenstaten_status check (status in ('open', 'goedgekeurd'))
+);
+
+-- Urenstaat als relationele regels (geen jsonb): aangepaste materieeluren, extra kosten en de vastgelegde regels bij goedkeuren.
+create table if not exists urenstaat_materieel_uren (
+  werkopdracht_id uuid not null,
+  datum date not null,
+  klus_id uuid not null,
+  materieel_id uuid not null,
+  minuten integer not null,
+  primary key (werkopdracht_id, datum, klus_id, materieel_id),
+  foreign key (werkopdracht_id, datum) references urenstaten(werkopdracht_id, datum) on delete cascade,
+  constraint ck_urenstaat_materieel_uren check (minuten between 0 and 1440)
+);
+create table if not exists urenstaat_extra (
+  id uuid primary key default gen_random_uuid(),
+  werkopdracht_id uuid not null,
+  datum date not null,
+  volgorde integer not null default 0,
+  omschrijving varchar(300) not null default '',
+  aantal numeric(12,2) not null default 0,
+  prijs numeric(12,2) not null default 0,
+  eenheid varchar(20),
+  foreign key (werkopdracht_id, datum) references urenstaten(werkopdracht_id, datum) on delete cascade,
+  constraint ck_urenstaat_extra check (aantal between -100000 and 100000 and prijs between -1000000 and 1000000)
+);
+create index if not exists ix_urenstaat_extra_dag on urenstaat_extra(werkopdracht_id, datum);
+create table if not exists urenstaat_regels (
+  id uuid primary key default gen_random_uuid(),
+  werkopdracht_id uuid not null,
+  datum date not null,
+  volgorde integer not null default 0,
+  soort varchar(10) not null,
+  werkbon_id uuid,
+  werkbon_nummer varchar(50),
+  medewerker_id text,
+  inhuurmedewerker_id uuid,
+  klus_id uuid,
+  materieel_id uuid,
+  code varchar(50),
+  naam varchar(300) not null default '',
+  functie_id integer,
+  functie varchar(200),
+  contract varchar(20),
+  extern boolean not null default false,
+  tijd_txt varchar(20),
+  bruto_min integer,
+  reis_min integer,
+  pauze_min integer,
+  aantal numeric(12,2) not null default 0,
+  eenheid varchar(20),
+  prijs numeric(12,2) not null default 0,
+  toeslag numeric(12,2) not null default 0,
+  toeslag_txt varchar(200),
+  bedrag numeric(12,2) not null default 0,
+  afwijkend boolean not null default false,
+  reis_deel_min integer,
+  noot varchar(200),
+  inkoop_min integer,
+  inkoop_reden varchar(500),
+  inkoop_betaal_min integer,
+  inkoop_prijs numeric(12,2),
+  inkoop_toeslag numeric(12,2),
+  inkoop_bedrag numeric(12,2),
+  inkoop_loon numeric(12,2),
+  inkoop_uurloon numeric(12,2),
+  foreign key (werkopdracht_id, datum) references urenstaten(werkopdracht_id, datum) on delete cascade,
+  constraint ck_urenstaat_regels_soort check (soort in ('uren', 'mat', 'extra'))
+);
+create index if not exists ix_urenstaat_regels_dag on urenstaat_regels(werkopdracht_id, datum);
+create index if not exists ix_urenstaat_regels_inhuur on urenstaat_regels(inhuurmedewerker_id) where contract = 'zzp';
+
+-- Eenmalige omzetting van de eerste (jsonb-)versie van urenstaten naar de relationele tabellen.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_name = 'urenstaten' and column_name = 'snapshot') then
+    insert into urenstaat_materieel_uren (werkopdracht_id, datum, klus_id, materieel_id, minuten)
+    select u.werkopdracht_id, u.datum, split_part(e.key, '|', 1)::uuid, split_part(e.key, '|', 2)::uuid, (e.value #>> '{}')::numeric::int
+    from urenstaten u, jsonb_each(u.mat_min) e
+    where split_part(e.key, '|', 2) ~ '^[0-9a-f-]{36}$' and split_part(e.key, '|', 1) ~ '^[0-9a-f-]{36}$'
+    on conflict do nothing;
+    insert into urenstaat_extra (werkopdracht_id, datum, volgorde, omschrijving, aantal, prijs, eenheid)
+    select u.werkopdracht_id, u.datum, x.n::int, left(coalesce(x.v->>'oms', ''), 300),
+      coalesce(nullif(x.v->>'aantal', '')::numeric, 0), coalesce(nullif(x.v->>'prijs', '')::numeric, 0), nullif(x.v->>'eenheid', '')
+    from urenstaten u, jsonb_array_elements(u.extra) with ordinality x(v, n);
+    insert into urenstaat_regels (werkopdracht_id, datum, volgorde, soort, werkbon_id, werkbon_nummer, naam, functie_id, functie, contract, extern,
+      tijd_txt, bruto_min, reis_min, pauze_min, aantal, eenheid, prijs, toeslag, toeslag_txt, bedrag, afwijkend, reis_deel_min,
+      inkoop_min, inkoop_reden, inkoop_loon, inkoop_uurloon, inkoop_bedrag)
+    select u.werkopdracht_id, u.datum, x.n::int, 'uren', nullif(x.v->>'bonId', '')::uuid, x.v->>'bon', coalesce(x.v->>'naam', ''),
+      nullif(x.v->>'functieId', '')::int, x.v->>'functie', x.v->>'contract', coalesce((x.v->>'ext')::boolean, false), x.v->>'tijdTxt',
+      (x.v#>>'{bt,tot}')::numeric::int, (x.v#>>'{bt,reis}')::numeric::int, (x.v#>>'{bt,pauze}')::numeric::int,
+      coalesce((x.v->>'vMin')::numeric, 0), 'uur', coalesce((x.v->>'prijsV')::numeric, 0), coalesce((x.v->>'toeslagV')::numeric, 0),
+      x.v->>'toeslagTxt', coalesce((x.v->>'bedragV')::numeric, 0), coalesce((x.v->>'afwijkend')::boolean, false), (x.v->>'reisDeel')::numeric::int,
+      (x.v->>'iMin')::numeric::int, x.v->>'iReden', (x.v->>'iLoon')::numeric, (x.v->>'iUurloon')::numeric, (x.v->>'iBedrag')::numeric
+    from urenstaten u, jsonb_array_elements(coalesce(u.snapshot->'rows', '[]'::jsonb)) with ordinality x(v, n)
+    where u.snapshot is not null;
+    insert into urenstaat_regels (werkopdracht_id, datum, volgorde, soort, klus_id, materieel_id, code, naam, aantal, eenheid, prijs, bedrag, noot)
+    select u.werkopdracht_id, u.datum, 1000 + x.n::int, 'mat', nullif(x.v->>'klusId', '')::uuid, nullif(x.v->>'matId', '')::uuid, x.v->>'code',
+      coalesce(x.v->>'naam', ''), case when x.v->>'per' = 'uur' then coalesce((x.v->>'min')::numeric, 0) else coalesce((x.v->>'aantal')::numeric, 0) end,
+      x.v->>'per', coalesce((x.v->>'prijs')::numeric, 0), coalesce((x.v->>'bedrag')::numeric, 0), x.v->>'noot'
+    from urenstaten u, jsonb_array_elements(coalesce(u.snapshot->'mat', '[]'::jsonb)) with ordinality x(v, n)
+    where u.snapshot is not null;
+    insert into urenstaat_regels (werkopdracht_id, datum, volgorde, soort, naam, aantal, eenheid, prijs, bedrag)
+    select u.werkopdracht_id, u.datum, 2000 + x.n::int, 'extra', coalesce(x.v->>'oms', ''), coalesce(nullif(x.v->>'aantal', '')::numeric, 0),
+      x.v->>'eenheid', coalesce(nullif(x.v->>'prijs', '')::numeric, 0), coalesce((x.v->>'bedrag')::numeric, 0)
+    from urenstaten u, jsonb_array_elements(coalesce(u.snapshot->'extra', '[]'::jsonb)) with ordinality x(v, n)
+    where u.snapshot is not null;
+    alter table urenstaten drop column snapshot, drop column mat_min, drop column extra;
+  end if;
+end $$;
+
+-- ZZP'ers zijn inhuurmedewerkers (eigen bedrijf): KvK, btw en inkooptarief per functie voor de self-bill.
+alter table inhuurmedewerkers
+  add column if not exists zzp boolean not null default false,
+  add column if not exists kvk varchar(20),
+  add column if not exists btw_nummer varchar(30),
+  add column if not exists sb_btw varchar(10) not null default '21';
+alter table inhuurmedewerkers drop constraint if exists ck_inhuurmedewerkers_sb_btw;
+alter table inhuurmedewerkers add constraint ck_inhuurmedewerkers_sb_btw check (sb_btw in ('21', 'verlegd', 'geen'));
+create table if not exists inhuurmedewerker_tarieven (
+  inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete cascade,
+  functie_id integer not null references functies(id) on delete restrict,
+  prijs numeric(10,2) not null,
+  primary key (inhuurmedewerker_id, functie_id),
+  constraint ck_inhuurmedewerker_tarieven_prijs check (prijs between 0 and 1000)
+);
+
+-- Proforma per klant per week (of dag), verdeling over ordernummers en facturen per ordernummer. Eén versie per proforma.
+create table if not exists proformas (
+  id uuid primary key default gen_random_uuid(),
+  nummer varchar(20) not null unique,
+  klant_id integer not null references klanten(id) on delete restrict,
+  van date not null,
+  tot date not null,
+  totaal numeric(12,2) not null,
+  btw_verlegd boolean not null,
+  g_perc numeric(5,2) not null default 0,
+  status varchar(20) not null default 'klaar',
+  verstuurd_op timestamptz,
+  verstuurd_aan varchar(255),
+  akkoord_naam varchar(255),
+  akkoord_datum date,
+  akkoord_intern_nr varchar(100),
+  akkoord_bewijs varchar(500),
+  akkoord_door varchar(255),
+  akkoord_op timestamptz,
+  vestiging varchar(100),
+  aangemaakt_op timestamptz not null default now(),
+  aangemaakt_door varchar(255) not null,
+  version bigint not null default 1,
+  constraint ck_proformas_status check (status in ('klaar', 'verstuurd', 'akkoord', 'gefactureerd', 'vervallen')),
+  constraint ck_proformas_periode check (tot >= van)
+);
+create index if not exists ix_proformas_periode on proformas(van, tot);
+create table if not exists proforma_historie (
+  id bigserial primary key,
+  proforma_id uuid not null references proformas(id) on delete cascade,
+  op timestamptz not null default now(),
+  wat varchar(300) not null,
+  door varchar(255) not null
+);
+create index if not exists ix_proforma_historie on proforma_historie(proforma_id);
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'fk_urenstaten_proforma') then
+    update urenstaten set proforma_id = null where proforma_id is not null and proforma_id not in (select id from proformas);
+    alter table urenstaten add constraint fk_urenstaten_proforma foreign key (proforma_id) references proformas(id) on delete set null;
+  end if;
+end $$;
+create index if not exists ix_urenstaten_proforma on urenstaten(proforma_id);
+create table if not exists proforma_verdeling (
+  proforma_id uuid not null references proformas(id) on delete cascade,
+  regel_id uuid not null references urenstaat_regels(id) on delete cascade,
+  deel integer not null,
+  ordernummer varchar(100) not null default '',
+  aantal numeric(12,2),
+  primary key (proforma_id, regel_id, deel),
+  constraint ck_proforma_verdeling_deel check (deel between 0 and 50)
+);
+create table if not exists proforma_regel_btw (
+  proforma_id uuid not null references proformas(id) on delete cascade,
+  regel_id uuid not null references urenstaat_regels(id) on delete cascade,
+  btw varchar(10) not null,
+  primary key (proforma_id, regel_id),
+  constraint ck_proforma_regel_btw check (btw in ('verlegd', '21'))
+);
+create table if not exists orderfacturen (
+  id uuid primary key default gen_random_uuid(),
+  proforma_id uuid not null references proformas(id) on delete cascade,
+  ordernummer varchar(100) not null,
+  intern_nr varchar(100),
+  totaal numeric(12,2) not null,
+  status varchar(20) not null default 'klaar',
+  factuurnr varchar(50),
+  gefactureerd_op timestamptz,
+  aangemaakt_op timestamptz not null default now(),
+  aangemaakt_door varchar(255) not null,
+  constraint ck_orderfacturen_status check (status in ('klaar', 'gefactureerd', 'vervallen'))
+);
+create index if not exists ix_orderfacturen_proforma on orderfacturen(proforma_id);
+create unique index if not exists ux_orderfacturen_factuurnr on orderfacturen(upper(factuurnr)) where status = 'gefactureerd';
+create table if not exists orderfactuur_regels (
+  id uuid primary key default gen_random_uuid(),
+  orderfactuur_id uuid not null references orderfacturen(id) on delete cascade,
+  regel_id uuid references urenstaat_regels(id) on delete set null,
+  volgorde integer not null,
+  datum date not null,
+  werkopdracht_nummer varchar(50),
+  omschrijving varchar(400) not null,
+  werkbon_nummer varchar(50),
+  aantal numeric(12,2) not null,
+  eenheid varchar(20),
+  prijs numeric(12,2) not null,
+  bedrag numeric(12,2) not null,
+  btw varchar(10) not null,
+  gedeeld boolean not null default false
+);
+create index if not exists ix_orderfactuur_regels on orderfactuur_regels(orderfactuur_id);
+
+-- Self-bill ZZP: per ZZP'er (inhuurmedewerker) per week, eigen nummerreeks per ZZP'er.
+create table if not exists selfbills (
+  id uuid primary key default gen_random_uuid(),
+  nummer varchar(40) not null unique,
+  inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete restrict,
+  naam varchar(255) not null,
+  kvk varchar(20) not null,
+  btw_nummer varchar(30),
+  btw_regel varchar(10) not null,
+  van date not null,
+  tot date not null,
+  sub numeric(12,2) not null,
+  snel boolean not null default false,
+  korting_perc numeric(5,2) not null,
+  termijn integer not null,
+  status varchar(20) not null default 'klaar',
+  verstuurd_op timestamptz,
+  akkoord_datum date,
+  akkoord_bewijs varchar(500),
+  akkoord_door varchar(255),
+  akkoord_op timestamptz,
+  aangemaakt_op timestamptz not null default now(),
+  aangemaakt_door varchar(255) not null,
+  version bigint not null default 1,
+  constraint ck_selfbills_status check (status in ('klaar', 'verstuurd', 'akkoord', 'vervallen')),
+  constraint ck_selfbills_btw check (btw_regel in ('21', 'verlegd', 'geen'))
+);
+create index if not exists ix_selfbills_periode on selfbills(van, tot);
+create table if not exists selfbill_historie (
+  id bigserial primary key,
+  selfbill_id uuid not null references selfbills(id) on delete cascade,
+  op timestamptz not null default now(),
+  wat varchar(300) not null,
+  door varchar(255) not null
+);
+create index if not exists ix_selfbill_historie on selfbill_historie(selfbill_id);
+create table if not exists selfbill_regels (
+  id uuid primary key default gen_random_uuid(),
+  selfbill_id uuid not null references selfbills(id) on delete cascade,
+  regel_id uuid references urenstaat_regels(id) on delete set null,
+  actief boolean not null default true,
+  datum date not null,
+  werkopdracht_nummer varchar(50),
+  klant varchar(255),
+  werkbon_nummer varchar(50),
+  functie varchar(200),
+  minuten integer not null,
+  betaal_min integer not null,
+  reis_min integer not null default 0,
+  prijs numeric(12,2) not null,
+  toeslag numeric(12,2) not null default 0,
+  bedrag numeric(12,2) not null,
+  reden varchar(500),
+  aangepast boolean not null default false
+);
+create index if not exists ix_selfbill_regels on selfbill_regels(selfbill_id);
+create unique index if not exists ux_selfbill_regels_actief on selfbill_regels(regel_id) where actief;

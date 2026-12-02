@@ -640,3 +640,13 @@ test('tabbladen en lijsten volgen de planningrechten uit Keycloak-rollen', async
   assert.deepEqual(view.sections.map(element => [element.dataset.section, element.hidden]),
     [['Lijsten', false], ['Werkopdrachten', false], ['Planbord', false]]);
 });
+
+test('hoofdmenu zonder enig recht op een onderdeel wordt niet getoond, ook Lijsten niet', async () => {
+  const view = setup(async () => ({}), {
+    '/api/planning/rechten/mij': { rollen: ['Planner'], beheerder: false,
+      rechten: { 'wk.wo': 'bewerk', 'pb.bord': 'geen', 'l.medewerkers': 'geen', 'l.instellingen': 'geen' } }
+  });
+  await flush(); await flush();
+  assert.deepEqual(view.sections.map(element => [element.dataset.section, element.hidden]),
+    [['Lijsten', true], ['Werkopdrachten', false], ['Planbord', true]]);
+});

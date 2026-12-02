@@ -49,8 +49,47 @@ public static class WerkbonRegistratieEndpoints
     }).WithSummary("Gedigitaliseerde uren en extra's wijzigen met If-Match")
       .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
+    // Inkoop: tijden corrigeren, vaststellen en heropenen (recht Bewerken op 3 Inkoop én een afrondrol).
+    group.MapPut("/{id:guid}/uren", async (Guid id, WerkbonUrenWriteRequest request, ClaimsPrincipal user,
+      HttpContext http, WerkbonInkoopRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!MagInkoop(user)) return Results.Forbid();
+      var precondition = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      var result = await repository.SaveUrenAsync(id, precondition.Version!.Value, request, Actor(user), Branch(user), cancellationToken);
+      return Resultaat(result, http, created: false);
+    }).WithSummary("Inkoop: tijden van een werkbon corrigeren met If-Match")
+      .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412).Produces(428);
+
+    group.MapPost("/inkoop/vaststellen", async (WerkbonVaststellenRequest request, ClaimsPrincipal user,
+      HttpContext http, WerkbonInkoopRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!MagInkoop(user)) return Results.Forbid();
+      var items = request.Bonnen ?? [];
+      if (items.Count is 0 or > 500) return Results.BadRequest("Kies 1 tot 500 werkbonnen.");
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(await repository.VaststellenAsync(items, ActorNaam(user), Actor(user), Branch(user), cancellationToken));
+    }).WithSummary("Inkoop vaststellen voor een of meer werkbonnen (versie per bon)")
+      .Produces<List<WerkbonVaststellenUitslag>>(200).Produces(400).Produces(401).Produces(403);
+
+    group.MapPost("/{id:guid}/inkoop/heropen", async (Guid id, ClaimsPrincipal user, HttpContext http,
+      WerkbonInkoopRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!MagInkoop(user)) return Results.Forbid();
+      var precondition = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      var result = await repository.HeropenAsync(id, precondition.Version!.Value, Actor(user), Branch(user), cancellationToken);
+      if (result.Status == WerkbonRegistratieMutatie.Ongeldig) return Results.Conflict("Deze bon is al verwerkt: heropen eerst de dag in Verkoop.");
+      return Resultaat(result, http, created: false);
+    }).WithSummary("Inkoop van een werkbon heropenen met If-Match")
+      .Produces<WerkbonRegistratieResultDto>(200).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412).Produces(428);
+
     return app;
   }
+
+  private static bool MagInkoop(ClaimsPrincipal user) =>
+    VsvkRoles.HasRequiredVestigingScope(user) && VsvkRoles.HasPlanningRecht(user, "wb.inkoop", PlanningNiveau.Bewerk) &&
+    PlanningRechten.MagAfronden(user);
 
   private static bool MagSchrijven(ClaimsPrincipal user) =>
     VsvkRoles.HasRequiredVestigingScope(user) && VsvkRoles.HasPlanningRecht(user, "wb.binnen", PlanningNiveau.Bewerk);
@@ -70,6 +109,8 @@ public static class WerkbonRegistratieEndpoints
         return Results.NotFound();
       case WerkbonRegistratieMutatie.Conflict:
         return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      case WerkbonRegistratieMutatie.Vast:
+        return Results.Conflict("De inkoop van deze werkbon staat vast. Heropen hem eerst in Inkoop.");
       case WerkbonRegistratieMutatie.BestaatAl:
         return Results.Conflict("Deze werkbon is intussen al gedigitaliseerd. Haal de nieuwste versie op.");
       default:

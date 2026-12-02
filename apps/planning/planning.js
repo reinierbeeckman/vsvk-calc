@@ -15,7 +15,7 @@
     const detail = document.querySelector('#detail');
     const detailSave = document.querySelector('#detail-save');
     let current = 'medewerkers';
-    let currentSection = 'Lijsten';
+    let currentSection = window.VsvkPlanningPages ? 'Overzicht' : 'Lijsten';
     let rows = [];
     let loading = false;
     let loadNumber = 0;
@@ -54,11 +54,26 @@
     }));
     const SECTIE_ONDERDELEN = {
       Overzicht: ['ov.taken'], Werkopdrachten: ['wk.wo'], Planbord: ['pb.bord'],
-      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert'], Lijsten: null
+      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert', 'team.loon'],
+      Lijsten: ['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.instellingen']
     };
     const BEHEER = ['instellingen', 'huisstijl', 'rollen'];
+    /* Huisstijl is naslag (altijd binnen Lijsten); Rollen & rechten alleen voor de beheerder. */
     const lijstZichtbaar = (rechten, list) => list === 'huisstijl' ? true : list === 'rollen' ? rechten?.beheerder === true : recht(rechten, 'l.' + list) !== 'geen';
-    const sectieZichtbaar = (rechten, section) => !SECTIE_ONDERDELEN[section] || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen');
+    /* Hoofdmenu: alleen tonen als de rol op minstens één onderdeel ervan Bekijken of Bewerken heeft. */
+    const sectieZichtbaar = (rechten, section) => !!SECTIE_ONDERDELEN[section] && (rechten?.beheerder === true || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen'));
+    /* Tot de rechten binnen zijn geen menu tonen (geen knoppen die daarna verdwijnen). */
+    document.querySelectorAll('[data-section]').forEach(button => { button.hidden = true; });
+    document.querySelectorAll('[data-list]').forEach(button => { button.hidden = true; });
+    function geenToegang(mislukt) {
+      ['#list-nav', '#list-panel', '#beheer-panel', '#planbord-panel', '#werkopdrachten-panel', '#planbord-scherm', '#werkbonnen-scherm', '#team-scherm', '#planning-pages-panel', '#robalk']
+        .forEach(sel => { const node = document.querySelector(sel); if (node) node.hidden = true; });
+      document.querySelector('#global-pagehead').hidden = false;
+      document.querySelector('#title').textContent = 'Geen toegang';
+      document.querySelector('#description').textContent = mislukt
+        ? 'Je rechten konden niet worden opgehaald. Ververs de pagina of probeer het later opnieuw.'
+        : 'Je rol heeft nog geen rechten in de planning. Vraag de beheerder om je rol toe te voegen bij Lijsten › Rollen & rechten.';
+    }
     Promise.all([currentUser, mijnRechten]).then(([user, rechten]) => {
       if (user) window.VsvkHeader?.setAccount(user.username || user.name, rechten?.rollen || []);
     });
@@ -82,10 +97,9 @@
     mijnRechten.then(rechten => {
       document.querySelectorAll('[data-section]').forEach(button => { button.hidden = !sectieZichtbaar(rechten, button.dataset.section); });
       document.querySelectorAll('[data-list]').forEach(button => { button.hidden = !lijstZichtbaar(rechten, button.dataset.list); });
-      if (!sectieZichtbaar(rechten, currentSection)) {
-        const eerste = Object.keys(SECTIE_ONDERDELEN).find(section => sectieZichtbaar(rechten, section));
-        return showSection(eerste);
-      }
+      const eersteSectie = Object.keys(SECTIE_ONDERDELEN).find(section => sectieZichtbaar(rechten, section));
+      if (!eersteSectie) return geenToegang(!rechten);
+      if (!sectieZichtbaar(rechten, currentSection)) return showSection(eersteSectie);
       const alleenHuisstijl = [...document.querySelectorAll('[data-list]')].every(button => button.hidden || button.dataset.list === 'huisstijl');
       const ander = Object.keys(SECTIE_ONDERDELEN).find(section => section !== 'Lijsten' && sectieZichtbaar(rechten, section));
       if (currentSection === 'Lijsten' && alleenHuisstijl && ander) return showSection(ander);
@@ -136,9 +150,67 @@
       Object.keys(definitions).filter(list => definitions[list].path && list !== except)
         .forEach(list => { requestList(list).catch(() => {}); });
     }
+    /* Oranje tellers in het hoofdmenu, zoals het prototype:
+       Overzicht = fouten en open plekken in de komende 2 weken, Werkbonnen = bonnen nog niet ingeleverd,
+       Team = botsingen met de planning en verlopen certificaten/keuringen. Alleen voor menu's die de rol ziet. */
+    let tellersBezig = false, tellersOp = 0;
+    function zetTeller(sectie, n, titel) {
+      const node = document.querySelector(`[data-cnt="${sectie}"]`); if (!node) return;
+      node.hidden = !n; node.textContent = n ? String(n) : ''; node.title = n ? titel : '';
+    }
+    /* Overzicht: precies wat de overzichtspagina (komende 2 weken) onder "Te doen" noemt, per groep in de tooltip */
+    const OV_GROEP = { fout: 'eerst oplossen', open: 'nog plannen', check: 'controleren', wb: 'werkbonnen', vr: 'werkvoorraad', info: 'ter info' };
+    function ovTeller(taken) {
+      const lijst = taken || [], per = Object.keys(OV_GROEP).map(g => [g, lijst.filter(t => t.groep === g).length]).filter(([, n]) => n);
+      zetTeller('Overzicht', lijst.length, lijst.length + ' op het overzicht (komende 2 weken): ' + per.map(([g, n]) => n + ' ' + OV_GROEP[g]).join(', '));
+    }
+    /* de overzichtspagina meldt haar telling zelf (zelfde periode), zodat tab en pagina altijd gelijk lopen */
+    if (typeof document.addEventListener === 'function') document.addEventListener('vsvk-overzicht-taken', e => ovTeller(e.detail));
+    async function navTellers(force) {
+      if (tellersBezig || (!force && Date.now() - tellersOp < 60000)) return;
+      const rechten = await mijnRechten; if (!rechten) return;
+      tellersBezig = true; tellersOp = Date.now();
+      const vandaag = new Date(), iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const van = iso(vandaag), tot = iso(new Date(vandaag.getTime() + 13 * 864e5));
+      const taken = [];
+      /* het overzicht rekent met de planbordmodule; niet terwijl het planbord zelf open staat (gedeelde toestand) */
+      if (sectieZichtbaar(rechten, 'Overzicht') && currentSection !== 'Planbord' && window.VsvkPlanbord?.overzicht)
+        taken.push(window.VsvkPlanbord.overzicht({ request, van, tot }).then(res => ovTeller(res && res.taken)).catch(() => {}));
+      /* Werkopdrachten: opdrachten die vanaf vandaag nog open plekken hebben (zoals het prototype: open > 0, nog niet voorbij) */
+      if (sectieZichtbaar(rechten, 'Werkopdrachten'))
+        taken.push(request('/api/planning/planbord/werkopdrachten?van=' + van + '&tot=' + iso(new Date(vandaag.getTime() + 62 * 864e5)) + '&zoom=week').then(tl => {
+          const open = new Map();
+          for (const w of ((tl && tl.groepen) || []).flatMap(g => g.werkopdrachten || [])) {
+            const plekken = Object.entries(w.dagen || {}).filter(([d]) => String(d).slice(0, 10) >= van).reduce((a, [, x]) => a + Math.max(0, (x.nodig || 0) - (x.bezet || 0)), 0);
+            if (plekken) open.set(w.id, (open.get(w.id) || 0) + plekken);
+          }
+          const n = open.size, plek = [...open.values()].reduce((a, x) => a + x, 0);
+          zetTeller('Werkopdrachten', n, n + ' werkopdracht' + (n === 1 ? '' : 'en') + ' met nog ' + plek + ' open plek' + (plek === 1 ? '' : 'ken') + ' (vanaf vandaag)');
+        }).catch(() => {}));
+      /* Planbord: aantal klussen in "Te plannen", opgeteld over vandaag t/m de komende 60 dagen */
+      if (sectieZichtbaar(rechten, 'Planbord') && window.VsvkPlanbord?.tePlannen)
+        taken.push(window.VsvkPlanbord.tePlannen({ request, van, tot: iso(new Date(vandaag.getTime() + 60 * 864e5)) }).then(n => {
+          zetTeller('Planbord', n, n + ' klus' + (n === 1 ? '' : 'sen') + ' te plannen (vanaf vandaag, komende 60 dagen)');
+        }).catch(() => {}));
+      if (sectieZichtbaar(rechten, 'Werkbonnen'))
+        taken.push(request('/api/planning/werkbonnen').then(lijst => {
+          const n = (lijst || []).filter(w => ['aangemaakt', 'uitgereikt'].includes(String(w.status).toLowerCase()) && String(w.datum).slice(0, 10) <= van).length;
+          zetTeller('Werkbonnen', n, n + ' werkbon' + (n === 1 ? '' : 'nen') + ' nog niet ingeleverd');
+        }).catch(() => {}));
+      if (sectieZichtbaar(rechten, 'Team'))
+        taken.push(request('/api/team/signalen').then(sg => {
+          const n = ((sg && sg.botsingen) || []).length + ((sg && sg.certVerlopen) || 0);
+          zetTeller('Team', n, n + ' probleem' + (n === 1 ? '' : 'en') + ' met mensen of materieel: dubbel gepland, certificaat of keuring verlopen');
+        }).catch(() => {}));
+      await Promise.all(taken); tellersBezig = false;
+    }
+    if (typeof setInterval === 'function') setInterval(() => navTellers(true), 5 * 60000);
     function showSection(section, options = {}) {
-      if (rechtenGeladen && !sectieZichtbaar(rechtenGeladen, section)) {
-        section = Object.keys(SECTIE_ONDERDELEN).find(item => sectieZichtbaar(rechtenGeladen, item)) || 'Lijsten';
+      if (typeof setTimeout === 'function') setTimeout(() => navTellers(), 1500);
+      if (rechtenGeladen !== null && !sectieZichtbaar(rechtenGeladen, section)) {
+        const toegestaan = Object.keys(SECTIE_ONDERDELEN).find(item => sectieZichtbaar(rechtenGeladen, item));
+        if (!toegestaan) return geenToegang(false);
+        section = toegestaan;
       }
       currentSection = section;
       alleenLezenBalk(section, current);
@@ -185,6 +257,7 @@
           container: document.querySelector('#werkbonnen-scherm'), request, canEdit: workSlipPermissions,
           stappen: mijnRechten.then(rechten => Object.fromEntries(['maak', 'binnen', 'inkoop', 'verkoop', 'proforma', 'selfbill']
             .map(stap => [stap, recht(rechten, 'wb.' + stap)]))),
+          afronden: mijnRechten.then(rechten => !!(rechten && (rechten.beheerder || (rechten.rollen || []).some(rol => ['bedrijfsleider', 'administratie', 'hoofdadministratie'].includes(String(rol).toLocaleLowerCase('nl')))))),
           navigate: (target, extra) => showSection(target, extra || {}), view: options.view
         });
         return;
@@ -556,6 +629,192 @@
         if (sequence === detailNumber && detail.open) content.textContent = 'Gegevens ophalen mislukt: ' + error.message;
       } finally { finishLoading(); }
     }
+    /* Contract & tarief (medewerker) en Verhuurtarief (materieel): eigen versie, opslaan met If-Match. */
+    async function stamSectie(container, soort, id, canEdit) {
+      const section = document.createElement('section'); section.className = 'fsec stam';
+      const heading = document.createElement('h3'); heading.textContent = soort === 'mw' ? 'Contract & tarief' : 'Verhuurtarief';
+      const body = document.createElement('div'); body.className = 'fg'; const status = document.createElement('p'); status.className = 'hint'; status.setAttribute('role', 'status');
+      const knop = document.createElement('button'); knop.type = 'button'; knop.className = 'btn sm primary'; knop.textContent = 'Opslaan'; knop.disabled = true; knop.hidden = !canEdit;
+      section.append(heading, body, knop, status); container.append(section);
+      const url = soort === 'mw' ? '/api/planning/medewerkers/' + encodeURIComponent(id) + '/contract' : '/api/planning/materieel/' + encodeURIComponent(id) + '/prijs';
+      const velden = soort === 'mw'
+        ? [['contract', 'Contract', 'select', [['loondienst', 'Loondienst'], ['nuluren', 'Nuluren'], ['zzp', 'ZZP']]], ['uurloon', 'Uurloon (€, bruto)', 'number'], ['functieId', 'Standaardfunctie (tarief)', 'select', []]]
+        : [['per', 'Verkoop per', 'select', [['uur', 'Uur'], ['dag', 'Dag'], ['week', 'Week']]], ['uurprijs', 'Uurprijs (€)', 'number'], ['dagprijs', 'Dagprijs (€)', 'number'], ['weekprijs', 'Weekprijs (€)', 'number']];
+      let basis = null; const inputs = {};
+      try {
+        const [rec, tarieven] = await Promise.all([request(url), soort === 'mw' ? request('/api/planning/tarieven').catch(() => []) : null]);
+        basis = rec;
+        if (soort === 'mw') velden[2][3] = [['', '— geen —'], ...(tarieven || []).map(t => [String(t.functieId), t.functie + ' · € ' + Number(t.prijs).toFixed(2).replace('.', ',') + '/' + (t.eenheid || 'uur')])];
+      } catch (error) { status.textContent = 'Ophalen mislukt: ' + error.message; return; }
+      const waarde = (rec, k) => rec[k] == null ? '' : String(rec[k]);
+      for (const [k, label, type, opties] of velden) {
+        const veld = document.createElement('label'); veld.className = 'field'; const naam = document.createElement('strong'); naam.textContent = label;
+        let input;
+        if (type === 'select') { input = document.createElement('select'); for (const [v, l] of opties) { const o = document.createElement('option'); o.value = v; o.textContent = l; input.append(o); } if (k === 'functieId' && basis.functieId != null && !opties.some(([v]) => v === String(basis.functieId))) { const o = document.createElement('option'); o.value = String(basis.functieId); o.textContent = 'Functie ' + basis.functieId; input.append(o); } }
+        else { input = document.createElement('input'); input.type = 'number'; input.step = '0.01'; input.min = '0'; }
+        input.value = waarde(basis, k); input.disabled = !canEdit; input.setAttribute('aria-label', label);
+        input.addEventListener('input', () => { knop.disabled = false; status.textContent = ''; }); input.addEventListener('change', () => { knop.disabled = false; });
+        inputs[k] = input; veld.append(naam, input); body.append(veld);
+      }
+      const lees = () => { const out = {}; for (const [k, , type] of velden) { const v = inputs[k].value; out[k] = type === 'number' ? (v === '' ? null : Number(v)) : k === 'functieId' ? (v === '' ? null : Number(v)) : v; } return out; };
+      knop.addEventListener('click', async () => {
+        const values = lees(); if (Object.values(values).some(v => typeof v === 'number' && !Number.isFinite(v))) { status.textContent = 'Controleer de bedragen.'; return; }
+        knop.disabled = true; status.textContent = 'Opslaan…';
+        const headers = { 'Content-Type': 'application/json', ...(basis.version ? { 'If-Match': '"' + basis.version + '"' } : { 'If-None-Match': '*' }) };
+        try { basis = await request(url, { method: 'PUT', headers, body: JSON.stringify(values) }); status.textContent = 'Opgeslagen.'; }
+        catch (error) {
+          if (error.status === 412) {
+            try { basis = await request(url); } catch { /* blijft de oude basis */ }
+            status.textContent = 'Intussen gewijzigd door een ander. Je invoer staat er nog; klik nogmaals op Opslaan om die toe te passen.'; knop.disabled = false;
+          } else { status.textContent = 'Opslaan mislukt: ' + error.message; knop.disabled = false; }
+        }
+      });
+    }
+    /* Inhuurmedewerkers van deze leverancier (toevoegen, gegevens, actief) en ZZP'ers met KvK, btw en inkooptarief per functie
+       voor de self-bill. Per persoon opslaan met If-Match op de versie van de inhuurmedewerker. */
+    async function zzpSectie(container, leverancierId, canEdit, actueel, bestaand) {
+      const section = bestaand || document.createElement('section'); section.className = 'fsec stam zzp'; section.replaceChildren();
+      const heading = document.createElement('h3'); heading.textContent = 'Inhuurmedewerkers & ZZP';
+      const uitleg = document.createElement('p'); uitleg.className = 'hint'; uitleg.textContent = 'Mensen die via deze leverancier worden ingehuurd. Is iemand ZZP\'er (eigen bedrijf), zet dan ZZP aan en vul KvK-nummer en inkooptarief per functie in: daarmee maakt Werkbonnen › Self-bill ZZP de factuur namens hem of haar.';
+      section.append(heading, uitleg); if (!bestaand) container.append(section);
+      const opnieuw = () => zzpSectie(container, leverancierId, canEdit, actueel, section);
+      const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+      const veld = (grid, label, input) => { const l = el('label', { className: 'field' }); l.append(el('strong', { textContent: label }), input); grid.append(l); return input; };
+      if (canEdit) {
+        /* twee manieren om toe te voegen: een gewone inhuurmedewerker, of meteen een ZZP'er (met KvK en btw) */
+        const knoppen = el('div', { className: 'row' });
+        const plusIh = el('button', { type: 'button', className: 'btn sm', textContent: '+ Inhuurmedewerker' });
+        const plusZzp = el('button', { type: 'button', className: 'btn sm', textContent: '+ ZZP\'er' });
+        knoppen.append(plusIh, plusZzp); section.append(knoppen);
+        const nieuw = zzp => {
+          knoppen.hidden = true;
+          const form = el('div', { className: 'zzpkaart' }), grid = el('div', { className: 'fg' });
+          form.append(el('b', { textContent: zzp ? 'Nieuwe ZZP\'er' : 'Nieuwe inhuurmedewerker' }));
+          const naam = veld(grid, 'Naam *', el('input', { maxLength: 255 })), functie = veld(grid, 'Functie', el('input', { maxLength: 200 }));
+          const tel = veld(grid, 'Telefoon', el('input', { maxLength: 50, type: 'tel' })), mail = veld(grid, 'E-mail', el('input', { maxLength: 255, type: 'email' }));
+          let kvk = null, btw = null, regel = null;
+          if (zzp) {
+            kvk = veld(grid, 'KvK-nummer *', el('input', { maxLength: 20, inputMode: 'numeric' }));
+            btw = veld(grid, 'Btw-nummer', el('input', { maxLength: 30 }));
+            regel = el('select'); [['21', 'Btw 21%'], ['verlegd', 'Btw verlegd'], ['geen', 'Geen btw (KOR)']].forEach(([w, t]) => regel.append(el('option', { value: w, textContent: t }))); veld(grid, 'Btw op de self-bill', regel);
+          }
+          const rij = el('div', { className: 'row' }), ok = el('button', { type: 'button', className: 'btn sm primary', textContent: 'Toevoegen' }), weg = el('button', { type: 'button', className: 'btn sm ghost', textContent: 'Annuleren' }), st = el('span', { className: 'hint' });
+          st.setAttribute('role', 'status'); rij.append(ok, weg, st);
+          form.append(grid); if (zzp) form.append(el('p', { className: 'hint', textContent: 'Na toevoegen vul je bij deze ZZP\'er het inkooptarief per functie in (+ Tarief).' })); form.append(rij);
+          knoppen.after(form); naam.focus();
+          weg.addEventListener('click', () => { form.remove(); knoppen.hidden = false; });
+          ok.addEventListener('click', async () => {
+            if (!naam.value.trim()) { st.textContent = 'Vul de naam in.'; return; }
+            if (zzp && !kvk.value.trim()) { st.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return; }
+            ok.disabled = true; st.textContent = 'Toevoegen…';
+            try {
+              const nieuwRec = await request('/api/planning/inhuurmedewerkers', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ leverancierId: Number(leverancierId), naam: naam.value.trim(), functie: functie.value.trim() || null, telefoon: tel.value.trim() || null, email: mail.value.trim() || null, actief: true }) });
+              if (zzp) await request('/api/planning/inhuurmedewerkers/' + encodeURIComponent(nieuwRec.id) + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + nieuwRec.version + '"' },
+                body: JSON.stringify({ zzp: true, kvk: kvk.value.trim(), btwNummer: btw.value.trim() || null, sbBtw: regel.value, tarieven: [] }) });
+              await opnieuw();
+            } catch (error) { st.textContent = 'Toevoegen mislukt: ' + error.message; ok.disabled = false; }
+          });
+        };
+        plusIh.addEventListener('click', () => nieuw(false));
+        plusZzp.addEventListener('click', () => nieuw(true));
+      }
+      let lijst, functies;
+      try { [lijst, functies] = await Promise.all([request('/api/planning/inhuurmedewerkers'), request('/api/planning/tarieven').catch(() => [])]); }
+      catch (error) { section.append(el('p', { className: 'hint', textContent: 'Inhuurmedewerkers ophalen mislukt: ' + error.message })); return; }
+      if (!actueel()) return;
+      const eigen = (lijst || []).filter(x => String(x.leverancierId) === String(leverancierId)).sort((x, y) => (y.actief === false ? -1 : 0) - (x.actief === false ? -1 : 0) || String(x.naam).localeCompare(String(y.naam), 'nl'));
+      if (!eigen.length) { section.append(el('p', { className: 'hint', textContent: 'Nog geen inhuurmedewerkers bij deze leverancier.' + (canEdit ? ' Voeg ze toe met + Inhuurmedewerker of + ZZP\'er.' : '') })); return; }
+      const opties = [...new Map((functies || []).map(t => [String(t.functieId), t.functie])).entries()];
+      for (const persoon of eigen) {
+        const kaart = el('div', { className: 'zzpkaart' + (persoon.actief === false ? ' off' : '') }); section.append(kaart);
+        let basis, stam = persoon;
+        try { basis = await request('/api/planning/inhuurmedewerkers/' + encodeURIComponent(persoon.id) + '/zzp'); }
+        catch (error) { kaart.textContent = persoon.naam + ': ophalen mislukt (' + error.message + ')'; continue; }
+        const teken = (rec, behoud) => {
+          kaart.replaceChildren(); kaart.classList.toggle('off', stam.actief === false);
+          const v = behoud || { naam: stam.naam || '', functie: stam.functie || '', telefoon: stam.telefoon || '', email: stam.email || '', actief: stam.actief !== false,
+            zzp: rec.zzp, kvk: rec.kvk || '', btwNummer: rec.btwNummer || '', sbBtw: rec.sbBtw || '21', tarieven: (rec.tarieven || []).map(t => ({ functieId: String(t.functieId), prijs: String(t.prijs) })) };
+          const kop = el('div', { className: 'zzpkop' });
+          const titel = el('b', { textContent: v.naam || 'Inhuurmedewerker' });
+          const knoppen = el('span', { className: 'row' });
+          const act = el('button', { type: 'button', className: 'vsvk-switch' + (v.actief ? ' on' : ''), disabled: !canEdit }); act.setAttribute('role', 'switch'); act.setAttribute('aria-checked', String(v.actief)); act.setAttribute('aria-label', 'Actief');
+          const actL = el('label', { className: 'swl' }); actL.append(act, document.createTextNode(' Actief'));
+          const cb = el('input', { type: 'checkbox', checked: !!v.zzp, disabled: !canEdit }); cb.style.width = 'auto';
+          const sw = el('label', { className: 'swl' }); sw.append(cb, document.createTextNode(' ZZP\'er'));
+          knoppen.append(actL, sw); kop.append(titel, knoppen); kaart.append(kop);
+          const g1 = el('div', { className: 'fg' });
+          const naam = veld(g1, 'Naam *', el('input', { value: v.naam, maxLength: 255, disabled: !canEdit })), functie = veld(g1, 'Functie', el('input', { value: v.functie, maxLength: 200, disabled: !canEdit }));
+          const tel = veld(g1, 'Telefoon', el('input', { value: v.telefoon, maxLength: 50, type: 'tel', disabled: !canEdit })), mail = veld(g1, 'E-mail', el('input', { value: v.email, maxLength: 255, type: 'email', disabled: !canEdit }));
+          kaart.append(g1);
+          const zzpDeel = el('div', { className: 'zzpdeel' }); zzpDeel.hidden = !v.zzp; kaart.append(zzpDeel);
+          const grid = el('div', { className: 'fg' });
+          const kvk = veld(grid, 'KvK-nummer *', el('input', { value: v.kvk, maxLength: 20, disabled: !canEdit }));
+          const btw = veld(grid, 'Btw-nummer', el('input', { value: v.btwNummer, maxLength: 30, disabled: !canEdit }));
+          const regel = el('select', { disabled: !canEdit }); [['21', 'Btw 21%'], ['verlegd', 'Btw verlegd'], ['geen', 'Geen btw (KOR)']].forEach(([w, t]) => regel.append(el('option', { value: w, textContent: t }))); regel.value = v.sbBtw; veld(grid, 'Btw op de self-bill', regel);
+          zzpDeel.append(grid);
+          const tabel = el('table', { className: 'list' }); tabel.innerHTML = '<thead><tr><th>Functie</th><th>Inkooptarief (€/uur)</th><th></th></tr></thead>';
+          const body = el('tbody'); tabel.append(body); zzpDeel.append(tabel);
+          const regels = v.tarieven.map(t => ({ ...t }));
+          const rij = el('div', { className: 'row' });
+          const plus = el('button', { type: 'button', className: 'btn sm', textContent: '+ Tarief', hidden: !canEdit });
+          const opslaan = el('button', { type: 'button', className: 'btn sm primary', textContent: 'Inhuurmedewerker opslaan', disabled: !behoud, hidden: !canEdit });
+          const status = el('span', { className: 'hint' }); status.setAttribute('role', 'status');
+          const klaar = () => { opslaan.disabled = false; if (!behoud) status.textContent = ''; };
+          const tekenRegels = () => {
+            body.replaceChildren();
+            regels.forEach((t, i) => {
+              const tr = el('tr'), sel = el('select', { disabled: !canEdit }); sel.setAttribute('aria-label', 'Functie');
+              [['', '— functie —'], ...opties].forEach(([w, n]) => sel.append(el('option', { value: w, textContent: n }))); sel.value = t.functieId;
+              sel.addEventListener('change', () => { t.functieId = sel.value; klaar(); });
+              const prijs = el('input', { type: 'number', step: '0.01', min: '0', value: t.prijs, disabled: !canEdit }); prijs.setAttribute('aria-label', 'Inkooptarief');
+              prijs.addEventListener('input', () => { t.prijs = prijs.value; klaar(); });
+              const weg = el('button', { type: 'button', className: 'btn ghost sm', textContent: '✕', hidden: !canEdit }); weg.setAttribute('aria-label', 'Tarief weghalen');
+              weg.addEventListener('click', () => { regels.splice(i, 1); tekenRegels(); klaar(); });
+              const td = x => { const c = el('td'); c.append(x); return c; };
+              tr.append(td(sel), td(prijs), td(weg)); body.append(tr);
+            });
+          };
+          tekenRegels();
+          zzpDeel.append(plus);
+          rij.append(opslaan, status); kaart.append(rij);
+          if (behoud) status.textContent = 'Intussen gewijzigd door een ander. Je invoer staat er nog; klik op Opslaan om die toe te passen.';
+          plus.addEventListener('click', () => { regels.push({ functieId: '', prijs: '' }); tekenRegels(); klaar(); });
+          act.addEventListener('click', () => { const aan = act.getAttribute('aria-checked') !== 'true'; act.setAttribute('aria-checked', String(aan)); act.classList.toggle('on', aan); klaar(); });
+          cb.addEventListener('change', () => { zzpDeel.hidden = !cb.checked; klaar(); });
+          [naam, functie, tel, mail, kvk, btw, regel].forEach(x => { x.addEventListener('input', klaar); x.addEventListener('change', klaar); });
+          opslaan.addEventListener('click', async () => {
+            const invoer = { naam: naam.value.trim(), functie: functie.value.trim(), telefoon: tel.value.trim(), email: mail.value.trim(), actief: act.getAttribute('aria-checked') === 'true',
+              zzp: cb.checked, kvk: kvk.value.trim(), btwNummer: btw.value.trim(), sbBtw: regel.value, tarieven: regels.filter(t => t.functieId).map(t => ({ ...t })) };
+            if (!invoer.naam) { status.textContent = 'Vul de naam in.'; return; }
+            if (invoer.zzp && !invoer.kvk) { status.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return; }
+            if (invoer.tarieven.some(t => t.prijs === '' || !(Number(t.prijs) >= 0))) { status.textContent = 'Controleer de tarieven.'; return; }
+            if (new Set(invoer.tarieven.map(t => t.functieId)).size !== invoer.tarieven.length) { status.textContent = 'Elke functie maar één keer.'; return; }
+            opslaan.disabled = true; status.textContent = 'Opslaan…';
+            const url = '/api/planning/inhuurmedewerkers/' + encodeURIComponent(persoon.id);
+            try {
+              let versie = basis.version;
+              const stamGewijzigd = invoer.naam !== (stam.naam || '') || invoer.functie !== (stam.functie || '') || invoer.telefoon !== (stam.telefoon || '') || invoer.email !== (stam.email || '') || invoer.actief !== (stam.actief !== false);
+              if (stamGewijzigd) {
+                stam = await request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' },
+                  body: JSON.stringify({ leverancierId: Number(leverancierId), naam: invoer.naam, functie: invoer.functie || null, telefoon: invoer.telefoon || null, email: invoer.email || null, actief: invoer.actief }) });
+                versie = stam.version;
+              }
+              basis = await request(url + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' },
+                body: JSON.stringify({ zzp: invoer.zzp, kvk: invoer.kvk || null, btwNummer: invoer.btwNummer || null, sbBtw: invoer.sbBtw, tarieven: invoer.tarieven.map(t => ({ functieId: Number(t.functieId), prijs: Number(t.prijs) })) }) });
+              stam = { ...stam, version: basis.version };
+              teken(basis); kaart.querySelector('[role=status]').textContent = 'Opgeslagen.';
+            } catch (error) {
+              if (error.status === 412) {
+                try { const [l, z] = await Promise.all([request('/api/planning/inhuurmedewerkers'), request(url + '/zzp')]); stam = (l || []).find(x => x.id === persoon.id) || stam; basis = z; } catch { /* oude stand */ }
+                teken(basis, invoer);
+              } else { status.textContent = 'Opslaan mislukt: ' + error.message; opslaan.disabled = false; }
+            }
+          });
+        };
+        teken(basis);
+      }
+    }
     function addDetailSection(container, title, text) {
       const section = document.createElement('section'); section.className = 'fsec'; const heading = document.createElement('h3'); heading.textContent = title; const paragraph = document.createElement('p'); paragraph.className = 'hint'; paragraph.textContent = text; section.append(heading, paragraph); container.append(section);
     }
@@ -630,6 +889,7 @@
             }
             content.replaceChildren(grid);
           }
+          await zzpSectie(content, item.id, canEdit, () => sequence === detailNumber && detail.open);
         } catch (error) {
           if (sequence === detailNumber && detail.open) {
             if (error.status === 403) {
@@ -702,11 +962,11 @@
             }
           });
           if (list === 'medewerkers') {
-            addDetailSection(content, 'Contract & tarief', 'Nog niet beschikbaar.');
+            await stamSectie(content, 'mw', item.id, true);
             addDetailSection(content, 'Afwezigheid', 'Nog niet beschikbaar.');
             addDetailSection(content, 'Komende inzet', 'Nog niet beschikbaar.');
           } else if (list === 'materieel') {
-            addDetailSection(content, 'Verhuurtarief en keuring', 'Nog niet beschikbaar.');
+            await stamSectie(content, 'mat', item.id, true);
             addDetailSection(content, 'Niet beschikbaar en komende inzet', 'Nog niet beschikbaar.');
           }
         } catch (error) {
@@ -718,12 +978,12 @@
       renderListFields(content, definition, item);
       if (list === 'medewerkers') {
         addDetailSection(content, 'Vaardigheden & certificaten', displayValue(item, 'skills') || 'Geen vaardigheden geregistreerd.');
-        addDetailSection(content, 'Contract & tarief', 'Nog niet beschikbaar.');
+        stamSectie(content, 'mw', item.id, false);
         addDetailSection(content, 'Afwezigheid', 'Nog niet beschikbaar.');
         addDetailSection(content, 'Komende inzet', 'Nog niet beschikbaar.');
       }
       if (list === 'materieel') {
-        addDetailSection(content, 'Verhuurtarief en keuring', 'Nog niet beschikbaar.');
+        stamSectie(content, 'mat', item.id, false);
         addDetailSection(content, 'Niet beschikbaar en komende inzet', 'Nog niet beschikbaar.');
       }
       detail.showModal();
@@ -1123,4 +1383,6 @@
       const counter = document.createElement('span'); counter.className = 'list-count'; counter.hidden = true; button.append(' ', counter);
     });
     refreshCounts(current);
-    load(current);
+    /* Planning opent standaard op Overzicht (zonder rechten daarop: het eerste onderdeel waar je wel bij mag).
+       Is de overzichtsmodule niet geladen, dan de lijsten. */
+    if (window.VsvkPlanningPages) showSection('Overzicht'); else load(current);

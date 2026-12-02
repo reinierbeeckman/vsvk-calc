@@ -363,3 +363,182 @@
 #werkbonnen-scherm tr.wbgeblokt td{opacity:.92}
 #werkbonnen-scherm table.wb.wbt col.k-c{width:96px}
 #werkbonnen-scherm .todobalk{margin-top:0}
+/* Werkbonnen › 3 Inkoop: werklijst, overtik-tabel en signalen (uit het prototype). */
+#werkbonnen-scherm input.tijdin{font-family:var(--f-mono);letter-spacing:.02em}
+#werkbonnen-scherm .ukkop{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+#werkbonnen-scherm .ukkop h4{margin:0;font:400 12.5px var(--f-display);text-transform:uppercase;letter-spacing:.03em}
+#werkbonnen-scherm table.uktab{width:100%;border-collapse:collapse;font-size:13px}
+#werkbonnen-scherm table.uktab th{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:4px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
+#werkbonnen-scherm table.uktab th small{text-transform:none;font-weight:400}
+#werkbonnen-scherm table.uktab td{padding:4px 5px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+#werkbonnen-scherm table.uktab td small{display:block;color:var(--muted);font-size:11.5px}
+#werkbonnen-scherm table.uktab .r{text-align:right}
+#werkbonnen-scherm table.uktab td.num{white-space:nowrap}
+#werkbonnen-scherm table.uktab input.uki{width:74px;padding:4px 6px;font:13px var(--f-mono);background:var(--surface-2)}
+#werkbonnen-scherm table.uktab td:nth-child(n+7) input.uki{width:56px;text-align:right}
+#werkbonnen-scherm table.uktab select{padding:4px 6px;font-size:12.5px;max-width:200px}
+#werkbonnen-scherm input.uki.aanp{border-color:var(--signal);background:var(--signal-soft)}
+#werkbonnen-scherm input.uki:disabled,#werkbonnen-scherm table.uktab select:disabled{opacity:.75}
+#werkbonnen-scherm .btn.link{background:none;box-shadow:none}
+#werkbonnen-scherm .iktab{min-width:1100px}
+#werkbonnen-scherm .iktab td{vertical-align:top}
+#werkbonnen-scherm .iktab tr.ikdag td{background:var(--beige-light,var(--beige-light));font:600 12px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:6px 8px}
+#werkbonnen-scherm .iktab tr.ikrij td:first-child{border-left:4px solid var(--line)}
+#werkbonnen-scherm .iktab tr.ik-oranje td:first-child{border-left-color:var(--warn)}
+#werkbonnen-scherm .iktab tr.ik-rood td:first-child{border-left-color:var(--danger)}
+#werkbonnen-scherm .iktab tr.ik-vast td:first-child{border-left-color:var(--ok)}
+#werkbonnen-scherm .iktab tr.ik-vast{background:rgba(46,125,50,.04)}
+#werkbonnen-scherm table.uktab.iktab input.uki{width:68px;background:var(--vsvk-wit);border:1.5px solid var(--line-strong)}
+#werkbonnen-scherm table.uktab.iktab input.uki:focus{border-color:var(--signal);outline:none}
+#werkbonnen-scherm table.uktab.iktab input.uki.aanp{border-color:var(--signal);background:var(--signal-soft)}
+#werkbonnen-scherm table.uktab.iktab input.uki:disabled{background:transparent;border-color:transparent;opacity:1;color:var(--ink);padding-left:0}
+#werkbonnen-scherm table.uktab.iktab input.ikmin{width:52px}
+#werkbonnen-scherm .iktab .ikplan{color:var(--muted);font-size:12.5px}
+#werkbonnen-scherm .iktab small{display:block;color:var(--muted)}
+#werkbonnen-scherm .iksig{max-width:280px}
+#werkbonnen-scherm .iks{display:block;font-size:12px;line-height:1.35;padding:1px 0}
+#werkbonnen-scherm .iks-1{color:var(--warn)}
+#werkbonnen-scherm .iks-2{color:var(--danger);font-weight:600}
+#werkbonnen-scherm .iks-0{color:var(--ok)}
+#werkbonnen-scherm .chip.ikst-ok{border-color:var(--ok);color:var(--ok)}
+#werkbonnen-scherm .chip.ikst-open{border-color:var(--signal);color:var(--signal)}
+#werkbonnen-scherm .chip.ikst-wacht{border-color:var(--line);color:var(--muted)}
+#werkbonnen-scherm .ikrap{margin-top:14px}
+#werkbonnen-scherm .ikrap>summary{font-size:13.5px;color:var(--ink);cursor:pointer}
+#werkbonnen-scherm .ivblok{border:1.5px solid var(--line);background:var(--surface);padding:12px 14px;margin:0 0 12px}
+#werkbonnen-scherm .ivweg{margin-top:6px;font-size:12.5px;color:var(--muted)}
+#werkbonnen-scherm .ivweg li{display:block}
+#werkbonnen-scherm .ivbalk{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;margin:12px 0;padding:12px 14px;background:var(--beige-light,var(--beige-light));border:1.5px solid var(--ink)}
+#werkbonnen-scherm .ivbalk .acties{margin-left:auto;display:flex;gap:10px;align-items:center}
+#werkbonnen-scherm .wllijst{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+#werkbonnen-scherm .wlrij{display:grid;grid-template-columns:minmax(0,1fr) auto 150px 18px;align-items:center;gap:16px;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-left:5px solid var(--line);padding:12px 14px;cursor:pointer}
+#werkbonnen-scherm .wlrij:hover{border-color:var(--muted)}
+#werkbonnen-scherm .wlr-open,#werkbonnen-scherm .wlr-klaar{border-left-color:var(--signal)}
+#werkbonnen-scherm .wlr-wacht{border-left-color:var(--warn-line)}
+#werkbonnen-scherm .wlr-ok{border-left-color:var(--ok);opacity:.75}
+#werkbonnen-scherm .wlr-nog{opacity:.6}
+#werkbonnen-scherm .wlwo{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-width:0}
+#werkbonnen-scherm .wlwo small{flex-basis:100%;color:var(--muted)}
+#werkbonnen-scherm .wlinfo{font-size:13px}
+#werkbonnen-scherm .wlinfo small{display:block;color:var(--muted)}
+#werkbonnen-scherm .wlpijl{font-size:22px;color:var(--muted)}
+#werkbonnen-scherm .wlstippen{display:flex;gap:4px}
+#werkbonnen-scherm .wlstip{display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 5px;font:600 11px var(--f-mono);border:1.5px solid var(--line);color:var(--muted);background:var(--surface);text-transform:lowercase}
+#werkbonnen-scherm .wl-open{border-color:var(--signal);color:var(--signal)}
+#werkbonnen-scherm .wl-klaar{background:var(--signal);border-color:var(--signal);color:var(--vsvk-wit)}
+#werkbonnen-scherm .wl-wacht{border-color:var(--warn-line);background:var(--warn-soft);color:var(--warn)}
+#werkbonnen-scherm .wl-ok{background:var(--ok);border-color:var(--ok);color:var(--vsvk-wit)}
+#werkbonnen-scherm .wl-nog{border-style:dashed}
+#werkbonnen-scherm .wllegenda{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:12px}
+#werkbonnen-scherm .wlkop{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1.5px solid var(--line);margin-bottom:6px}
+#werkbonnen-scherm .wlkop>div{flex:1;min-width:0}
+#werkbonnen-scherm .wlkop small{display:flex;gap:4px;align-items:center;margin-top:4px;color:var(--muted);flex-wrap:wrap}
+#werkbonnen-scherm .wleind{margin-top:14px}
+@media (max-width:640px){#werkbonnen-scherm .wlrij{grid-template-columns:minmax(0,1fr) 18px;gap:8px}#werkbonnen-scherm .wlstippen,#werkbonnen-scherm .wlinfo{grid-column:1}#werkbonnen-scherm .wlpijl{grid-row:1;grid-column:2}}
+
+/* Verkoop (stap 4) */
+#werkbonnen-scherm .dslijst{display:flex;flex-direction:column;gap:12px}
+#werkbonnen-scherm .ukkaart{border:1px solid var(--line);border-left:5px solid var(--line);background:var(--surface);padding:12px 14px;min-width:0;display:grid;gap:12px}
+#werkbonnen-scherm .ukkaart.uk-klaar{border-left-color:var(--signal)}
+#werkbonnen-scherm .ukkaart.uk-open{border-left-color:var(--warn)}
+#werkbonnen-scherm .ukkaart.uk-Goedgekeurd{border-left-color:var(--ok)}
+#werkbonnen-scherm .ukkaart>header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+#werkbonnen-scherm .ukkaart>header small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+#werkbonnen-scherm .ukkaart>footer{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap}
+#werkbonnen-scherm .ukkaart .acties{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#werkbonnen-scherm .chip.ukst-klaar{border-color:var(--signal);color:var(--signal)}
+#werkbonnen-scherm .chip.ukst-open{border-color:var(--warn);color:var(--warn)}
+#werkbonnen-scherm .chip.ukst-Goedgekeurd{border-color:var(--ok);color:var(--ok);background:var(--ok-soft)}
+#werkbonnen-scherm .ukzijaan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px}
+@media (max-width:1100px){#werkbonnen-scherm .ukzijaan{grid-template-columns:minmax(0,1fr)}}
+#werkbonnen-scherm .ukkol{border:1px solid var(--line);padding:10px;min-width:0;background:var(--surface);overflow-x:auto}
+#werkbonnen-scherm .ukkaart>*,#werkbonnen-scherm .ukzijaan>*,#werkbonnen-scherm .dslijst>*{min-width:0}
+#werkbonnen-scherm .ukkaart{grid-template-columns:minmax(0,1fr)}
+#werkbonnen-scherm .ukkaart>header>div{min-width:0;flex:1 1 240px;overflow-wrap:anywhere}
+@media (max-width:640px){#werkbonnen-scherm .ukkaart{padding:10px}#werkbonnen-scherm .ukkol{padding:8px}}
+#werkbonnen-scherm table.uktab tr.leeg td{background:var(--warn-soft)}
+#werkbonnen-scherm table.ukzij input.uki{width:72px;text-align:right}
+#werkbonnen-scherm table.ukzij td:nth-child(3) input.uki{width:100%;text-align:left;font-family:var(--f-body)}
+#werkbonnen-scherm table.ukzij tr.ukx input.uki{text-align:left}
+#werkbonnen-scherm table.ukzij tr.ukx td:first-child input{width:100%;font-family:var(--f-body)}
+#werkbonnen-scherm .uktot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding-top:6px;border-top:2px solid var(--ink);font-weight:700}
+#werkbonnen-scherm .chip.ct-zzp{border-color:var(--k4);color:var(--k4)}
+#werkbonnen-scherm .chip.ct-nuluren{border-color:var(--k5);color:var(--k5)}
+#werkbonnen-scherm .chip.ct-inhuur{border-style:dashed}
+#werkbonnen-scherm .uktot.fout{border-top-color:var(--warn);color:var(--warn)}
+#werkbonnen-scherm .dsdag{font:400 15px var(--f-display);text-transform:uppercase;margin:14px 0 0}
+#werkbonnen-scherm .dsmeld{margin:0 0 8px;padding:6px 10px 6px 26px;font-size:13px;line-height:1.4;border:1px solid var(--line);background:var(--surface-2)}
+#werkbonnen-scherm div.dsmeld{padding-left:10px}
+#werkbonnen-scherm .dsmeld.dsblok{border-color:var(--danger-line);background:var(--danger-soft);color:var(--danger)}
+#werkbonnen-scherm .dsmeld.warn{border-color:var(--warn-line);background:var(--warn-soft);color:var(--warn)}
+#werkbonnen-scherm .dsmeld.info{border-color:var(--info);background:var(--info-soft);color:var(--info)}
+#werkbonnen-scherm .dageruit{margin:10px 0;padding:8px 10px;border:1px solid var(--line);background:var(--surface-2)}
+#werkbonnen-scherm .dageruit .row{gap:8px;margin:6px 0 2px}
+#werkbonnen-scherm .dagrij{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+#werkbonnen-scherm .ivbalk .neg b{color:var(--danger)}
+#werkbonnen-scherm .ivbalk .pos b{color:var(--ok)}
+#werkbonnen-scherm .uktot.sub{border-top:0;padding-top:2px;font-size:13px;color:var(--muted)}
+#werkbonnen-scherm .uktot.marge{color:var(--ok)}
+#werkbonnen-scherm .uktot.marge.neg{color:var(--danger)}
+#werkbonnen-scherm .uktot.marge small{font-size:12px;margin-left:4px}
+#werkbonnen-scherm .uksam{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;margin:10px 0 0;padding:10px 12px;background:var(--beige-light,var(--beige-light));border:1px solid var(--line)}
+#werkbonnen-scherm .uksam span{font-size:13px;color:var(--muted)}
+#werkbonnen-scherm .uksam b{color:var(--ink);font-size:15px;margin-left:4px}
+#werkbonnen-scherm .uksam .pos b{color:var(--ok)}
+#werkbonnen-scherm .uksam .neg b{color:var(--danger)}
+#werkbonnen-scherm .uksam .btn{margin-left:auto}
+#werkbonnen-scherm .ukdicht{margin-top:6px}
+@media (max-width:640px){#werkbonnen-scherm .uksam .btn{margin-left:0;width:100%}}
+#werkbonnen-scherm h3.dsdag .wlstip{margin-left:8px;vertical-align:middle;text-transform:none;font-family:inherit}
+
+/* Proforma & factuur, self-bill ZZP (stap 5 en 6) */
+#werkbonnen-scherm .fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+#werkbonnen-scherm .fsec{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+#werkbonnen-scherm .fsec .hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#werkbonnen-scherm table.list.std td{height:44px}
+#werkbonnen-scherm table.list.std td.r,#werkbonnen-scherm table.list.std th.r{text-align:right}
+#werkbonnen-scherm table.rijen .btn.link.inl{padding:0 0 0 4px;font-size:11px;vertical-align:baseline}
+#werkbonnen-scherm .chip.pfst-gefactureerd{border-color:var(--ink);color:var(--ink);background:var(--beige-light)}
+#werkbonnen-scherm .mbox.pfmodal{width:min(1100px,100%)}
+#werkbonnen-scherm table.pfvt td{vertical-align:top}
+#werkbonnen-scherm .pfdeel{display:flex;gap:6px;align-items:center;margin-bottom:4px;flex-wrap:wrap}
+#werkbonnen-scherm .pfdeel select{max-width:190px;padding:4px 6px;font-size:12.5px}
+#werkbonnen-scherm .pfdeel input.uki{width:64px;text-align:right;padding:4px 6px}
+#werkbonnen-scherm .pfwo{gap:10px;margin:6px 0}
+#werkbonnen-scherm .chip.pfst-klaar{border-color:var(--signal);color:var(--signal)}
+#werkbonnen-scherm .chip.pfst-verstuurd{border-color:var(--k2);color:var(--k2)}
+#werkbonnen-scherm .chip.pfst-akkoord{border-color:var(--ok);color:var(--ok);background:var(--ok-soft)}
+#werkbonnen-scherm tr.pf-vervallen td{color:var(--muted)}
+#werkbonnen-scherm tr.pf-vervallen td:first-child b{text-decoration:line-through}
+#werkbonnen-scherm .fackaart{border:1px solid var(--line);border-left:5px solid var(--line);background:var(--surface);padding:12px 14px;min-width:0}
+#werkbonnen-scherm .fackaart{border-left-color:var(--signal)}
+#werkbonnen-scherm .fackaart header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#werkbonnen-scherm .fackaart header small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+#werkbonnen-scherm table.dsreg{width:100%;border-collapse:collapse;font-size:13.5px}
+#werkbonnen-scherm table.dsreg th{font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+#werkbonnen-scherm table.dsreg td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+#werkbonnen-scherm table.dsreg td small{display:block;color:var(--muted);font-size:12px}
+#werkbonnen-scherm table.dsreg .r{text-align:right}
+#werkbonnen-scherm table.dsreg tr.dsgrp td{background:var(--surface-2);font-weight:600;font-size:12.5px}
+#werkbonnen-scherm .fackaart footer{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:10px}
+#werkbonnen-scherm .fackaart .acties{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#werkbonnen-scherm .fsec>.btn.sm{justify-self:start}
+#werkbonnen-scherm .hs .ukkop{margin:18px 0 8px}
+#werkbonnen-scherm .hs .ukkop:first-child{margin-top:0}
+#werkbonnen-scherm .pfvolg{min-width:330px}
+#werkbonnen-scherm .pfvolg .acties{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#werkbonnen-scherm .pfstap{display:flex;list-style:none;margin:0;padding:0;gap:0;font-size:11px;color:var(--muted)}
+#werkbonnen-scherm .pfstap li{flex:1;position:relative;padding-top:12px;text-align:center;white-space:nowrap;min-width:0}
+#werkbonnen-scherm .pfstap li::before{content:'';position:absolute;top:3px;left:0;right:0;height:3px;background:var(--line)}
+#werkbonnen-scherm .pfstap li::after{content:'';position:absolute;top:0;left:50%;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--surface);border:2px solid var(--line);box-sizing:border-box}
+#werkbonnen-scherm .pfstap li.ok{color:var(--ink)}
+#werkbonnen-scherm .pfstap li.ok::before{background:var(--ok)}
+#werkbonnen-scherm .pfstap li.ok::after{background:var(--ok);border-color:var(--ok)}
+#werkbonnen-scherm .pfstap li.nu{color:var(--signal);font-weight:700}
+#werkbonnen-scherm .pfstap li.nu::after{border-color:var(--signal);background:var(--signal)}
+#werkbonnen-scherm .pfmodal .pfstap{margin:0 0 16px;font-size:12px}
+@media (max-width:640px){#werkbonnen-scherm .pfstap{font-size:9.5px}#werkbonnen-scherm .pfvolg{min-width:260px}}
+#werkbonnen-scherm ul.hist{margin:0;padding-left:18px;font-size:13px;display:grid;gap:2px}
+/* stap zonder rechten: zichtbaar maar niet klikbaar */
+#werkbonnen-scherm .wbtabs button.geen,#werkbonnen-scherm .wbtabs button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none;background:var(--surface-2)}
+#werkbonnen-scherm .wbtabs button.geen:hover{background:var(--surface-2);border-color:var(--line)}
