@@ -150,7 +150,42 @@
       Object.keys(definitions).filter(list => definitions[list].path && list !== except)
         .forEach(list => { requestList(list).catch(() => {}); });
     }
+    /* Oranje tellers in het hoofdmenu, zoals het prototype:
+       Overzicht = fouten en open plekken in de komende 2 weken, Werkbonnen = bonnen nog niet ingeleverd,
+       Team = botsingen met de planning en verlopen certificaten/keuringen. Alleen voor menu's die de rol ziet. */
+    let tellersBezig = false, tellersOp = 0;
+    function zetTeller(sectie, n, titel) {
+      const node = document.querySelector(`[data-cnt="${sectie}"]`); if (!node) return;
+      node.hidden = !n; node.textContent = n ? String(n) : ''; node.title = n ? titel : '';
+    }
+    async function navTellers(force) {
+      if (tellersBezig || (!force && Date.now() - tellersOp < 60000)) return;
+      const rechten = await mijnRechten; if (!rechten) return;
+      tellersBezig = true; tellersOp = Date.now();
+      const vandaag = new Date(), iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const van = iso(vandaag), tot = iso(new Date(vandaag.getTime() + 13 * 864e5));
+      const taken = [];
+      /* het overzicht rekent met de planbordmodule; niet terwijl het planbord zelf open staat (gedeelde toestand) */
+      if (sectieZichtbaar(rechten, 'Overzicht') && currentSection !== 'Planbord' && window.VsvkPlanbord?.overzicht)
+        taken.push(window.VsvkPlanbord.overzicht({ request, van, tot }).then(lijst => {
+          const n = ((lijst && lijst.taken) || []).filter(t => (t.groep === 'fout' || t.groep === 'open') && !t.voorbij).length;
+          zetTeller('Overzicht', n, n + ' te doen in de komende 2 weken: open plekken en conflicten');
+        }).catch(() => {}));
+      if (sectieZichtbaar(rechten, 'Werkbonnen'))
+        taken.push(request('/api/planning/werkbonnen').then(lijst => {
+          const n = (lijst || []).filter(w => ['aangemaakt', 'uitgereikt'].includes(String(w.status).toLowerCase()) && String(w.datum).slice(0, 10) <= van).length;
+          zetTeller('Werkbonnen', n, n + ' werkbon' + (n === 1 ? '' : 'nen') + ' nog niet ingeleverd');
+        }).catch(() => {}));
+      if (sectieZichtbaar(rechten, 'Team'))
+        taken.push(request('/api/team/signalen').then(sg => {
+          const n = ((sg && sg.botsingen) || []).length + ((sg && sg.certVerlopen) || 0);
+          zetTeller('Team', n, n + ' probleem' + (n === 1 ? '' : 'en') + ' met mensen of materieel: dubbel gepland, certificaat of keuring verlopen');
+        }).catch(() => {}));
+      await Promise.all(taken); tellersBezig = false;
+    }
+    if (typeof setInterval === 'function') setInterval(() => navTellers(true), 5 * 60000);
     function showSection(section, options = {}) {
+      if (typeof setTimeout === 'function') setTimeout(() => navTellers(), 1500);
       if (rechtenGeladen !== null && !sectieZichtbaar(rechtenGeladen, section)) {
         const toegestaan = Object.keys(SECTIE_ONDERDELEN).find(item => sectieZichtbaar(rechtenGeladen, item));
         if (!toegestaan) return geenToegang(false);
