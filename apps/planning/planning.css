@@ -111,3 +111,4 @@
 .zzpkaart .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .zzpkaart.off { opacity: .6; }
 .fsec.zzp > .btn { justify-self: start; }
+.fsec.zzp > .row { display: flex; gap: 8px; flex-wrap: wrap; }

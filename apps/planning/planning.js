@@ -609,32 +609,50 @@
       const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
       const veld = (grid, label, input) => { const l = el('label', { className: 'field' }); l.append(el('strong', { textContent: label }), input); grid.append(l); return input; };
       if (canEdit) {
-        const plus = el('button', { type: 'button', className: 'btn sm', textContent: '+ Inhuurmedewerker' }); section.append(plus);
-        plus.addEventListener('click', () => {
-          plus.hidden = true;
+        /* twee manieren om toe te voegen: een gewone inhuurmedewerker, of meteen een ZZP'er (met KvK en btw) */
+        const knoppen = el('div', { className: 'row' });
+        const plusIh = el('button', { type: 'button', className: 'btn sm', textContent: '+ Inhuurmedewerker' });
+        const plusZzp = el('button', { type: 'button', className: 'btn sm', textContent: '+ ZZP\'er' });
+        knoppen.append(plusIh, plusZzp); section.append(knoppen);
+        const nieuw = zzp => {
+          knoppen.hidden = true;
           const form = el('div', { className: 'zzpkaart' }), grid = el('div', { className: 'fg' });
+          form.append(el('b', { textContent: zzp ? 'Nieuwe ZZP\'er' : 'Nieuwe inhuurmedewerker' }));
           const naam = veld(grid, 'Naam *', el('input', { maxLength: 255 })), functie = veld(grid, 'Functie', el('input', { maxLength: 200 }));
           const tel = veld(grid, 'Telefoon', el('input', { maxLength: 50, type: 'tel' })), mail = veld(grid, 'E-mail', el('input', { maxLength: 255, type: 'email' }));
+          let kvk = null, btw = null, regel = null;
+          if (zzp) {
+            kvk = veld(grid, 'KvK-nummer *', el('input', { maxLength: 20, inputMode: 'numeric' }));
+            btw = veld(grid, 'Btw-nummer', el('input', { maxLength: 30 }));
+            regel = el('select'); [['21', 'Btw 21%'], ['verlegd', 'Btw verlegd'], ['geen', 'Geen btw (KOR)']].forEach(([w, t]) => regel.append(el('option', { value: w, textContent: t }))); veld(grid, 'Btw op de self-bill', regel);
+          }
           const rij = el('div', { className: 'row' }), ok = el('button', { type: 'button', className: 'btn sm primary', textContent: 'Toevoegen' }), weg = el('button', { type: 'button', className: 'btn sm ghost', textContent: 'Annuleren' }), st = el('span', { className: 'hint' });
-          st.setAttribute('role', 'status'); rij.append(ok, weg, st); form.append(grid, rij); plus.after(form); naam.focus();
-          weg.addEventListener('click', () => { form.remove(); plus.hidden = false; });
+          st.setAttribute('role', 'status'); rij.append(ok, weg, st);
+          form.append(grid); if (zzp) form.append(el('p', { className: 'hint', textContent: 'Na toevoegen vul je bij deze ZZP\'er het inkooptarief per functie in (+ Tarief).' })); form.append(rij);
+          knoppen.after(form); naam.focus();
+          weg.addEventListener('click', () => { form.remove(); knoppen.hidden = false; });
           ok.addEventListener('click', async () => {
             if (!naam.value.trim()) { st.textContent = 'Vul de naam in.'; return; }
+            if (zzp && !kvk.value.trim()) { st.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return; }
             ok.disabled = true; st.textContent = 'Toevoegen…';
             try {
-              await request('/api/planning/inhuurmedewerkers', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              const nieuwRec = await request('/api/planning/inhuurmedewerkers', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ leverancierId: Number(leverancierId), naam: naam.value.trim(), functie: functie.value.trim() || null, telefoon: tel.value.trim() || null, email: mail.value.trim() || null, actief: true }) });
+              if (zzp) await request('/api/planning/inhuurmedewerkers/' + encodeURIComponent(nieuwRec.id) + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + nieuwRec.version + '"' },
+                body: JSON.stringify({ zzp: true, kvk: kvk.value.trim(), btwNummer: btw.value.trim() || null, sbBtw: regel.value, tarieven: [] }) });
               await opnieuw();
             } catch (error) { st.textContent = 'Toevoegen mislukt: ' + error.message; ok.disabled = false; }
           });
-        });
+        };
+        plusIh.addEventListener('click', () => nieuw(false));
+        plusZzp.addEventListener('click', () => nieuw(true));
       }
       let lijst, functies;
       try { [lijst, functies] = await Promise.all([request('/api/planning/inhuurmedewerkers'), request('/api/planning/tarieven').catch(() => [])]); }
       catch (error) { section.append(el('p', { className: 'hint', textContent: 'Inhuurmedewerkers ophalen mislukt: ' + error.message })); return; }
       if (!actueel()) return;
       const eigen = (lijst || []).filter(x => String(x.leverancierId) === String(leverancierId)).sort((x, y) => (y.actief === false ? -1 : 0) - (x.actief === false ? -1 : 0) || String(x.naam).localeCompare(String(y.naam), 'nl'));
-      if (!eigen.length) { section.append(el('p', { className: 'hint', textContent: 'Nog geen inhuurmedewerkers bij deze leverancier.' + (canEdit ? ' Voeg ze toe met + Inhuurmedewerker.' : '') })); return; }
+      if (!eigen.length) { section.append(el('p', { className: 'hint', textContent: 'Nog geen inhuurmedewerkers bij deze leverancier.' + (canEdit ? ' Voeg ze toe met + Inhuurmedewerker of + ZZP\'er.' : '') })); return; }
       const opties = [...new Map((functies || []).map(t => [String(t.functieId), t.functie])).entries()];
       for (const persoon of eigen) {
         const kaart = el('div', { className: 'zzpkaart' + (persoon.actief === false ? ' off' : '') }); section.append(kaart);
