@@ -566,3 +566,9 @@
 #planbord-scherm i.sig.binnenkort{background-color:var(--warn)}
 #planbord-scherm .chip.ws-open{border-color:var(--danger);color:var(--danger);background-color:var(--danger-soft)}
 #planbord-scherm .chip.ws-deels{border-color:var(--warn);color:var(--warn);background-color:var(--warn-soft)}
+
+/* snelkaart: morgen ook */
+#planbord-scherm .skmorgen{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--signal) 6%,var(--surface))}
+#planbord-scherm .skmorgen .mono{font-weight:500;opacity:.9}
+#planbord-scherm .skander{display:inline-flex;gap:4px;align-items:center}
+#planbord-scherm .skander input{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)}

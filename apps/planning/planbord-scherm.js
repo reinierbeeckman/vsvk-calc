@@ -995,10 +995,84 @@
         <h4>Ploeg</h4><div class="skploeg">${k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}</span>`).join('') || '<span class="hint">Nog niemand ingepland</span>'}</div>
         <h4>Koppel medewerker aan materieel</h4>${rijen || '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>'}
       </div>
+      ${skMorgenHTML(k)}
       <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && k.medewerkers.length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
+  }
+  /* ---------- morgen ook: dezelfde werkopdracht een dag verlengen met dezelfde tijden, ploeg en materieel (1-op-1 het prototype) ---------- */
+  function morgenDatum(k) { let d = addDays(k.datum, 1); const nu = vandaag(); if (d < nu) d = nu; return d; }
+  const klusOp = (order, d, behalve) => (order.klussen || []).some(j => j.id !== behalve && (j.datum || j.startDatum) === d);
+  function skMorgenHTML(k) {
+    if (!ctx.canEdit) return '';
+    if (!ui.snelOvz) return '<div class="skmorgen"><span class="hint">Doorplannen naar een andere dag: klik de opdracht in de rij <b>Opdrachten vandaag</b>.</span></div>';
+    const m = morgenDatum(k), al = klusOp(k.order, m, k.id);
+    let ma = m; while (isWeekend(ma)) ma = addDays(ma, 1);
+    return `<div class="skmorgen">${al ? `<span class="hint" style="margin-right:4px">Deze opdracht staat ${esc(datumKort(m))} al gepland</span>`
+      : `<button type="button" class="btn sm primary" data-sk="morgen" title="Zelfde werkopdracht een dag verlengen, met dezelfde tijden, ploeg en materieel">→ Morgen ook <span class="mono">(${esc(datumKort(m))})</span></button>${isWeekend(m) && !klusOp(k.order, ma, k.id) ? `<button type="button" class="btn sm" data-sk="naarma" data-d="${ma}">→ ${esc(datumKort(ma))}</button>` : ''}`}
+      ${ui.skAnder ? `<span class="skander"><input type="date" id="sk_datum" value="${esc(m)}" min="${esc(vandaag())}" aria-label="Kopiëren naar datum"><button type="button" class="btn sm" data-sk="naar">Kopiëren</button></span>` : '<button type="button" class="btn sm ghost" data-sk="ander">andere dag…</button>'}</div>`;
+  }
+  async function morgenOok(k, d) {
+    d = d || morgenDatum(k);
+    if (klusOp(k.order, d, k.id)) { toast('Deze opdracht staat ' + datumKort(d) + ' al gepland.', true); return; }
+    let orders = [], besch = null;
+    try {
+      [orders, besch] = await Promise.all([ctx.request('/api/planning/planbord?from=' + addDays(d, -1) + '&to=' + d),
+        ctx.request('/api/planning/planbord/beschikbaarheid?from=' + d + '&to=' + d).catch(() => null)]);
+    } catch (error) { toast(foutTekst(error, 'Kopiëren lukte niet'), true); return; }
+    /* bezet op de nieuwe dag: overlap in tijd met een andere klus (ook een nachtdienst van de avond ervoor) */
+    const doel = { start: k.start, eind: k.start + k.duur }, busyM = new Set(), busyT = new Set();
+    for (const x of maakKlussen(orders || [])) {
+      if (x.werkId === k.werkId && x.datum === d) continue;
+      const sh = x.datum === d ? 0 : x.datum === addDays(d, -1) ? -24 : null; if (sh == null) continue;
+      if (!(x.start + sh < doel.eind && x.start + x.duur + sh > doel.start)) continue;
+      x.medewerkers.forEach(m => busyM.add(m)); x.inhuur.forEach(i => busyM.add(i.id)); x.materieel.forEach(t => busyT.add(t.id));
+    }
+    const afw = id => ((besch && besch.afwezigheden) || []).find(a => a.wie === id && a.van <= d && (a.tot || a.van) >= d);
+    const keur = id => { const t = ((besch && besch.materieel) || []).find(x => x.id === id); return t && t.keuringTot && t.keuringTot < d; };
+    const niet = [], meeMw = new Set();
+    const job0 = k.job, inz = (job0.inzetten || []).filter(i => !i.datum || i.datum === k.datum), mats = (job0.materieelInzetten || []).filter(x => !x.datum || x.datum === k.datum);
+    const inzetten = [];
+    for (const i of inz) {
+      const id = i.medewerkerId || i.inhuurmedewerkerId, naam = i.medewerkerId ? mwNaam(i.medewerkerId) : (i.inhuurmedewerker || 'Inhuur'), a = afw(id);
+      if (a) { niet.push(naam + ' (' + String(a.type || 'afwezig').toLowerCase() + ')'); continue; }
+      if (busyM.has(id)) { niet.push(naam + ' (al ingepland)'); continue; }
+      meeMw.add(id); inzetten.push({ datum: d, medewerkerId: i.medewerkerId || null, inhuurmedewerkerId: i.inhuurmedewerkerId || null, startTijd: i.startTijd, eindTijd: i.eindTijd, werkbon: null });
+    }
+    const materieelInzetten = [];
+    for (const x of mats) {
+      const naam = x.materieel || matNaam(x.materieelId), a = afw(x.materieelId);
+      if (a) { niet.push(naam + ' (' + String(a.type || 'niet beschikbaar').toLowerCase() + ')'); continue; }
+      if (busyT.has(x.materieelId)) { niet.push(naam + ' (al in gebruik)'); continue; }
+      if (keur(x.materieelId)) { niet.push(naam + ' (keuring verlopen)'); continue; }
+      materieelInzetten.push({ datum: d, materieelId: x.materieelId, medewerkerId: x.medewerkerId && meeMw.has(x.medewerkerId) ? x.medewerkerId : null });
+    }
+    const melding = `${k.order.nummer ? k.order.nummer + ' verlengd met' : 'Klus gekopieerd naar'} ${datumKort(d)}` + (niet.length ? ' · niet mee: ' + niet.join(', ') : ' · ploeg en materieel overgenomen');
+    const ok = await wijzig(k.werkId, order => {
+      if (klusOp(order, d, k.id)) return 'Deze opdracht staat ' + datumKort(d) + ' al gepland.';
+      const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      order.klussen.push({ omschrijving: job.omschrijving || order.korteWerkomschrijving || order.omschrijving || 'Klus', startDatum: d, eindDatum: d, datum: d,
+        benodigdeMedewerkers: job.benodigdeMedewerkers || 1, startTijd: job.startTijd, eindTijd: job.eindTijd, reisHeen: job.reisHeen, reisTerug: job.reisTerug,
+        sorteervolgorde: Math.max(0, ...order.klussen.map(j => +j.sorteervolgorde || 0)) + 1, behoeften: JSON.parse(JSON.stringify(job.behoeften || [])),
+        inzetten, materieelInzetten });
+      /* periode van de werkopdracht bijwerken; dagen ertussen zonder klus worden vrije dagen (zoals het prototype) */
+      const oudVan = order.startDatum, oudTot = order.eindDatum, van = d < oudVan ? d : oudVan, tot = d > oudTot ? d : oudTot;
+      const metKlus = new Set(order.klussen.map(j => j.datum || j.startDatum)), vrij = new Set((order.vrijeDagen || []).filter(x => x !== d));
+      if (isWeekend(d) && order.weekendOverslaan !== false) {
+        order.weekendOverslaan = false;
+        for (let x = van; x <= tot; x = addDays(x, 1)) if (isWeekend(x) && !metKlus.has(x)) vrij.add(x);
+      }
+      for (let x = van; x <= tot; x = addDays(x, 1)) if ((x < oudVan || x > oudTot) && !metKlus.has(x)) vrij.add(x);
+      order.startDatum = van; order.eindDatum = tot; order.vrijeDagen = [...vrij].sort();
+      return '';
+    }, melding);
+    if (!ok) return;
+    sluitSnel(); ui.datum = d; await laad();
+    const nk = data.klussen.find(x => x.werkId === k.werkId && x.datum === d);
+    if (nk) setTimeout(() => { const el = ctx.container.querySelector(`.track[data-mw="_ovz"] .blok[data-id="${CSS.escape(nk.id)}"]`) || ctx.container.querySelector(`.blok[data-id="${CSS.escape(nk.id)}"]`); if (el) { el.scrollIntoView({ block: 'nearest' }); openSnel(nk.id, el); } }, 120);
   }
   function openSnel(id, el) {
     const k = data.klussen.find(x => x.id === id); const sk = ctx.container.querySelector('#snelkaart'); if (!k || !sk) return;
+    if (ui.snel !== id) ui.skAnder = false;
+    if (el) { const tr = el.closest && el.closest('.track'); ui.snelOvz = !!(tr && tr.dataset.mw === '_ovz'); } else if (ui.snel !== id) ui.snelOvz = false;
     verbergHover(); if (ui.snel !== id) ui.pick = null; ui.snel = id; ui.sel = id;
     { const tr = el && el.closest && el.closest('.track'); const mw = tr && tr.dataset.mw; ui.snelMw = mw && mw !== '_none' && mw !== '_ovz' ? mw : (ui.snelMw || null); }
     sk.innerHTML = snelHTML(k); sk.hidden = false;
@@ -1444,6 +1518,9 @@
     if (d.sk === 'sluit') { sluitSnel(); return true; }
     if (d.sk === 'open') { const k = data.klussen.find(x => x.id === ui.snel); if (k) openEditor(k.id); return true; }
     if (d.sk === 'alsploeg') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); ploegVanKlus(k); } return true; }
+    if (d.sk === 'morgen' || d.sk === 'naarma') { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.snelOvz) morgenOok(k, d.d || null); return true; }
+    if (d.sk === 'ander') { ui.skAnder = true; const k = data.klussen.find(x => x.id === ui.snel), sk = ctx.container.querySelector('#snelkaart'); if (k && sk) { sk.innerHTML = snelHTML(k); setTimeout(() => sk.querySelector('#sk_datum')?.focus(), 0); } return true; }
+    if (d.sk === 'naar') { const k = data.klussen.find(x => x.id === ui.snel), v = (ctx.container.querySelector('#sk_datum') || {}).value; if (!k || !ui.snelOvz) return true; if (!v) { toast('Kies een datum', true); return true; } if (v < vandaag()) { toast('Kies vandaag of later', true); return true; } morgenOok(k, v); return true; }
     if (d.sk === 'bevestig') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); bevestigOptie(k); } return true; }
     if (d.sklos) { const k = data.klussen.find(x => x.id === ui.snel); if (k) koppelBediener(k, d.sklos, null); return true; }
     if (d.skzone) { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.pick) { const mw = ui.pick; ui.pick = null; koppelBediener(k, d.skzone, mw); } return true; }
