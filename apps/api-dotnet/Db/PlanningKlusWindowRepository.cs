@@ -529,7 +529,7 @@ public sealed class PlanningKlusWindowRepository(
           })
           .OrderByDescending(item => item.Branch).ThenBy(item => item.Absence is not null)
           .ThenBy(item => item.Busy).ThenBy(item => item.Item.Code, StringComparer.Ordinal)
-          .Take(8).Select(item => new PlanningKlusWindowResourceDto(
+          .Take(100).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Code + " " + item.Item.Naam, item.Item.Categorie ?? item.Item.Type,
             item.Absence?.Type ?? (item.Busy ? "in gebruik" : null))).ToList();
         var regelMat = new PlanningKlusWindowNeedDto("materieel", MatLijnNaam(need, equipment), count, filled.Count, filled, suggestions);
@@ -574,7 +574,7 @@ public sealed class PlanningKlusWindowRepository(
           })
           .OrderByDescending(item => item.Branch).ThenBy(item => item.Absence is not null)
           .ThenBy(item => item.Busy).ThenBy(item => item.Item.Naam, StringComparer.Ordinal)
-          .Take(8).Select(item => new PlanningKlusWindowResourceDto(
+          .Take(100).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Naam, item.Item.Functie,
             item.Absence?.Type ?? (item.Busy ? "al gepland" : null))).ToList();
         var regelMens = new PlanningKlusWindowNeedDto("mens", LijnNaam(need), count, filled.Count, filled, suggestions);
