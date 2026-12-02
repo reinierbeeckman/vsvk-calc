@@ -1,6 +1,6 @@
-header.top{--head:#fff;--head-ink:#1a1a1a;--head-muted:#5b5b5b;--header-line:#dbd7cd;--brand-orange:#ff4e02;--logo-ink:#1a1a1a;--f-body:Interstate,"Overpass",Arial,sans-serif;--f-display:"Arial Black","Archivo Black",Arial,sans-serif;--f-mono:Interstate,"Overpass",Arial,sans-serif;position:sticky;top:env(safe-area-inset-top,0px);z-index:8;background:var(--head);color:var(--head-ink);border-bottom:1px solid var(--header-line)}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--logo-ink:#fff}}
-:root[data-theme="dark"] header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--logo-ink:#fff}
+header.top{--head:#fff;--head-ink:#1a1a1a;--head-muted:#5b5b5b;--header-line:#dbd7cd;--head-hover:#edebe6;--brand-orange:#ff4e02;--logo-ink:#1a1a1a;--f-body:Interstate,"Overpass",Arial,sans-serif;--f-display:"Arial Black","Archivo Black",Arial,sans-serif;--f-mono:Interstate,"Overpass",Arial,sans-serif;position:sticky;top:env(safe-area-inset-top,0px);z-index:8;background:var(--head);color:var(--head-ink);border-bottom:1px solid var(--header-line)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--head-hover:#2a2825;--logo-ink:#fff}}
+:root[data-theme="dark"] header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--head-hover:#2a2825;--logo-ink:#fff}
 .wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1500px;margin:0 auto}
 :root{--list-row-hover:#ffe3d6}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--list-row-hover:#50301f}}
@@ -22,9 +22,10 @@ header.top .brand{display:flex;align-items:center;gap:16px}
 header.top .logo-svg{display:block;height:30px;width:auto;max-width:100%}
 header.top .brand span{font:700 12px/1.2 var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--head-muted);border-left:1px solid var(--header-line);padding-left:16px}
 header.top .app-switcher{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-header.top .app-switcher a{font:700 12px var(--f-body);color:var(--head-ink);text-decoration:none;padding:7px 10px;border:1px solid var(--header-line);white-space:nowrap}
-header.top .app-switcher a[aria-current="page"]{border-bottom:3px solid var(--brand-orange)}
-header.top .app-switcher a:hover,header.top .app-switcher a:focus-visible{outline:2px solid var(--brand-orange);outline-offset:1px}
+header.top .app-switcher a{display:inline-flex;align-items:center;font:400 13px var(--f-display);text-transform:uppercase;letter-spacing:.03em;color:var(--head-muted);text-decoration:none;padding:8px 12px;background:var(--head);border:1px solid var(--header-line);box-shadow:0 1px 2px rgba(0,0,0,.07);white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s,color .12s}
+header.top .app-switcher a:hover{background:var(--head-hover);border-color:var(--head-muted);color:var(--head-ink)}
+header.top .app-switcher a:active,header.top .app-switcher a[aria-current="page"]{background:rgba(255,78,2,.08);color:var(--head-ink);border-color:var(--brand-orange);box-shadow:inset 0 -3px 0 var(--brand-orange)}
+header.top .app-switcher a:focus-visible{outline:2px solid var(--brand-orange);outline-offset:1px}
 header.top .totals{display:flex;gap:24px;margin-left:auto;flex-wrap:wrap}
 header.top .totals div{display:flex;flex-direction:column}
 header.top .totals small{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.08em;color:var(--head-muted)}
