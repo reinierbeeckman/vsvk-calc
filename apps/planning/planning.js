@@ -15,7 +15,7 @@
     const detail = document.querySelector('#detail');
     const detailSave = document.querySelector('#detail-save');
     let current = 'medewerkers';
-    let currentSection = 'Lijsten';
+    let currentSection = window.VsvkPlanningPages ? 'Overzicht' : 'Lijsten';
     let rows = [];
     let loading = false;
     let loadNumber = 0;
@@ -1327,4 +1327,6 @@
       const counter = document.createElement('span'); counter.className = 'list-count'; counter.hidden = true; button.append(' ', counter);
     });
     refreshCounts(current);
-    load(current);
+    /* Planning opent standaard op Overzicht (zonder rechten daarop: het eerste onderdeel waar je wel bij mag).
+       Is de overzichtsmodule niet geladen, dan de lijsten. */
+    if (window.VsvkPlanningPages) showSection('Overzicht'); else load(current);
