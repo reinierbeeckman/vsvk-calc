@@ -176,6 +176,17 @@
       /* het overzicht rekent met de planbordmodule; niet terwijl het planbord zelf open staat (gedeelde toestand) */
       if (sectieZichtbaar(rechten, 'Overzicht') && currentSection !== 'Planbord' && window.VsvkPlanbord?.overzicht)
         taken.push(window.VsvkPlanbord.overzicht({ request, van, tot }).then(res => ovTeller(res && res.taken)).catch(() => {}));
+      /* Werkopdrachten: opdrachten die vanaf vandaag nog open plekken hebben (zoals het prototype: open > 0, nog niet voorbij) */
+      if (sectieZichtbaar(rechten, 'Werkopdrachten'))
+        taken.push(request('/api/planning/planbord/werkopdrachten?van=' + van + '&tot=' + iso(new Date(vandaag.getTime() + 62 * 864e5)) + '&zoom=week').then(tl => {
+          const open = new Map();
+          for (const w of ((tl && tl.groepen) || []).flatMap(g => g.werkopdrachten || [])) {
+            const plekken = Object.entries(w.dagen || {}).filter(([d]) => String(d).slice(0, 10) >= van).reduce((a, [, x]) => a + Math.max(0, (x.nodig || 0) - (x.bezet || 0)), 0);
+            if (plekken) open.set(w.id, (open.get(w.id) || 0) + plekken);
+          }
+          const n = open.size, plek = [...open.values()].reduce((a, x) => a + x, 0);
+          zetTeller('Werkopdrachten', n, n + ' werkopdracht' + (n === 1 ? '' : 'en') + ' met nog ' + plek + ' open plek' + (plek === 1 ? '' : 'ken') + ' (vanaf vandaag)');
+        }).catch(() => {}));
       if (sectieZichtbaar(rechten, 'Werkbonnen'))
         taken.push(request('/api/planning/werkbonnen').then(lijst => {
           const n = (lijst || []).filter(w => ['aangemaakt', 'uitgereikt'].includes(String(w.status).toLowerCase()) && String(w.datum).slice(0, 10) <= van).length;
