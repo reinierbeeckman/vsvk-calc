@@ -526,7 +526,7 @@ public static class PlanningBoardEndpoints
       if (result.Status == PlanningBoardSaveStatus.Invalid) return Results.BadRequest("De leverancier bestaat niet.");
       SetHeaders(context, result.Subcontractor!.ETag);
       return Results.Created($"/api/planning/inhuurmedewerkers/{result.Subcontractor.Id}", result.Subcontractor);
-    }).RequireAuthorization("planning-bord-muteer")
+    }).RequireAuthorization("inhuur-muteer")
       .WithSummary("Inhuurmedewerker toevoegen")
       .Produces<PlanningSubcontractorListDto>(201).Produces(400).Produces(401).Produces(403);
 
@@ -544,7 +544,7 @@ public static class PlanningBoardEndpoints
       if (result.Status == PlanningBoardSaveStatus.Invalid) return Results.BadRequest("De leverancier bestaat niet.");
       SetHeaders(context, result.Subcontractor!.ETag);
       return Results.Ok(result.Subcontractor);
-    }).RequireAuthorization("planning-bord-muteer")
+    }).RequireAuthorization("inhuur-muteer")
       .WithSummary("Inhuurmedewerker opslaan met If-Match")
       .Produces<PlanningSubcontractorListDto>(200).Produces(400).Produces(401).Produces(403)
       .Produces(404).Produces(412).Produces(428);
