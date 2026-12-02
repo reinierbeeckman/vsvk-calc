@@ -416,7 +416,7 @@ public static class PlanningBoardEndpoints
         if (branchId is null) return Results.Forbid();
         request = request with { VestigingId = branchId };
       }
-      if (!ValidWorkOrder(request, false)) return Results.BadRequest("Controleer de werkopdracht, klussen en inzet.");
+      if (WorkOrderProblem(request, false) is { } createProblem) return Results.BadRequest(createProblem);
       try
       {
         var result = await repository.CreateAsync(request, cancellationToken);
@@ -450,7 +450,7 @@ public static class PlanningBoardEndpoints
         if (!owned) return Results.Forbid();
         request = request with { VestigingId = branchId };
       }
-      if (!ValidWorkOrder(request, true)) return Results.BadRequest("Controleer de werkopdracht, klussen en inzet.");
+      if (WorkOrderProblem(request, true) is { } updateProblem) return Results.BadRequest(updateProblem);
       try
       {
         var result = await repository.SaveAsync(id, precondition.Version!.Value, request, cancellationToken);
@@ -552,51 +552,61 @@ public static class PlanningBoardEndpoints
     return app;
   }
 
-  private static bool ValidWorkOrder(PlanningBoardWorkOrderWriteDto request, bool requireNumber)
+  /// <summary>
+  /// Controle van een werkopdracht met klussen en inzet; geeft de reden terug (null = in orde).
+  /// De invoerregels van het werkopdrachtformulier (werkadres, minstens één behoefte, intern projectnummer bij aangenomen werk)
+  /// gelden bij aanmaken. Bij wijzigen blokkeren ze niet: planbord en werkbonnen sturen de hele werkopdracht mee bij een
+  /// statuswijziging (bijv. bon binnen melden) en een oudere werkopdracht zonder werkadres mag dat niet tegenhouden.
+  /// </summary>
+  private static string? WorkOrderProblem(PlanningBoardWorkOrderWriteDto request, bool isUpdate)
   {
-    if ((requireNumber && (string.IsNullOrWhiteSpace(request.Nummer) || request.Nummer.Length > 50)) ||
-        (!requireNumber && request.Nummer?.Length > 50) ||
-        (request.KlantId <= 0 && string.IsNullOrWhiteSpace(request.NieuweKlant?.Bedrijfsnaam)) ||
-        string.IsNullOrWhiteSpace(request.Omschrijving) ||
-        request.Omschrijving.Length > 500 || request.EindDatum < request.StartDatum ||
-        !IsColor(request.Kleur))
-      return false;
-    if (request.Soort == "aangenomen" && string.IsNullOrWhiteSpace(request.InternProjectnummer)) return false;
-    var richCreate = request.KorteWerkomschrijving is not null || request.Behoeften is not null ||
-      request.Materialen is not null || request.NieuweKlant is not null;
-    if (request.NieuweKlant is { } customer &&
-        (customer.Bedrijfsnaam?.Trim().Length is < 1 or > 255)) return false;
-    if (string.IsNullOrWhiteSpace(request.KorteWerkomschrijving ?? request.Omschrijving)) return false;
-    if (richCreate && string.IsNullOrWhiteSpace(request.Werkadres) && string.IsNullOrWhiteSpace(request.GpsLocatie)) return false;
-    if (!request.Werkvoorraad && request.EindDatum < request.StartDatum) return false;
-    if (richCreate && (request.Behoeften ?? []).Sum(item => item.Aantal) < 1) return false;
+    if (isUpdate && (string.IsNullOrWhiteSpace(request.Nummer) || request.Nummer.Length > 50)) return "Werkopdrachtnummer ontbreekt of is te lang.";
+    if (!isUpdate && request.Nummer?.Length > 50) return "Werkopdrachtnummer is te lang.";
+    if (request.KlantId <= 0 && string.IsNullOrWhiteSpace(request.NieuweKlant?.Bedrijfsnaam)) return "Kies een klant.";
+    if (string.IsNullOrWhiteSpace(request.KorteWerkomschrijving ?? request.Omschrijving) || string.IsNullOrWhiteSpace(request.Omschrijving))
+      return "Vul een omschrijving in.";
+    if (request.Omschrijving.Length > 500) return "De omschrijving is te lang (max. 500 tekens).";
+    if (request.EindDatum < request.StartDatum) return "De einddatum ligt voor de startdatum.";
+    if (!IsColor(request.Kleur)) return "Ongeldige kleur.";
+    if (request.NieuweKlant is { } customer && (customer.Bedrijfsnaam?.Trim().Length is < 1 or > 255)) return "Ongeldige naam voor de nieuwe klant.";
+    if (!isUpdate)
+    {
+      if (request.Soort == "aangenomen" && string.IsNullOrWhiteSpace(request.InternProjectnummer)) return "Aangenomen werk heeft een intern projectnummer nodig.";
+      var richCreate = request.KorteWerkomschrijving is not null || request.Behoeften is not null ||
+        request.Materialen is not null || request.NieuweKlant is not null;
+      if (richCreate && string.IsNullOrWhiteSpace(request.Werkadres) && string.IsNullOrWhiteSpace(request.GpsLocatie)) return "Vul een werkadres of gps-locatie in.";
+      if (richCreate && (request.Behoeften ?? []).Sum(item => item.Aantal) < 1) return "Geef minstens één benodigde medewerker op.";
+    }
     foreach (var job in request.Klussen ?? [])
     {
-      if (string.IsNullOrWhiteSpace(job.Omschrijving) || job.Omschrijving.Length > 500 ||
-          job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum ||
-          job.EindDatum < job.StartDatum || job.BenodigdeMedewerkers is <= 0 or > 100 ||
-          job.Inzetten is not { Count: <= 1000 })
-        return false;
+      var klus = string.IsNullOrWhiteSpace(job.Omschrijving) ? "Een klus" : $"Klus '{job.Omschrijving}'";
+      if (string.IsNullOrWhiteSpace(job.Omschrijving)) return "Een klus heeft geen omschrijving.";
+      if (job.Omschrijving.Length > 500) return $"{klus}: omschrijving is te lang.";
+      if (job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum)
+        return $"{klus} ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}) valt buiten de periode van de werkopdracht ({request.StartDatum:dd-MM}–{request.EindDatum:dd-MM}).";
+      if (job.EindDatum < job.StartDatum) return $"{klus}: einddatum ligt voor de startdatum.";
+      if (job.BenodigdeMedewerkers is <= 0 or > 100) return $"{klus}: aantal benodigde medewerkers moet tussen 1 en 100 liggen.";
+      if (job.Inzetten is not { Count: <= 1000 }) return $"{klus}: te veel inzetten.";
       foreach (var assignment in job.Inzetten)
       {
-        if (assignment.Datum < job.StartDatum || assignment.Datum > job.EindDatum ||
-            assignment.MedewerkerId.HasValue == assignment.InhuurmedewerkerId.HasValue ||
-            (assignment.StartTijd is not null && assignment.EindTijd is not null &&
-             assignment.EindTijd <= assignment.StartTijd))
-          return false;
+        if (assignment.Datum < job.StartDatum || assignment.Datum > job.EindDatum)
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} valt buiten de klusperiode ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}).";
+        if (assignment.MedewerkerId.HasValue == assignment.InhuurmedewerkerId.HasValue)
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} heeft geen (of twee) medewerkers.";
+        if (assignment.StartTijd is not null && assignment.EindTijd is not null && assignment.EindTijd <= assignment.StartTijd)
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} eindigt voor de begintijd.";
         if (assignment.Werkbon is { } slip &&
-            (string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 ||
-             slip.Status is null || !SlipStatuses.Contains(slip.Status)))
-          return false;
+            (string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 || slip.Status is null || !SlipStatuses.Contains(slip.Status)))
+          return $"{klus}: werkbon {slip.Nummer} heeft een ongeldig nummer of status.";
       }
       foreach (var requirement in job.Behoeften ?? [])
         if (requirement.Aantal <= 0 || (requirement.Rol?.Length ?? 0) > 200 || (requirement.Skill?.Length ?? 0) > 200 ||
             requirement.Soort is not ("mens" or "materieel"))
-          return false;
+          return $"{klus}: een behoefte is ongeldig.";
     }
-    return (request.Klussen ?? []).SelectMany(job => job.Inzetten ?? [])
-      .GroupBy(item => (item.Datum, item.MedewerkerId, item.InhuurmedewerkerId))
-      .All(group => group.Count() == 1);
+    var dubbel = (request.Klussen ?? []).SelectMany(job => job.Inzetten ?? [])
+      .GroupBy(item => (item.Datum, item.MedewerkerId, item.InhuurmedewerkerId)).FirstOrDefault(group => group.Count() > 1);
+    return dubbel is null ? null : $"Dezelfde medewerker staat op {dubbel.Key.Datum:dd-MM} twee keer ingepland binnen deze werkopdracht.";
   }
 
   private static bool ValidSubcontractor(PlanningSubcontractorWriteDto request) =>
