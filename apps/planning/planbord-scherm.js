@@ -1896,9 +1896,17 @@
   }
   const korteDatum = s => { const d = parseD(s); return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear(); };
 
+  /* Teller voor het hoofdmenu: klussen in "Te plannen" (niemand ingepland of nog open plekken mensen/materieel),
+     opgeteld over de periode, zonder de gedeelde planbordtoestand te raken. Voorbije klussen tellen niet. */
+  async function tePlannen({ request, van, tot }) {
+    const orders = await request('/api/planning/planbord?from=' + van + '&to=' + tot);
+    return maakKlussen(orders || []).filter(k => k.datum >= van && k.datum <= tot && klusStatus(k) !== 'voorbij')
+      .filter(k => { const v = vulling(k); return (!k.medewerkers.length && !k.inhuur.length) || v.open > 0 || v.openMat > 0; }).length;
+  }
   window.VsvkPlanbord = {
     open,
     overzicht,
+    tePlannen,
     model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, data }
   };
 }());

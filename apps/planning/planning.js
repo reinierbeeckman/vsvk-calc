@@ -187,6 +187,11 @@
           const n = open.size, plek = [...open.values()].reduce((a, x) => a + x, 0);
           zetTeller('Werkopdrachten', n, n + ' werkopdracht' + (n === 1 ? '' : 'en') + ' met nog ' + plek + ' open plek' + (plek === 1 ? '' : 'ken') + ' (vanaf vandaag)');
         }).catch(() => {}));
+      /* Planbord: aantal klussen in "Te plannen", opgeteld over vandaag t/m de komende 60 dagen */
+      if (sectieZichtbaar(rechten, 'Planbord') && window.VsvkPlanbord?.tePlannen)
+        taken.push(window.VsvkPlanbord.tePlannen({ request, van, tot: iso(new Date(vandaag.getTime() + 60 * 864e5)) }).then(n => {
+          zetTeller('Planbord', n, n + ' klus' + (n === 1 ? '' : 'sen') + ' te plannen (vanaf vandaag, komende 60 dagen)');
+        }).catch(() => {}));
       if (sectieZichtbaar(rechten, 'Werkbonnen'))
         taken.push(request('/api/planning/werkbonnen').then(lijst => {
           const n = (lijst || []).filter(w => ['aangemaakt', 'uitgereikt'].includes(String(w.status).toLowerCase()) && String(w.datum).slice(0, 10) <= van).length;
