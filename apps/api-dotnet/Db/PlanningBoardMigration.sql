@@ -695,3 +695,45 @@ create table if not exists selfbill_regels (
 );
 create index if not exists ix_selfbill_regels on selfbill_regels(selfbill_id);
 create unique index if not exists ux_selfbill_regels_actief on selfbill_regels(regel_id) where actief;
+
+-- Lijsten › Ordernummers: ordernummers per klant met de projectleider die goedkeurt en het interne nummer van de klant.
+-- Nummers uit werkopdrachten komen er vanzelf in (trigger); één ordernummer kan bij meerdere werkopdrachten horen.
+create table if not exists klant_ordernummers (
+  id uuid primary key default gen_random_uuid(),
+  klant_id integer not null references klanten(id) on delete restrict,
+  nummer varchar(100) not null,
+  projectleider varchar(255),
+  intern_nr varchar(100),
+  opmerking varchar(500),
+  actief boolean not null default true,
+  aangemaakt_op timestamptz not null default now(),
+  gewijzigd_op timestamptz not null default now(),
+  version bigint not null default 1,
+  constraint ck_klant_ordernummers_nummer check (btrim(nummer) <> '')
+);
+create unique index if not exists ux_klant_ordernummers on klant_ordernummers(klant_id, lower(btrim(nummer)));
+create or replace function klant_ordernummer_uit_werkopdracht() returns trigger language plpgsql as $$
+begin
+  insert into klant_ordernummers (klant_id, nummer, projectleider, opmerking)
+  select wo.klant_id, btrim(new.nummer),
+    coalesce(nullif(btrim(wo.besteller_naam), ''), (select c.naam from klant_contactpersonen c where c.id = wo.besteller_id)),
+    left('Uit ' || coalesce(wo.nummer, 'werkopdracht'), 500)
+  from werkopdrachten wo
+  where wo.id = new.werkopdracht_id and wo.klant_id is not null and btrim(new.nummer) <> ''
+  on conflict do nothing;
+  return new;
+end $$;
+drop trigger if exists tr_klant_ordernummer_uit_werkopdracht on werkopdracht_ordernummers;
+create trigger tr_klant_ordernummer_uit_werkopdracht after insert or update of nummer on werkopdracht_ordernummers
+  for each row execute function klant_ordernummer_uit_werkopdracht();
+-- bestaande nummers uit werkopdrachten eenmalig overnemen (oudste werkopdracht levert de projectleider)
+insert into klant_ordernummers (klant_id, nummer, projectleider, opmerking)
+select distinct on (wo.klant_id, lower(btrim(o.nummer))) wo.klant_id, btrim(o.nummer),
+  coalesce(nullif(btrim(wo.besteller_naam), ''), (select c.naam from klant_contactpersonen c where c.id = wo.besteller_id)),
+  left('Uit ' || coalesce(wo.nummer, 'werkopdracht'), 500)
+from werkopdracht_ordernummers o join werkopdrachten wo on wo.id = o.werkopdracht_id
+where wo.klant_id is not null and btrim(o.nummer) <> ''
+order by wo.klant_id, lower(btrim(o.nummer)), wo.start_datum nulls last
+on conflict do nothing;
+-- de factuur per ordernummer neemt de projectleider van het ordernummer mee
+alter table orderfacturen add column if not exists projectleider varchar(255);

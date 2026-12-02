@@ -1285,7 +1285,34 @@
   }
   function pfOrdOpts(p, ls, sel) {
     const nrs = [...new Set([...(p.ordernummers || []), ...ls.map(l => l.ordWO), ...(ui.pfOrdExtra || []), sel].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
-    return `<option value="">— kies ordernummer —</option>${nrs.map(n => `<option ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('')}`;
+    const pl = pfOrdInfo(p);
+    return `<option value="">— kies ordernummer —</option>${nrs.map(n => { const i = pl(n); return `<option value="${esc(n)}" ${n === sel ? 'selected' : ''}>${esc(n)}${i && i.projectleider ? ' · ' + esc(i.projectleider) : ''}</option>`; }).join('')}`;
+  }
+  /* ordernummer → projectleider/intern nummer uit Lijsten › Ordernummers */
+  function pfOrdInfo(p) {
+    const m = new Map((p.ordernummerInfo || []).map(o => [String(o.nummer).trim().toLowerCase(), o]));
+    return n => m.get(String(n || '').trim().toLowerCase()) || null;
+  }
+  /* nieuw ordernummer: meteen in Lijsten › Ordernummers bij deze klant; bestaat het al, dan dat gebruiken */
+  async function pfOrdPlus(v) {
+    const m = ui.modal; if (!m || m.type !== 'pf') return;
+    const p = m.p, bestaand = (p.ordernummers || []).find(n => n.trim().toLowerCase() === v.toLowerCase());
+    if (bestaand) { toast('Ordernummer ' + bestaand + ' staat al in de lijst.'); return; }
+    try {
+      const o = await ctx.request('/api/planning/ordernummers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ klantId: p.klant.id, nummer: v, actief: true }) });
+      p.ordernummers = [...(p.ordernummers || []), o.nummer]; p.ordernummerInfo = [...(p.ordernummerInfo || []), { nummer: o.nummer, projectleider: o.projectleider, internNr: o.internNr }];
+      toast('Ordernummer ' + o.nummer + ' toegevoegd aan Lijsten › Ordernummers.');
+    } catch (e) {
+      if (e.status === 409) {
+        try { const p2 = await pfDetail(m.id); if (ui.modal === m) { p.ordernummers = p2.ordernummers; p.ordernummerInfo = p2.ordernummerInfo; } } catch { /* lijst blijft */ }
+        if (!(p.ordernummers || []).some(n => n.trim().toLowerCase() === v.toLowerCase())) ui.pfOrdExtra = [...new Set([...(ui.pfOrdExtra || []), v])];
+        toast('Ordernummer ' + v + ' bestaat al bij deze klant (mogelijk inactief); het is nu te kiezen.');
+      } else {
+        ui.pfOrdExtra = [...new Set([...(ui.pfOrdExtra || []), v])];
+        toast('Opslaan in Lijsten › Ordernummers lukte niet' + (e.status === 403 ? ' (geen rechten)' : '') + '; alleen voor deze proforma te kiezen.', true);
+      }
+    }
+    if (ui.modal === m) render();
   }
   async function pfOpen(id) { ui.pfOrdExtra = []; ui.fbConflict = null; const p = await pfDetail(id); ui.modal = { type: 'pf', id, p }; render(); }
   function pfModalHTML(m) {
@@ -1308,8 +1335,8 @@
       </div>
       <div class="fsec"><div class="hd"><h3>2 · Facturen per ordernummer</h3><span class="hint">Na akkoord en volledige verdeling</span></div>
         <div class="scroll"><table class="list std"><thead><tr><th>Ordernummer</th><th class="r">Bedrag</th><th class="r">G-rekening</th><th>Factuur Infra Works</th><th></th></tr></thead><tbody>
-        ${(fs.length ? fs : per.map(g => ({ ordernummer: g.order, totaal: g.totaal, _voorstel: 1 }))).map(f => { const g = r2(f.totaal * getal(p.gPerc) / 100);
-          return `<tr><td class="num nw"><b>${esc(f.ordernummer)}</b>${f.internNr ? `<small class="hint" style="display:block">intern ${esc(f.internNr)}</small>` : ''}</td><td class="r num nw">${euro(f.totaal)}</td><td class="r num nw">${euro(g)} <small class="hint">${pctTxt(p.gPerc)}%</small></td>
+        ${(fs.length ? fs : per.map(g => { const i = pfOrdInfo(p)(g.order) || {}; return { ordernummer: g.order, totaal: g.totaal, projectleider: i.projectleider, internNr: i.internNr || (p.akkoord || {}).internNr, _voorstel: 1 }; })).map(f => { const g = r2(f.totaal * getal(p.gPerc) / 100);
+          return `<tr><td class="num nw"><b>${esc(f.ordernummer)}</b>${f.projectleider ? `<small class="hint" style="display:block">PL ${esc(f.projectleider)}</small>` : ''}${f.internNr ? `<small class="hint" style="display:block">intern ${esc(f.internNr)}</small>` : ''}</td><td class="r num nw">${euro(f.totaal)}</td><td class="r num nw">${euro(g)} <small class="hint">${pctTxt(p.gPerc)}%</small></td>
           <td class="nw">${f._voorstel ? '<span class="hint">nog niet klaargezet</span>' : f.status === 'gefactureerd' ? `<b class="num">${esc(f.factuurnr || '—')}</b> <span class="chip pfst-akkoord">gefactureerd</span>` : magPf() ? `<input id="pff_${f.id}" class="num" placeholder="Factuurnr" style="width:120px" aria-label="Factuurnummer Infra Works" value="${esc((m.factuurnr || {})[f.id] || '')}"> <button class="btn sm primary" data-act="pffact" data-id="${f.id}">Gefactureerd</button>` : ''}</td>
           <td class="nw">${f._voorstel ? '' : `<button class="btn sm" data-act="pfcsv" data-id="${f.id}">CSV</button>`}</td></tr>`; }).join('')}
         </tbody></table></div>
@@ -1352,8 +1379,8 @@
   }
   const csvN = x => String(r2(x)).replace('.', ',');
   function pfCsv(p, f) {
-    const kl = p.klant, H = ['Proforma', 'Factuurnummer', 'Debiteurnr', 'Klant', 'Btw-nummer klant', 'Ordernummer', 'Intern nummer klant', 'Datum', 'Werkopdracht', 'Omschrijving', 'Werkbon', 'Aantal', 'Eenheid', 'Prijs', 'Bedrag excl. btw', 'Btw', 'G-rekening %'];
-    csvDownload([H, ...f.regels.map(l => [p.nummer, f.factuurnr || '', kl.debiteurnummer || '', kl.naam, kl.btwNummer || '', f.ordernummer, f.internNr || '', l.datum, l.werkopdrachtNummer || '', l.omschrijving, l.werkbonNummer || '', l.eenheid === 'uur' ? csvN(l.aantal / 60) : csvN(l.aantal), l.eenheid || '', csvN(l.prijs), csvN(l.bedrag), l.btw === '21' ? '21%' : 'verlegd', csvN(p.gPerc)])],
+    const kl = p.klant, H = ['Proforma', 'Factuurnummer', 'Debiteurnr', 'Klant', 'Btw-nummer klant', 'Ordernummer', 'Intern nummer klant', 'Projectleider', 'Datum', 'Werkopdracht', 'Omschrijving', 'Werkbon', 'Aantal', 'Eenheid', 'Prijs', 'Bedrag excl. btw', 'Btw', 'G-rekening %'];
+    csvDownload([H, ...f.regels.map(l => [p.nummer, f.factuurnr || '', kl.debiteurnummer || '', kl.naam, kl.btwNummer || '', f.ordernummer, f.internNr || '', f.projectleider || '', l.datum, l.werkopdrachtNummer || '', l.omschrijving, l.werkbonNummer || '', l.eenheid === 'uur' ? csvN(l.aantal / 60) : csvN(l.aantal), l.eenheid || '', csvN(l.prijs), csvN(l.bedrag), l.btw === '21' ? '21%' : 'verlegd', csvN(p.gPerc)])],
       `${p.nummer}-${String(f.ordernummer).replace(/[^A-Za-z0-9]+/g, '-')}.csv`);
   }
   function pfMandagen(p) {
@@ -1738,7 +1765,7 @@
     if (a === 'pfopen') { await pfOpen(d.id); return; }
     if (a === 'pfpdf') { await pfPdf(d.id); return; }
     if (a === 'pfnaardag') { ui.view = 'uren'; ui.ukDag = d.d; render(); return; }
-    if (a === 'pfordplus') { const x = document.getElementById('pf_nieuword'), v = (x && x.value || '').trim(); if (v) { ui.pfOrdExtra = [...new Set([...(ui.pfOrdExtra || []), v])]; render(); } return; }
+    if (a === 'pfordplus') { const x = document.getElementById('pf_nieuword'), v = (x && x.value || '').trim(); if (v) await pfOrdPlus(v); return; }
     if (a === 'pfsplits') { await pfZetVerdeling((v, ls) => { const l = ls.find(y => y.key === d.k); if (!l) return; if (!v[d.k] || !v[d.k].length) v[d.k] = [{ order: l.ordWO, qty: null }]; v[d.k].push({ order: '', qty: 0 }); }); return; }
     if (a === 'pfdeeldel') { await pfZetVerdeling(v => { if (v[d.k]) { v[d.k].splice(+d.i, 1); if (v[d.k].length === 1) delete v[d.k]; } }); return; }
     if (a === 'pffacmaak') { await pfActie('facturen', undefined, 'Facturen per ordernummer klaargezet'); return; }

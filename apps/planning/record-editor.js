@@ -67,7 +67,7 @@
       if (field.type === 'skills') return clone(skillsValues[field.key]);
       const value = controls[field.key].value.trim();
       if (!value) return null;
-      return field.type === 'number' ? Number(value.replace(',', '.')) : value;
+      return field.type === 'number' || field.numeric ? Number(value.replace(',', '.')) : value;
     }
     function set(field, value) {
       if (field.type === 'boolean') { booleanValues[field.key] = !!value; controls[field.key].setAttribute('aria-checked', String(!!value)); }

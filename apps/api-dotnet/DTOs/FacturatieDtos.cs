@@ -35,7 +35,10 @@ public sealed record OrderfactuurRegelDto(
 
 public sealed record OrderfactuurDto(
   Guid Id, string Ordernummer, string? InternNr, decimal Totaal, string Status, string? Factuurnr, DateTimeOffset? GefactureerdOp,
-  List<OrderfactuurRegelDto> Regels);
+  List<OrderfactuurRegelDto> Regels, string? Projectleider = null);
+
+/// <summary>Actief ordernummer van de klant (Lijsten › Ordernummers) als keuze in de verdeling.</summary>
+public sealed record ProformaOrdernummerDto(string Nummer, string? Projectleider, string? InternNr);
 
 public sealed record HistorieDto(DateTimeOffset Op, string Wat, string Door);
 
@@ -45,7 +48,8 @@ public sealed record ProformaDetailDto(
   Guid Id, string Nummer, ProformaKlantDto Klant, DateOnly Van, DateOnly Tot, decimal Totaal, bool BtwVerlegd, decimal GPerc, string Status,
   DateTimeOffset? VerstuurdOp, string? VerstuurdAan, ProformaAkkoordDto? Akkoord, DateTimeOffset AangemaaktOp, string AangemaaktDoor,
   List<ProformaDagDto> Dagen, List<ProformaVerdelingDto> Verdeling, List<ProformaBtwDto> Btw, List<OrderfactuurDto> Facturen,
-  List<HistorieDto> Historie, List<string> Ordernummers, List<ProformaKvkDto> Kvk, long Version);
+  List<HistorieDto> Historie, List<string> Ordernummers, List<ProformaKvkDto> Kvk, long Version,
+  List<ProformaOrdernummerDto>? OrdernummerInfo = null);
 
 public sealed record ProformaMaakDagDto(Guid WerkopdrachtId, DateOnly Datum);
 public sealed record ProformaMaakRequest(int KlantId, DateOnly Van, DateOnly Tot, List<ProformaMaakDagDto> Dagen);

@@ -146,7 +146,7 @@ public sealed class ProformaRepository(NpgsqlDataSource dataSource)
     }
     var facturen = new List<OrderfactuurDto>();
     await using (var command = new NpgsqlCommand("""
-      select id, ordernummer, intern_nr, totaal, status, factuurnr, gefactureerd_op from orderfacturen
+      select id, ordernummer, intern_nr, totaal, status, factuurnr, gefactureerd_op, projectleider from orderfacturen
       where proforma_id = @pid and status <> 'vervallen' order by ordernummer
       """, connection, transaction))
     {
@@ -154,7 +154,7 @@ public sealed class ProformaRepository(NpgsqlDataSource dataSource)
       await using var reader = await command.ExecuteReaderAsync(cancellationToken);
       while (await reader.ReadAsync(cancellationToken))
         facturen.Add(new(reader.GetGuid(0), reader.GetString(1), Str(reader, 2), reader.GetDecimal(3), reader.GetString(4), Str(reader, 5),
-          reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), []));
+          reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), [], Str(reader, 7)));
     }
     if (facturen.Count > 0)
     {
@@ -170,16 +170,17 @@ public sealed class ProformaRepository(NpgsqlDataSource dataSource)
           reader.GetDecimal(5), Str(reader, 6), reader.GetDecimal(7), reader.GetDecimal(8), reader.GetString(9), reader.GetBoolean(10)));
     }
     var historie = await HistorieAsync(connection, transaction, "proforma_historie", "proforma_id", id, cancellationToken);
-    var ordernummers = new List<string>();
+    // keuzes: de actieve ordernummers van de klant (Lijsten › Ordernummers; nummers uit werkopdrachten staan daar vanzelf in)
+    var ordernummerInfo = new List<ProformaOrdernummerDto>();
     await using (var command = new NpgsqlCommand("""
-      select distinct o.nummer from werkopdracht_ordernummers o join werkopdrachten wo on wo.id = o.werkopdracht_id
-      where wo.klant_id = @k and btrim(o.nummer) <> '' order by 1
+      select nummer, projectleider, intern_nr from klant_ordernummers where klant_id = @k and actief order by nummer
       """, connection, transaction))
     {
       command.Parameters.AddWithValue("k", klant.Id);
       await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-      while (await reader.ReadAsync(cancellationToken)) ordernummers.Add(reader.GetString(0));
+      while (await reader.ReadAsync(cancellationToken)) ordernummerInfo.Add(new(reader.GetString(0), Str(reader, 1), Str(reader, 2)));
     }
+    var ordernummers = ordernummerInfo.Select(o => o.Nummer).ToList();
     var kvk = new List<ProformaKvkDto>();
     var ihIds = dagen.SelectMany(d => d.Regels).Where(r => r.InhuurmedewerkerId is not null).Select(r => r.InhuurmedewerkerId!.Value).Distinct().ToArray();
     if (ihIds.Length > 0)
@@ -190,7 +191,7 @@ public sealed class ProformaRepository(NpgsqlDataSource dataSource)
       while (await reader.ReadAsync(cancellationToken)) kvk.Add(new(reader.GetGuid(0), Str(reader, 1)));
     }
     return new(id, kop.Nummer, klant, kop.Van, kop.Tot, kop.Totaal, kop.Verlegd, kop.GPerc, kop.Status, kop.VerstuurdOp, kop.Aan, kop.Akkoord,
-      kop.Op, kop.Door, dagen, verdeling, btw, facturen, historie, ordernummers, kvk, kop.Version);
+      kop.Op, kop.Door, dagen, verdeling, btw, facturen, historie, ordernummers, kvk, kop.Version, ordernummerInfo);
   }
 
   private sealed record DagMetKlant(ProformaDagDto Dag, int KlantId, string Klant, string? Debiteur, bool BtwVerlegd, decimal GPerc, bool PerDag);
@@ -412,11 +413,15 @@ public sealed class ProformaRepository(NpgsqlDataSource dataSource)
       {
         Guid factuurId;
         await using (var insert = new NpgsqlCommand("""
-          insert into orderfacturen (proforma_id, ordernummer, intern_nr, totaal, aangemaakt_door) values (@id, @order, @intern, @totaal, @door) returning id
+          insert into orderfacturen (proforma_id, ordernummer, intern_nr, projectleider, totaal, aangemaakt_door)
+          select @id, @order, coalesce(ko.intern_nr, @intern), ko.projectleider, @totaal, @door
+          from (select 1) x left join klant_ordernummers ko on ko.klant_id = @klant and lower(btrim(ko.nummer)) = lower(btrim(@order))
+          returning id
           """, connection, transaction))
         {
           insert.Parameters.AddWithValue("id", id);
           insert.Parameters.AddWithValue("order", groep.Ordernummer);
+          insert.Parameters.AddWithValue("klant", detail.Klant.Id);
           VerkoopRepository.Nul(insert.Parameters, "intern", NpgsqlDbType.Varchar, detail.Akkoord?.InternNr);
           insert.Parameters.AddWithValue("totaal", groep.Totaal);
           insert.Parameters.AddWithValue("door", actorNaam);

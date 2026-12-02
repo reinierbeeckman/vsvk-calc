@@ -6,7 +6,7 @@
       artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief'],['Actief','actief']] },
       tarieven: { title: 'Tarieven', singular: 'Tarief', description: 'Actuele standaardtarieven per functie. Klantspecifieke afwijkingen beheer je in het klantvenster.', path: '/api/planning/tarieven', columns: [['Actief','actief'],['Functie','functie'],['Prijs','prijs'],['Eenheid','eenheid'],['Geldig vanaf','geldigVanaf']] },
       leveranciers: { title: 'Leveranciers', singular: 'Leverancier', description: 'Leveranciersgegevens uit de bestaande leverancierstabel.', path: '/api/planning/leveranciers', columns: [['Actief','actief'],['Crediteurnr','crediteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats']] },
-      ordernummers: { title: 'Ordernummers' }, instellingen: { title: 'Instellingen' }, huisstijl: { title: 'Huisstijl' }, rollen: { title: 'Rollen & rechten' }
+      ordernummers: { title: 'Ordernummers', singular: 'Ordernummer', description: 'Ordernummers per klant met de projectleider die goedkeurt en het interne nummer van de klant. Ordernummers uit werkopdrachten komen er vanzelf bij. Bij proforma en factuur kies je hieruit; de factuur per ordernummer neemt projectleider en intern nummer mee.', path: '/api/planning/ordernummers', columns: [['Actief','actief'],['Ordernummer','nummer'],['Klant','klant'],['Projectleider','projectleider'],['Intern nummer klant','internNr'],['Werkopdrachten','werkopdrachten'],['Opmerking','opmerking']] }, instellingen: { title: 'Instellingen' }, huisstijl: { title: 'Huisstijl' }, rollen: { title: 'Rollen & rechten' }
     };
     const head = document.querySelector('#head');
     const body = document.querySelector('#body');
@@ -327,7 +327,7 @@
           return;
         }
         add.hidden = false;
-        if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'tarieven', 'leveranciers'].includes(list)) return;
+        if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers'].includes(list)) return;
         add.disabled = false; add.title = '';
         document.querySelector('#list-hint').textContent = 'Import en export zijn nog niet beschikbaar.';
       });
@@ -561,9 +561,15 @@
         { key: 'mandagenregisterMeesturen', label: 'Mandagenregister meesturen', type: 'boolean' },
         { key: 'opmerkingen', label: 'Opmerkingen' }];
     }
+    function ordernummerFields(klanten) {
+      return [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'nummer', label: 'Ordernummer', required: true },
+        { key: 'klantId', label: 'Klant', type: 'select', numeric: true, required: true, options: klanten.map(k => ({ value: k.id, label: k.naam })) },
+        { key: 'projectleider', label: 'Projectleider (keurt goed)' }, { key: 'internNr', label: 'Intern nummer klant' },
+        { key: 'opmerking', label: 'Opmerking' }];
+    }
     async function openCreate() {
       const list = current;
-      if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'tarieven', 'leveranciers'].includes(list) || !await lijstBewerken(list) || current !== list || currentSection !== 'Lijsten') return;
+      if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers'].includes(list) || !await lijstBewerken(list) || current !== list || currentSection !== 'Lijsten') return;
       const sequence = ++detailNumber;
       stopDetailLoading(); customerRatesDirty = false;
       detailSave.disabled = true; detailSave.onclick = null; detailSave.title = '';
@@ -597,6 +603,14 @@
           detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
             endpoint: '/api/planning/leveranciers', request, item, fields: supplierFields(true),
             isCurrent: () => sequence === detailNumber && detail.open,
+            onSaved: () => { detailDraft = null; detail.close(); if (current === list) load(list); } });
+        } else if (list === 'ordernummers') {
+          const klanten = await request('/api/planning/ordernummers/klanten');
+          if (sequence !== detailNumber || !detail.open) return;
+          detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
+            endpoint: '/api/planning/ordernummers', request,
+            item: { actief: true, nummer: null, klantId: null, projectleider: null, internNr: null, opmerking: null },
+            fields: ordernummerFields(klanten), isCurrent: () => sequence === detailNumber && detail.open,
             onSaved: () => { detailDraft = null; detail.close(); if (current === list) load(list); } });
         } else if (list === 'tarieven') {
           detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
@@ -898,6 +912,35 @@
               addDetailSection(content, 'Aanvullende gegevens', 'Geen toegang tot aanvullende gegevens.');
             } else content.textContent = 'Leveranciersgegevens ophalen mislukt: ' + error.message;
           }
+        } finally { finishLoading(); }
+        return;
+      }
+      if (list === 'ordernummers') {
+        content.textContent = 'Ordernummer laden…';
+        detail.showModal();
+        const finishLoading = window.VsvkLoading.begin(); stopDetailLoading = finishLoading;
+        try {
+          const url = '/api/planning/ordernummers/' + encodeURIComponent(item.id);
+          const [order, canEdit, klanten] = await Promise.all([request(url), lijstBewerken('ordernummers'), request('/api/planning/ordernummers/klanten')]);
+          if (sequence !== detailNumber || !detail.open) return;
+          document.querySelector('#detail-title').textContent = 'Ordernummer ' + order.nummer;
+          document.querySelector('#detail-subtitle').textContent = order.klant + ' · ' + (order.werkopdrachten ? order.werkopdrachten + ' werkopdracht' + (order.werkopdrachten === 1 ? '' : 'en') : 'nog geen werkopdrachten') + ' · ' + (canEdit ? 'wijzigen' : 'alleen bekijken');
+          const fields = ordernummerFields(klanten);
+          if (canEdit) {
+            detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, endpoint: url, readEndpoint: url, request, item: order, fields,
+              isCurrent: () => sequence === detailNumber && detail.open,
+              onSaved: saved => { Object.assign(item, saved); render(); } });
+          } else {
+            const grid = document.createElement('div'); grid.className = 'fg';
+            for (const field of fields) {
+              const block = document.createElement('div'); block.className = 'field';
+              const name = document.createElement('strong'); name.textContent = field.label;
+              block.append(name, field.key === 'klantId' ? Object.assign(document.createElement('span'), { textContent: order.klant }) : fieldValue(order, field.key, field.label)); grid.append(block);
+            }
+            content.replaceChildren(grid);
+          }
+        } catch (error) {
+          if (sequence === detailNumber && detail.open) content.textContent = 'Ordernummer ophalen mislukt: ' + error.message;
         } finally { finishLoading(); }
         return;
       }

@@ -40,6 +40,7 @@ builder.Services.AddSingleton<WerkbonRegistratieRepository>();
 builder.Services.AddSingleton<WerkbonInkoopRepository>();
 builder.Services.AddSingleton<VerkoopRepository>();
 builder.Services.AddSingleton<ProformaRepository>();
+builder.Services.AddSingleton<OrdernummerRepository>();
 builder.Services.AddSingleton<SelfbillRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
 builder.Services.AddScoped<PlanningKlusWindowRepository>();
@@ -390,6 +391,7 @@ app.MapPlanningRechtenEndpoints();
 app.MapWerkbonRegistratieEndpoints();
 app.MapVerkoopEndpoints();
 app.MapFacturatieEndpoints();
+app.MapOrdernummerEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)
