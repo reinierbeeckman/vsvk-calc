@@ -121,7 +121,7 @@ test('WhatsApp: Nederlands nummer en bericht voor de medewerker', () => {
   assert.match(tekst, /Vul na afloop je uren in/);
 });
 
-test('bekijk-popup heeft Status, WhatsApp, Uren invullen en Download PDF zoals het ontwerp', () => {
+test('bekijk-popup heeft Status, WhatsApp, Uren invullen en een PDF-keuzemenu (browser of Acrobat)', () => {
   const w = { id: 'b1', nummer: 'WB-0001-01', status: 'Retour', datum: '2026-12-02', start: 7, eind: 15.5, mw: 'Jan', functie: '', klant: 'Gemeente', wo: 'WO-26-0001', oms: '' };
   m.data.dig = new Map([['b1', { tel: null, reg: m.normReg({ werkbonId: 'b1', start: '07:00:00', eind: '15:30:00', extra: [], overgenomenDoor: 'Kees', overgenomenOp: '2026-12-02T16:00:00Z', origineel: { start: '06:30:00', eind: '15:30:00' }, version: 1 }) }]]);
   m.ui.view = 'inleveren'; m.ui.modal = { type: 'bekijk', slip: w, order: null, fout: '' };
@@ -131,7 +131,9 @@ test('bekijk-popup heeft Status, WhatsApp, Uren invullen en Download PDF zoals h
   assert.match(html, /op papier stond: 06:30–15:30/);
   assert.match(html, /<button class="btn wa" data-wbwa="b1" style="margin-right:auto"[^>]*>WhatsApp<\/button>/);
   assert.match(html, /<button class="btn" data-wbtijd="b1"[^>]*>Uren invullen<\/button>/);
-  assert.match(html, /<button class="btn primary" data-wbpdf="b1">Download PDF<\/button>/);
+  assert.match(html, /<button class="btn primary" data-wbpdf="b1" data-pdfwijze="browser"[^>]*>PDF<\/button>/);
+  assert.match(html, /data-wbpdf="b1" data-pdfwijze="browser">Openen in browser/);
+  assert.match(html, /data-wbpdf="b1" data-pdfwijze="acrobat">Openen in Acrobat/);
   assert.match(html, /<td>07:00<\/td><td><\/td><td><\/td><td>15:30<\/td><td>8,5 u<\/td>/);
   m.ui.view = 'alle';
   assert.doesNotMatch(m.modalHTML(), /Uren invullen/);
