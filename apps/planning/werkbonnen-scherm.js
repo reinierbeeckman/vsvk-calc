@@ -434,7 +434,8 @@
         if (tab && !tab.closed) { tab.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); toast('PDF geopend in een nieuw tabblad: ' + bestand); return true; }
         URL.revokeObjectURL(url);
       }
-      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      /* als neutraal bestand aanbieden: zo toont de browser (Edge/Chrome) de PDF niet zelf in een tabblad, maar slaat hem op voor je PDF-programma */
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' })), a = document.createElement('a');
       a.href = url; a.download = bestand; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       toast(wijze === 'download' ? 'PDF gedownload: ' + bestand + ' · open het bestand, het opent in je PDF-programma (bijv. Acrobat Reader)' : 'Nieuw tabblad geblokkeerd · PDF gedownload: ' + bestand);
