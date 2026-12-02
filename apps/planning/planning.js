@@ -54,11 +54,26 @@
     }));
     const SECTIE_ONDERDELEN = {
       Overzicht: ['ov.taken'], Werkopdrachten: ['wk.wo'], Planbord: ['pb.bord'],
-      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert'], Lijsten: null
+      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert', 'team.loon'],
+      Lijsten: ['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.instellingen']
     };
     const BEHEER = ['instellingen', 'huisstijl', 'rollen'];
+    /* Huisstijl is naslag (altijd binnen Lijsten); Rollen & rechten alleen voor de beheerder. */
     const lijstZichtbaar = (rechten, list) => list === 'huisstijl' ? true : list === 'rollen' ? rechten?.beheerder === true : recht(rechten, 'l.' + list) !== 'geen';
-    const sectieZichtbaar = (rechten, section) => !SECTIE_ONDERDELEN[section] || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen');
+    /* Hoofdmenu: alleen tonen als de rol op minstens één onderdeel ervan Bekijken of Bewerken heeft. */
+    const sectieZichtbaar = (rechten, section) => !!SECTIE_ONDERDELEN[section] && (rechten?.beheerder === true || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen'));
+    /* Tot de rechten binnen zijn geen menu tonen (geen knoppen die daarna verdwijnen). */
+    document.querySelectorAll('[data-section]').forEach(button => { button.hidden = true; });
+    document.querySelectorAll('[data-list]').forEach(button => { button.hidden = true; });
+    function geenToegang(mislukt) {
+      ['#list-nav', '#list-panel', '#beheer-panel', '#planbord-panel', '#werkopdrachten-panel', '#planbord-scherm', '#werkbonnen-scherm', '#team-scherm', '#planning-pages-panel', '#robalk']
+        .forEach(sel => { const node = document.querySelector(sel); if (node) node.hidden = true; });
+      document.querySelector('#global-pagehead').hidden = false;
+      document.querySelector('#title').textContent = 'Geen toegang';
+      document.querySelector('#description').textContent = mislukt
+        ? 'Je rechten konden niet worden opgehaald. Ververs de pagina of probeer het later opnieuw.'
+        : 'Je rol heeft nog geen rechten in de planning. Vraag de beheerder om je rol toe te voegen bij Lijsten › Rollen & rechten.';
+    }
     Promise.all([currentUser, mijnRechten]).then(([user, rechten]) => {
       if (user) window.VsvkHeader?.setAccount(user.username || user.name, rechten?.rollen || []);
     });
@@ -82,10 +97,9 @@
     mijnRechten.then(rechten => {
       document.querySelectorAll('[data-section]').forEach(button => { button.hidden = !sectieZichtbaar(rechten, button.dataset.section); });
       document.querySelectorAll('[data-list]').forEach(button => { button.hidden = !lijstZichtbaar(rechten, button.dataset.list); });
-      if (!sectieZichtbaar(rechten, currentSection)) {
-        const eerste = Object.keys(SECTIE_ONDERDELEN).find(section => sectieZichtbaar(rechten, section));
-        return showSection(eerste);
-      }
+      const eersteSectie = Object.keys(SECTIE_ONDERDELEN).find(section => sectieZichtbaar(rechten, section));
+      if (!eersteSectie) return geenToegang(!rechten);
+      if (!sectieZichtbaar(rechten, currentSection)) return showSection(eersteSectie);
       const alleenHuisstijl = [...document.querySelectorAll('[data-list]')].every(button => button.hidden || button.dataset.list === 'huisstijl');
       const ander = Object.keys(SECTIE_ONDERDELEN).find(section => section !== 'Lijsten' && sectieZichtbaar(rechten, section));
       if (currentSection === 'Lijsten' && alleenHuisstijl && ander) return showSection(ander);
@@ -137,8 +151,10 @@
         .forEach(list => { requestList(list).catch(() => {}); });
     }
     function showSection(section, options = {}) {
-      if (rechtenGeladen && !sectieZichtbaar(rechtenGeladen, section)) {
-        section = Object.keys(SECTIE_ONDERDELEN).find(item => sectieZichtbaar(rechtenGeladen, item)) || 'Lijsten';
+      if (rechtenGeladen !== null && !sectieZichtbaar(rechtenGeladen, section)) {
+        const toegestaan = Object.keys(SECTIE_ONDERDELEN).find(item => sectieZichtbaar(rechtenGeladen, item));
+        if (!toegestaan) return geenToegang(false);
+        section = toegestaan;
       }
       currentSection = section;
       alleenLezenBalk(section, current);
