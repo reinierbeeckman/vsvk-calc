@@ -178,6 +178,16 @@ app.Use(async (ctx, next) =>
 
 app.UseAuthorization();
 
+// De applicatie start standaard in Planning; Calculatie & offerte blijft bereikbaar via /index.html (app-wissel in de header).
+app.Use(async (ctx, next) =>
+{
+  if (ctx.Request.Path == "/" && (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method)))
+  {
+    ctx.Response.Redirect("/planning/" + ctx.Request.QueryString);
+    return;
+  }
+  await next();
+});
 app.UseDefaultFiles();
 // Altijd opnieuw valideren (ETag): na een deploy krijgt iedereen direct de nieuwe JS en CSS.
 app.UseStaticFiles(new StaticFileOptions
