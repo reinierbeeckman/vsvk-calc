@@ -305,6 +305,11 @@
   }
   const logo = () => { const n = document.querySelector && document.querySelector('.logo-svg'); return n ? n.outerHTML : '<b class="logo-tekst">VSVK</b>'; };
 
+  /* PDF-knop als dropdown: standaard openen in de browser, of downloaden zodat hij opent in Acrobat (je PDF-programma) */
+  function pdfKnop(id, label = 'PDF', primair = false) {
+    const k = primair ? 'btn' : 'btn sm';
+    return `<span class="pdfsplit"><button class="${k}${primair ? ' primary' : ''}" data-wbpdf="${id}" data-pdfwijze="browser" title="Open de werkbon als PDF in een nieuw tabblad">${label}</button><details class="menu pdfmenu"><summary class="${k}${primair ? ' primary' : ''}" aria-label="PDF-opties">▾</summary><div class="menu-pop"><button type="button" data-wbpdf="${id}" data-pdfwijze="browser">Openen in browser<small>Standaard · nieuw tabblad</small></button><button type="button" data-wbpdf="${id}" data-pdfwijze="acrobat">Openen in Acrobat<small>Downloadt het bestand; het opent in je PDF-programma</small></button></div></details></span>`;
+  }
   function paperHTML(w, order, invul) {
     const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
     const j = hit ? hit.j : null, i = hit ? hit.i : null;
@@ -395,7 +400,7 @@
     const canvas = await window.html2canvas(paper, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
     return canvas;
   }
-  async function pdfDownload(slips, naam) {
+  async function pdfDownload(slips, naam, wijze = 'download') {
     if (!slips.length) return false;
     const [okPdf, okH2c] = await Promise.all([laadJsPdf(), laadHtml2canvas()]);
     if (!okPdf || !okH2c) { toast('De PDF-bibliotheek kon niet laden. Controleer je verbinding en probeer opnieuw.', true); return false; }
@@ -421,10 +426,18 @@
         }
       }
       const bestand = (naam || (gesorteerd.length === 1 ? 'Werkbon ' + gesorteerd[0].nummer + (gesorteerd[0].mw ? ' ' + gesorteerd[0].mw : '') : 'Werkbonnen ' + korteDatum(gesorteerd[0].datum))).replace(/[\\/:*?"<>|]+/g, '-') + '.pdf';
-      const url = URL.createObjectURL(pdf.output('blob')), a = document.createElement('a');
+      const blob = pdf.output('blob');
+      if (wijze !== 'download') {
+        /* openen in de browser: nieuw tabblad met de PDF (lukt dat niet, dan alsnog downloaden) */
+        const url = URL.createObjectURL(new File([blob], bestand, { type: 'application/pdf' }));
+        const tab = typeof wijze === 'object' && wijze ? wijze : window.open('', '_blank');
+        if (tab && !tab.closed) { tab.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); toast('PDF geopend in een nieuw tabblad: ' + bestand); return true; }
+        URL.revokeObjectURL(url);
+      }
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
       a.href = url; a.download = bestand; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast('PDF gedownload: ' + bestand);
+      toast(wijze === 'download' ? 'PDF gedownload: ' + bestand + ' · open het bestand, het opent in je PDF-programma (bijv. Acrobat Reader)' : 'Nieuw tabblad geblokkeerd · PDF gedownload: ' + bestand);
       return true;
     } catch (error) {
       toast('PDF maken mislukt: ' + error.message, true); return false;
@@ -549,7 +562,7 @@
         <td class="ell">${klantCel(w)}${wijzHTML(w)}${open ? mistRegel(w) : ''}</td>
         <td class="nw num">${wbAlle ? `<small class="gpdag">${datumKort(w.datum)}</small>` : ''}${gepland(w)}</td>
         <td class="nw">${chip(w)}</td>
-        <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open && geblokt(w) ? koppelKnop(w) : open ? `<button class="btn sm" data-wbpdf="${w.id}" title="Download deze werkbon als PDF">PDF</button>` : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
+        <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open && geblokt(w) ? koppelKnop(w) : open ? pdfKnop(w.id) : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
       </tr>`;
     };
     return `<div class="panel">
@@ -1509,7 +1522,7 @@
        ${rows.length ? '' : '<div class="empty">Deze klussen hebben nog geen medewerkers.</div>'}
        ${m.klaar ? `<p class="hint">Elke medewerker heeft een eigen werkbon met uniek nummer. Print ze los of als één PDF.</p>` : `<p class="hint">${nNieuw} nieuwe werkbon${nNieuw === 1 ? '' : 'nen'}. Werkbonnen die al bestaan blijven ongewijzigd.</p>${nStop ? `<div class="wbwijz wbmist">⚠ ${nStop} bon${nStop === 1 ? ' kan' : 'nen kunnen'} nog niet gemaakt worden: er ontbreekt een bediener bij het materieel, of de medewerker is ziek gemeld. Regel dat eerst op het planbord; de rest wordt gewoon gemaakt.</div>` : ''}`}
        <div class="scroll"><table class="list"><thead><tr><th>Nummer</th><th>Medewerker</th><th>Klant · klus</th><th>Tijd</th><th>Status</th>${m.klaar ? '<th></th>' : ''}</tr></thead><tbody>
-       ${rows.map(r => { const w = m.klaar ? data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen') : null; return `<tr><td class="num">${w ? esc(w.nummer) : '<span class="chip">nieuw</span>'}</td><td>${esc(r.mw)}</td><td>${esc(r.klant)}${r.oms ? ' · ' + esc(r.oms) : ''}</td><td class="num">${korteDatum(r.datum)} ${gepland(r)}</td><td>${w ? `<span class="chip st-${w.status}">${w.status}</span>` : !m.klaar && geblokt(r) ? mistChip(r) + ' ' + koppelKnop(r) : ''}</td>${m.klaar && w ? `<td><div class="row"><button class="btn sm" data-wbview="${w.id}">Bekijk</button><button class="btn sm" data-wbpdf="${w.id}">PDF</button></div></td>` : m.klaar ? '<td></td>' : ''}</tr>`; }).join('')}
+       ${rows.map(r => { const w = m.klaar ? data.slips.find(x => x.woId && x.datum === r.datum && x.mw === r.mw && x.wo === r.wo && x.status !== 'Vervallen') : null; return `<tr><td class="num">${w ? esc(w.nummer) : '<span class="chip">nieuw</span>'}</td><td>${esc(r.mw)}</td><td>${esc(r.klant)}${r.oms ? ' · ' + esc(r.oms) : ''}</td><td class="num">${korteDatum(r.datum)} ${gepland(r)}</td><td>${w ? `<span class="chip st-${w.status}">${w.status}</span>` : !m.klaar && geblokt(r) ? mistChip(r) + ' ' + koppelKnop(r) : ''}</td>${m.klaar && w ? `<td><div class="row"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${pdfKnop(w.id)}</div></td>` : m.klaar ? '<td></td>' : ''}</tr>`; }).join('')}
        </tbody></table></div>
       </div>
       <div class="mfoot">${m.klaar ? `<button class="btn primary" data-act="pdfalle">Alle werkbonnen als één PDF</button><button class="btn" data-act="sluitmodal">Sluiten</button>` : `<button class="btn" data-act="sluitmodal">Annuleren</button><button class="btn primary" data-act="wbok" ${nNieuw ? '' : 'disabled'}>Werkbonnen maken${nStop ? ' (' + nNieuw + ')' : ''}</button>`}</div></div></div>`;
@@ -1520,7 +1533,7 @@
       <div class="mhead"><h2>${esc(w.nummer)}</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
       <div class="mbody">${r && r.overgenomen ? `<p class="hint" style="margin:0 0 8px">Gedigitaliseerd door <b>${esc(r.overgenomen.door)}</b> op ${esc(tijdStip(r.overgenomen.op))}${papierAnders(r)}</p>` : ''}${w.status === 'Vervallen' ? `<div class="wbwijz groot verv">Deze bon is <b>vervallen</b> en telt niet meer mee. Het nummer blijft bewaard. Terughalen kan met de keuzelijst Status hieronder.</div>` : ''}${verstuurdGewijzigd(w) ? `<div class="wbwijz groot">⚠ De planning is gewijzigd nadat deze bon is verstuurd. Hieronder de oude versie; Download PDF of WhatsApp maakt en verstuurt de nieuwe.</div>` : ''}${m.fout ? `<div class="empty">${esc(m.fout)}</div>` : paperHTML(w, m.order)}</div>
       ${geblokt(w) && (w.status === 'Aangemaakt' || w.status === 'Uitgereikt') ? `<div class="wbwijz wbmist">⚠ ${esc(redenVan(w))}. Printen kan weer zodra dat geregeld is.</div>` : ''}
-      <div class="mfoot"><label class="stwijzig">Status <select class="stsel" data-wbsetstat="${w.id}" aria-label="Status aanpassen">${STATUS.map(x => `<option ${x === w.status ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn wa" data-wbwa="${w.id}" style="margin-right:auto" title="Stuur de werkbon naar ${esc(w.mw || 'de medewerker')} via WhatsApp">WhatsApp</button>${['alle', 'printen'].includes(ui.view) || w.status === 'Vervallen' ? '' : `<button class="btn" data-wbtijd="${w.id}"${magUren ? '' : ' disabled title="Je rol mag werkbonnen niet digitaliseren"'}>Uren invullen</button>`}<button class="btn primary" data-wbpdf="${w.id}">Download PDF</button></div></div></div>`;
+      <div class="mfoot"><label class="stwijzig">Status <select class="stsel" data-wbsetstat="${w.id}" aria-label="Status aanpassen">${STATUS.map(x => `<option ${x === w.status ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn wa" data-wbwa="${w.id}" style="margin-right:auto" title="Stuur de werkbon naar ${esc(w.mw || 'de medewerker')} via WhatsApp">WhatsApp</button>${['alle', 'printen'].includes(ui.view) || w.status === 'Vervallen' ? '' : `<button class="btn" data-wbtijd="${w.id}"${magUren ? '' : ' disabled title="Je rol mag werkbonnen niet digitaliseren"'}>Uren invullen</button>`}${pdfKnop(w.id, 'PDF', true)}</div></div></div>`;
     }
     if (m.type === 'tijd') {
       const w = m.slip, nr = tijdenNogLijst().filter(x => x.id !== w.id).length, r = regVan(w);
@@ -1702,7 +1715,15 @@
     if (d.wbview) { await bekijk(d.wbview); return; }
     if (d.wbtijd) { await openTijd(d.wbtijd); return; }
     if (d.wbwa) { const w = data.slips.find(x => x.id === d.wbwa); if (w) await waVersturen(w); return; }
-    if (d.wbpdf) { const w = data.slips.find(x => x.id === d.wbpdf); if (w && geblokt(w)) { meldGeblokt([w]); return; } if (w && await pdfDownload([w])) await naPrinten([w]); return; }
+    if (d.wbpdf) {
+      const w = data.slips.find(x => x.id === d.wbpdf); b.closest('details')?.removeAttribute('open');
+      if (w && geblokt(w)) { meldGeblokt([w]); return; }
+      /* het tabblad meteen openen (in de klik), anders blokkeert de browser het als pop-up */
+      const tab = d.pdfwijze === 'acrobat' ? null : window.open('', '_blank');
+      if (tab) try { tab.document.title = 'Werkbon ' + (w ? w.nummer : ''); tab.document.body.style.cssText = 'font:14px system-ui;padding:24px;color:#5d5a54'; tab.document.body.textContent = 'PDF wordt gemaakt…'; } catch { /* ander tabblad */ }
+      if (w && await pdfDownload([w], null, tab ? tab : d.pdfwijze === 'acrobat' ? 'download' : 'browser')) await naPrinten([w]); else if (tab) tab.close();
+      return;
+    }
     if (d.wbdel) {
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Zeker?'; setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = '✕'; } }, 3000); return; }
       const w = data.slips.find(x => x.id === d.wbdel); if (w) await zetStatus([w], 'Vervallen', w.nummer + ' vervallen · het nummer blijft bewaard'); return;
@@ -1831,10 +1852,20 @@
   function koppel(container) {
     if (gekoppeld === container) return; gekoppeld = container;
     container.addEventListener('click', e => {
+      /* een open PDF-keuzemenu sluit bij een klik ernaast */
+      container.querySelectorAll('details.pdfmenu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); });
       if (e.target.closest && e.target.closest('.mbox') === null && e.target.dataset && e.target.dataset.modalbg) { ui.modal = null; render(); return; }
       klik(e);
     });
     container.addEventListener('change', wijzigEvent);
+    /* PDF-keuzemenu zweeft boven tabellen met scrollbalk: vaste positie onder (of in de modalvoet boven) de knop */
+    container.addEventListener('toggle', e => {
+      const m = e.target; if (!m.classList || !m.classList.contains('pdfmenu') || !m.open) return;
+      const pop = m.querySelector('.menu-pop'), r = m.querySelector('summary').getBoundingClientRect(); if (!pop) return;
+      const omhoog = !!m.closest('.mfoot');
+      pop.style.position = 'fixed'; pop.style.right = 'auto'; pop.style.left = Math.max(8, r.right - 240) + 'px';
+      pop.style.top = omhoog ? 'auto' : (r.bottom + 4) + 'px'; pop.style.bottom = omhoog ? (window.innerHeight - r.top + 4) + 'px' : 'auto';
+    }, true);
     container.addEventListener('input', invoer);
     container.addEventListener('keydown', toets);
   }
