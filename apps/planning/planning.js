@@ -158,6 +158,14 @@
       const node = document.querySelector(`[data-cnt="${sectie}"]`); if (!node) return;
       node.hidden = !n; node.textContent = n ? String(n) : ''; node.title = n ? titel : '';
     }
+    /* Overzicht: precies wat de overzichtspagina (komende 2 weken) onder "Te doen" noemt, per groep in de tooltip */
+    const OV_GROEP = { fout: 'eerst oplossen', open: 'nog plannen', check: 'controleren', wb: 'werkbonnen', vr: 'werkvoorraad', info: 'ter info' };
+    function ovTeller(taken) {
+      const lijst = taken || [], per = Object.keys(OV_GROEP).map(g => [g, lijst.filter(t => t.groep === g).length]).filter(([, n]) => n);
+      zetTeller('Overzicht', lijst.length, lijst.length + ' op het overzicht (komende 2 weken): ' + per.map(([g, n]) => n + ' ' + OV_GROEP[g]).join(', '));
+    }
+    /* de overzichtspagina meldt haar telling zelf (zelfde periode), zodat tab en pagina altijd gelijk lopen */
+    if (typeof document.addEventListener === 'function') document.addEventListener('vsvk-overzicht-taken', e => ovTeller(e.detail));
     async function navTellers(force) {
       if (tellersBezig || (!force && Date.now() - tellersOp < 60000)) return;
       const rechten = await mijnRechten; if (!rechten) return;
@@ -167,10 +175,7 @@
       const taken = [];
       /* het overzicht rekent met de planbordmodule; niet terwijl het planbord zelf open staat (gedeelde toestand) */
       if (sectieZichtbaar(rechten, 'Overzicht') && currentSection !== 'Planbord' && window.VsvkPlanbord?.overzicht)
-        taken.push(window.VsvkPlanbord.overzicht({ request, van, tot }).then(lijst => {
-          const n = ((lijst && lijst.taken) || []).filter(t => (t.groep === 'fout' || t.groep === 'open') && !t.voorbij).length;
-          zetTeller('Overzicht', n, n + ' te doen in de komende 2 weken: open plekken en conflicten');
-        }).catch(() => {}));
+        taken.push(window.VsvkPlanbord.overzicht({ request, van, tot }).then(res => ovTeller(res && res.taken)).catch(() => {}));
       if (sectieZichtbaar(rechten, 'Werkbonnen'))
         taken.push(request('/api/planning/werkbonnen').then(lijst => {
           const n = (lijst || []).filter(w => ['aangemaakt', 'uitgereikt'].includes(String(w.status).toLowerCase()) && String(w.datum).slice(0, 10) <= van).length;

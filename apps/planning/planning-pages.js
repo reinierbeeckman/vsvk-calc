@@ -75,6 +75,7 @@
     const orders = timeline.groepen.flatMap(group => group.werkopdrachten);
     state.container.innerHTML = overzichtHTML(van, tot, res, orders);
     state.ovTaken = res.taken; state.ovZicht = res.taken.filter(t => !ov.filter || t.datum === ov.filter);
+    if (ov.periode === '2w') try { document.dispatchEvent(new CustomEvent('vsvk-overzicht-taken', { detail: res.taken })); } catch { /* geen events */ }
   }
 
   function overzichtHTML(van, tot, res, orders) {
