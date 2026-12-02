@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Vsvk.Api.Auth;
 using Vsvk.Api.Db;
@@ -17,12 +18,22 @@ public static class PlanningRechtenEndpoints
   {
     var group = app.MapGroup("/api/planning").RequireAuthorization(VsvkRoles.Default);
 
-    group.MapGet("/rechten/mij", (ClaimsPrincipal user, HttpContext http) =>
+    group.MapGet("/rechten/mij", async (ClaimsPrincipal user, HttpContext http, VsvkDbContext context, CancellationToken cancellationToken) =>
     {
       var rechten = PlanningRechten.Lees(user);
       http.Response.Headers.CacheControl = "private, no-store";
+      /* vestiging uit Keycloak: een id of een naam; hier opgezocht zodat de app hem als standaard kan invullen */
+      var claim = VsvkRoles.GetVestiging(user)?.Trim();
+      Guid? vestigingId = null; string? vestiging = null;
+      if (!string.IsNullOrEmpty(claim))
+      {
+        var match = Guid.TryParse(claim, out var id)
+          ? await context.Vestigingen.AsNoTracking().Where(item => item.Id == id).Select(item => new { item.Id, item.Naam }).FirstOrDefaultAsync(cancellationToken)
+          : await context.Vestigingen.AsNoTracking().Where(item => item.Naam.ToLower() == claim.ToLower()).Select(item => new { item.Id, item.Naam }).FirstOrDefaultAsync(cancellationToken);
+        vestigingId = match?.Id; vestiging = match?.Naam ?? claim;
+      }
       return Results.Ok(new PlanningMijnRechtenDto(rechten.Rollen.ToList(), rechten.Beheerder,
-        rechten.Rechten.ToDictionary(item => item.Key, item => PlanningRechten.Tekst(item.Value), StringComparer.Ordinal)));
+        rechten.Rechten.ToDictionary(item => item.Key, item => PlanningRechten.Tekst(item.Value), StringComparer.Ordinal), vestigingId, vestiging));
     }).WithSummary("Eigen rollen en rechten in de planning (volgens Keycloak-rollen)")
       .Produces<PlanningMijnRechtenDto>(200).Produces(401).Produces(403);
 

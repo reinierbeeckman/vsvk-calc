@@ -104,10 +104,17 @@
     return q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '';
   }
 
+  /* vestiging van de ingelogde gebruiker (Keycloak-claim, via /api/planning/rechten/mij): id of naam */
+  let mijnVestiging = null;
+  function eigenVestiging(refs) {
+    if (!mijnVestiging) return '';
+    const v = refs.vestigingen.find(x => (mijnVestiging.id && x.id === mijnVestiging.id) || (mijnVestiging.naam && String(x.naam).toLowerCase() === String(mijnVestiging.naam).toLowerCase()));
+    return v ? v.id : '';
+  }
   function nieuwConcept(refs, opties) {
     const t = vandaag();
     return {
-      _isNew: true, id: null, nummer: '', klantId: '', vestigingId: opties?.vestigingId || (refs.vestigingen.length === 1 ? refs.vestigingen[0].id : ''),
+      _isNew: true, id: null, nummer: '', klantId: '', vestigingId: opties?.vestigingId || eigenVestiging(refs) || (refs.vestigingen.length === 1 ? refs.vestigingen[0].id : ''),
       soort: 'regie', internNr: '', optie: false, optieNoot: '', optieTot: '', van: opties?.van || t, tot: opties?.van || t,
       skip: false, uitDagen: [], voorraad: false, schatUren: '', uiterlijk: '', prio: 'normaal',
       kop: '', omschrijving: '', instructies: '', locatie: '', maps: '', contactLocatie: '', contactLocatieTel: '',
@@ -871,6 +878,10 @@
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate };
     ctx.container.classList.add('wo-scope');
     koppel(ctx.container);
+    if (!mijnVestiging) {
+      try { const r = await ctx.request('/api/planning/rechten/mij'); mijnVestiging = { id: r?.vestigingId || null, naam: r?.vestiging || null }; }
+      catch { mijnVestiging = null; }
+    }
     ui.edit = null; ui.bericht = ''; ui.conflict = false;
     render();
     await laadLijst();
