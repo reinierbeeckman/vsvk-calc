@@ -418,3 +418,10 @@
 #werkopdrachten-panel .kcombo-lijst li[aria-selected="true"]{font-weight:700}
 #werkopdrachten-panel .kcombo-lijst li.actief,#werkopdrachten-panel .kcombo-lijst li:hover{background-color:var(--signal-soft,rgba(255,78,2,.09))}
 #werkopdrachten-panel .kcombo-lijst li.kcombo-leeg{cursor:default;color:var(--muted);background-color:transparent}
+/* eerste kolom: nummer + labels mogen onder elkaar, zodat de lijst zonder horizontale scrollbalk past */
+#werkopdrachten-panel table.rijen.wo td.wocel{white-space:normal;min-width:190px;max-width:290px;line-height:1.9}
+#werkopdrachten-panel table.rijen.wo td.wocel .wonr,#werkopdrachten-panel table.rijen.wo td.wocel .chip,#werkopdrachten-panel table.rijen.wo td.wocel .btn.link.inl{white-space:nowrap}
+#werkopdrachten-panel table.rijen.wo td.ell{max-width:0;width:22%;min-width:150px}
+#werkopdrachten-panel table.rijen.wo tbody td,#werkopdrachten-panel table.rijen.wo thead th{padding-left:8px;padding-right:8px}
+@media (min-width:1500px){#werkopdrachten-panel table.rijen.wo td.wocel{min-width:270px}}
+#werkopdrachten-panel table.rijen.wo td.ell:nth-child(5){width:auto;max-width:190px;min-width:120px}
