@@ -1531,7 +1531,10 @@
     const zichtbaar = WBT.filter(([k]) => stapRecht(k) !== 'geen');
     if (!zichtbaar.length) return '<div class="empty">Je rol heeft geen toegang tot de werkbonnen.</div>';
     if (stapRecht(tab) === 'geen') { ui.view = zichtbaar[0][4]; return paginaHTML(); }
-    const nav = `<div class="wbtabs" role="tablist" style="--nst:${zichtbaar.length}">${zichtbaar.map(([k, n, l, sub, dv]) => `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
+    /* alle zes stappen blijven zichtbaar; zonder recht (Rollen & rechten: geen) is de knop uitgeschakeld */
+    const nav = `<div class="wbtabs" role="tablist" style="--nst:${WBT.length}">${WBT.map(([k, n, l, sub, dv]) => stapRecht(k) === 'geen'
+      ? `<button role="tab" class="geen" data-tab="${k}" aria-selected="false" aria-disabled="true" disabled title="Je rol heeft geen rechten voor deze stap (Lijsten › Rollen & rechten)"><i>${n}</i><span><b>${l}</b><small>geen rechten</small></span></button>`
+      : `<button role="tab" data-act="wbview" data-v="${dv}" data-tab="${k}" aria-selected="${tab === k}"><i>${n}</i><span><b>${l}</b><small>${sub}</small></span>${k === 'maak' && nHer ? `<em title="Gewijzigd na printen">⚠ ${nHer}</em>` : k === 'binnen' && nOpen ? `<em title="Bonnen nog binnen te melden">${nOpen}</em>` : ''}</button>`).join('')}</div>`;
     const subNav = subs ? `<div class="wbsub" role="tablist">${subs.map(([v, l]) => `<button role="tab" data-act="wbview" data-v="${v}" aria-selected="${wv === v}">${esc(l)}${v === 'printen' && nHer ? ` <em>⚠ ${nHer}</em>` : ''}</button>`).join('')}</div>` : '';
     const inhoud = wv === 'printen' ? printenHTML() : wv === 'inleveren' ? inleverenHTML() : wv === 'alle' ? lijstHTML() : wv === 'inkoop' ? inkoopHTML() : wv === 'werk' ? wlHTML() : wv === 'uren' ? ukHTML() : wv === 'proforma' ? pfHTML() : wv === 'selfbill' ? sbHTML() : volgendeStapHTML(wv);
     const alleenLezen = stapRecht(tab) === 'bekijk'
@@ -1801,6 +1804,7 @@
     else if (a === 'dagnav') { const st = dagStand(), d0 = st === 'alle' ? vandaag() : st; dagZet(d.n === 'v' ? vandaag() : d.n === 'm' ? addDays(vandaag(), 1) : addDays(d0, +d.n)); render(); }
     else if (a === 'dagalle') { dagZet(dagStand() === 'alle' ? vandaag() : 'alle'); render(); }
     else if (a === 'dagspring') { dagZet(d.m); render(); }
+    else if (a === 'wbview' && stapRecht(tabVan(d.v)) === 'geen') { toast('Je rol heeft geen rechten voor deze stap.', true); }
     else if (a === 'wbview') { ui.view = d.v; render(); if (d.v === 'inleveren') setTimeout(() => { const x = document.getElementById('scanin'); if (x) x.focus(); }, 0); }
     else if (a === 'todo') { ui.view = d.v; if (d.k === 'ret') dagZet('alle'); render(); }
     else if (a === 'wbmaakdag') openMaken(d.tot);

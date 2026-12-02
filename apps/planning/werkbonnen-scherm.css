@@ -539,3 +539,6 @@
 #werkbonnen-scherm .pfmodal .pfstap{margin:0 0 16px;font-size:12px}
 @media (max-width:640px){#werkbonnen-scherm .pfstap{font-size:9.5px}#werkbonnen-scherm .pfvolg{min-width:260px}}
 #werkbonnen-scherm ul.hist{margin:0;padding-left:18px;font-size:13px;display:grid;gap:2px}
+/* stap zonder rechten: zichtbaar maar niet klikbaar */
+#werkbonnen-scherm .wbtabs button.geen,#werkbonnen-scherm .wbtabs button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none;background:var(--surface-2)}
+#werkbonnen-scherm .wbtabs button.geen:hover{background:var(--surface-2);border-color:var(--line)}
