@@ -521,9 +521,9 @@
     </dl>
     ${ontbreekt.length ? `<p class="wnog">Nog invullen: ${ontbreekt.map(esc).join(', ')}</p>` : '<p class="wklaar">✓ Alles ingevuld</p>'}
     ${ui.bericht ? `<p class="foutmelding" role="alert">${esc(ui.bericht)}${ui.conflict ? ' <button class="btn sm" data-act="nieuwste">Nieuwste versie ophalen</button>' : ''}</p>` : ''}
-    <div class="wfoot2"><button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button><span class="wspacer"></span>${ctx.canEdit ? (w.voorraad ? `<button class="btn primary" data-act="werksave" ${ui.busy ? 'disabled' : ''}>Opslaan in werkvoorraad</button>` : `<button class="btn primary" data-act="werksave" data-auto="1" disabled title="Automatisch invullen is nog niet beschikbaar">Opslaan &amp; ⚡ Vul aan</button><button class="btn" data-act="werksave" ${ui.busy ? 'disabled' : ''}>Opslaan &amp; zelf inplannen</button>`) : ''}<button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>
+    <div class="wfoot2"><button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} ${w._confirm ? 'data-confirm="1"' : ''}>${w._confirm ? 'Zeker? Annuleren en uit de planning halen' : 'Werkopdracht annuleren'}</button>` : ''}<span class="wspacer"></span>
     ${ctx.canEdit && !w._isNew && !w.voorraad ? `<button class="btn" data-act="wterug" ${ui.busy ? 'disabled' : ''} title="Niet af? De opdracht gaat terug naar de werkvoorraad">↩ Terug naar werkvoorraad</button>` : ''}
-    ${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} ${w._confirm ? 'data-confirm="1"' : ''}>${w._confirm ? 'Zeker? Annuleren en uit de planning halen' : 'Werkopdracht annuleren'}</button>` : ''}</div>
+    <button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>${ctx.canEdit ? `<button class="btn primary" data-act="werksave" ${ui.busy ? 'disabled' : ''}>${w.voorraad ? 'Opslaan in werkvoorraad' : 'Opslaan'}</button>` : ''}</div>
    </div>
     </section>
    </div>
