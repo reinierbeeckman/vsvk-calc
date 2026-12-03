@@ -57,9 +57,9 @@
   const ui = {
     datum: vandaag(), nacht: false, week: false, compact: !!lees('vsvk-pb-compact', false), zoom: lees('vsvk-pb-zoom', 56),
     toon: 'alle', dicht: {}, max: null, uitleg: false, pool: lees('vsvk-pb-pool', 'medewerkers'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
-    plEdit: null, plDel: null, oc: null, drawer: null
+    plEdit: null, plDel: null, oc: null, drawer: null, vest: null
   };
-  const data = { klussen: [], orders: new Map(), mw: [], mat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
+  const data = { klussen: [], orders: new Map(), mw: [], mat: [], vestigingen: [], mijnVest: null, alleKlussen: [], alleMw: [], alleMat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
   let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null, recalcTimer = null;
 
   const PBA = () => ui.nacht ? 12 : 0, PBE = () => ui.nacht ? 36 : 30, PBN = () => PBE() - PBA();
@@ -343,8 +343,10 @@
         ctx.request('/api/planning/medewerkers').catch(() => [])
       ]);
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
-      data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, categorieId: m.categorieId, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
-      data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
+      data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
+      try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
+      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
+      data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
   }
@@ -365,12 +367,32 @@
       if (seq !== loadSeq) return;
       data.van = van; data.tot = tot;
       data.orders = new Map((orders || []).map(o => [o.id, o]));
-      data.klussen = maakKlussen(orders || []);
+      data.alleKlussen = maakKlussen(orders || []);
+      pasVestigingToe();
       if (ploegen) { data.ploegen = ploegen; data.ploegFout = ''; } else data.ploegFout = 'De ploegen konden niet geladen worden.';
     } catch (error) {
       if (seq === loadSeq) ui.fout = 'Planbord laden mislukt: ' + error.message;
     } finally { if (seq === loadSeq) ui.loading = false; eind(); }
     if (seq === loadSeq) render();
+  }
+
+  /* ---------- vestiging: standaard die van de gebruiker; andere vestiging of alle vestigingen te kiezen ---------- */
+  const vestKeuze = () => ui.vest || data.mijnVest || 'alle';
+  function pasVestigingToe() {
+    const v = vestKeuze();
+    if (v === 'alle' || !data.vestigingen.some(x => x.id === v)) { data.klussen = data.alleKlussen; data.mw = data.alleMw; data.mat = data.alleMat; return; }
+    const naam = String((data.vestigingen.find(x => x.id === v) || {}).naam || '').trim().toLowerCase();
+    data.klussen = data.alleKlussen.filter(k => k.order && k.order.vestigingId === v);
+    // ook wie/wat van een andere vestiging op een klus van deze vestiging staat, blijft zichtbaar
+    const mwOpKlus = new Set(data.klussen.flatMap(k => (k.job.inzetten || []).map(i => i.medewerkerId).filter(Boolean)));
+    const matOpKlus = new Set(data.klussen.flatMap(k => (k.job.materieelInzetten || []).map(i => i.materieelId).filter(Boolean)));
+    data.mw = data.alleMw.filter(m => String(m.vestiging || '').trim().toLowerCase() === naam || mwOpKlus.has(m.id));
+    data.mat = data.alleMat.filter(t => t.standplaatsId === v || matOpKlus.has(t.id));
+  }
+  function vestKeuzeHTML() {
+    if (data.vestigingen.length < 2) return '';
+    const v = vestKeuze();
+    return `<label class="pbvest" title="Welke vestiging het planbord toont"><span class="sr">Vestiging</span><select data-pbvest="1" aria-label="Vestiging">${data.vestigingen.map(x => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.naam)}${x.id === data.mijnVest ? ' (eigen)' : ''}</option>`).join('')}<option value="alle" ${v === 'alle' ? 'selected' : ''}>Alle vestigingen</option></select></label>`;
   }
 
   // Afwezigheid (ziek, verlof, onderhoud …) en materieelgegevens voor de uitgeblokte rijen en de hoverkaarten.
@@ -866,6 +888,7 @@
         <button class="btn sm" data-act="vandaag" ${isToday ? 'disabled' : ''}>Vandaag</button><button class="btn sm" data-act="morgen" ${d === addDays(vandaag(), 1) ? 'disabled' : ''}>Morgen</button>
         <label class="datumkies" title="Kies een datum"><span class="sr">Kies datum</span><input type="date" id="datumkies" value="${d}" aria-label="Kies datum"></label>
         ${d < vandaag() ? '<span class="pastchip">Verleden · alleen inzien</span>' : ''}
+        ${vestKeuzeHTML()}
         <div class="sp"></div>
         <div class="pacties">${ui.week ? '' : `<button class="btn sm dn-knop" data-act="pbnacht" aria-pressed="${ui.nacht}" title="${ui.nacht ? 'Nachtweergave aan: 12:00 tot 12:00 volgende dag. Klik voor dagweergave.' : 'Nachtweergave: toon 12:00 tot 12:00 volgende dag, zodat een nachtklus één blok is'}">☾<span class="lang"> Nacht</span></button>`}${ui.week ? '<span class="wkmodus">▦ Week</span>' : ''}<details class="menu pbmeer"><summary class="btn sm" title="Meer opties">⋯ Meer</summary><div class="menu-pop">
           <button disabled title="Nog niet beschikbaar">Zoeken <small>Klant, werkopdracht, medewerker… · nog niet beschikbaar</small></button>
@@ -1690,6 +1713,7 @@
     container.addEventListener('input', e => { if (e.target && e.target.id === 'poolq') { ui.q = e.target.value; const p = container.querySelector('.pool'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = poolHTML(); const l = tmp.querySelector('.pool-list'), o = container.querySelector('.pool-list'); if (l && o) o.replaceWith(l); } } });
     container.addEventListener('change', e => {
       const t = e.target; if (!t || !t.dataset) return;
+      if (t.dataset.pbvest) { ui.vest = t.value; ui.sel = null; ui.snel = null; pasVestigingToe(); render(); return; }
       const dr = ui.drawer;
       if (dr && t.dataset.kwField) {
         const key = t.dataset.kwField, draft = dr.draft;

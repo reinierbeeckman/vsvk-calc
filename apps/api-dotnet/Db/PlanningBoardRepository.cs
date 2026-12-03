@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Vsvk.Api.DTOs;
 
 namespace Vsvk.Api.Db;
@@ -119,7 +119,7 @@ public sealed class PlanningBoardRepository(
     var equipment = await context.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
       .OrderBy(item => item.Omschrijving)
       .Select(item => new PlanningEquipmentLookupDto(
-        item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId, item.MaterieelCategorieId))
+        item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId, item.MaterieelCategorieId, item.StandplaatsId))
       .ToListAsync(cancellationToken);
     var articles = await context.Artikelen.AsNoTracking().Where(item => item.Actief)
       .OrderBy(item => item.Naam).Select(item => new PlanningArticleLookupDto(

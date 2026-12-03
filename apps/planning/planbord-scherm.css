@@ -673,3 +673,4 @@
 #planbord-scherm .kwpick-rij em{margin-left:auto;font-style:normal;font-size:11px;color:var(--warn);white-space:nowrap}
 #planbord-scherm .kwpick-rij:hover,#planbord-scherm .kwpick-rij:focus-visible{background:var(--signal-soft);outline:0}
 #planbord-scherm .kwpick-rij.busy b{color:var(--muted)}
+#planbord-scherm .pbvest select{font:600 12px var(--f-body);padding:4px 6px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);max-width:260px}
