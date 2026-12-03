@@ -674,3 +674,8 @@
 #planbord-scherm .kwpick-rij:hover,#planbord-scherm .kwpick-rij:focus-visible{background:var(--signal-soft);outline:0}
 #planbord-scherm .kwpick-rij.busy b{color:var(--muted)}
 #planbord-scherm .pbvest select{font:600 12px var(--f-body);padding:4px 6px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);max-width:260px}
+/* Vandaag, Morgen, datum en vestiging: exact dezelfde hoogte als de vestigingkeuze */
+#planbord-scherm .pbar .prij1>.btn.sm,#planbord-scherm .pbar #datumkies,#planbord-scherm .pbar .pbvest select{height:28px;box-sizing:border-box;margin:0;vertical-align:middle;line-height:1}
+#planbord-scherm .pbar .prij1>.btn.sm{display:inline-flex;align-items:center;padding-top:0;padding-bottom:0}
+#planbord-scherm .pbar .pbvest select{padding:0 6px;font-size:12.5px}
+#planbord-scherm .pbar .datumkies,#planbord-scherm .pbar .pbvest{display:inline-flex;align-items:center}
