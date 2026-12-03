@@ -64,7 +64,10 @@ builder.Services.Configure<FormOptions>(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
-builder.Services.AddTransient<IClaimsTransformation, KeycloakRealmRoleClaimsTransformation>();
+builder.Services.AddTransient<IClaimsTransformation>(services => new KeycloakRealmRoleClaimsTransformation(
+  services.GetRequiredService<IHostEnvironment>(), services.GetRequiredService<IConfiguration>(),
+  services.GetRequiredService<PlanningRechtenCache>(), services.GetService<ILogger<KeycloakRealmRoleClaimsTransformation>>(),
+  services.GetRequiredService<VestigingCache>()));
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
 var jwtAuthority = jwtSection["Authority"] ?? throw new InvalidOperationException("Missing Jwt:Authority");

@@ -34,15 +34,24 @@ public sealed class VestigingCache(NpgsqlDataSource dataSource)
 
   /// <summary>
   /// Kiest de vestiging uit Keycloak-groepen (claim "groups", met of zonder volledig pad, bijv. "/Vestigingen/VSVK Pijnacker B.V.").
-  /// Het laatste deel van het pad wordt vergeleken met de vestigingsnaam (hoofdletters/spaties genegeerd) of het vestigings-id.
-  /// Precies één vestiging → die naam; geen of meerdere → null (dan geen vestigingsbereik, zoals zonder attribuut).
+  /// Het laatste deel van het pad wordt vergeleken met de vestigingsnaam of het id. Vergelijken gebeurt op letters en cijfers
+  /// (hoofdletters, spaties en leestekens genegeerd: "VSVK Pijnacker B.V." = "vsvk pijnacker bv"). Lukt dat niet, dan telt een
+  /// unieke vestiging waarvan de naam in de groepsnaam zit of andersom ("Pijnacker" ↔ "VSVK Pijnacker B.V.").
+  /// Precies één vestiging → die naam; geen of meerdere → null.
   /// </summary>
   public static string? KiesUitGroepen(IEnumerable<string> groepen, IEnumerable<(Guid Id, string Naam)> vestigingen)
   {
-    var namen = groepen.Select(groep => groep.Trim().TrimEnd('/').Split('/').Last().Trim())
-      .Where(naam => naam.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-    var gevonden = vestigingen.Where(v => namen.Contains(v.Naam.Trim()) || namen.Contains(v.Id.ToString()))
+    var namen = groepen.Select(groep => groep.Trim().TrimEnd('/').Split('/').Last().Trim()).Where(naam => naam.Length > 0).ToList();
+    var sleutels = namen.Select(Sleutel).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+    var lijst = vestigingen.ToList();
+    var exact = lijst.Where(v => sleutels.Contains(Sleutel(v.Naam)) || namen.Contains(v.Id.ToString(), StringComparer.OrdinalIgnoreCase))
       .Select(v => v.Naam).Distinct(StringComparer.Ordinal).ToList();
-    return gevonden.Count == 1 ? gevonden[0] : null;
+    if (exact.Count > 0) return exact.Count == 1 ? exact[0] : null;
+    var deels = lijst.Where(v => Sleutel(v.Naam) is { Length: >= 4 } k && sleutels.Any(g => g.Length >= 4 && (g.Contains(k) || k.Contains(g))))
+      .Select(v => v.Naam).Distinct(StringComparer.Ordinal).ToList();
+    return deels.Count == 1 ? deels[0] : null;
   }
+
+  private static string Sleutel(string tekst) =>
+    new(tekst.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 }

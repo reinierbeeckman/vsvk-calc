@@ -12,6 +12,8 @@ public class VestigingGroepTests
   [InlineData("VSVK Pijnacker B.V.")]
   [InlineData("/Vestigingen/VSVK Pijnacker B.V.")]
   [InlineData("vsvk pijnacker b.v. ")]
+  [InlineData("/VSVK Pijnacker BV")]
+  [InlineData("Pijnacker")]
   public void Groep_met_vestigingsnaam_geeft_vestiging(string groep) =>
     Assert.Equal("VSVK Pijnacker B.V.", VestigingCache.KiesUitGroepen([groep, "/planners"], Vestigingen));
 

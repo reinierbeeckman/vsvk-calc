@@ -18,7 +18,7 @@ public static class PlanningRechtenEndpoints
   {
     var group = app.MapGroup("/api/planning").RequireAuthorization(VsvkRoles.Default);
 
-    group.MapGet("/rechten/mij", async (ClaimsPrincipal user, HttpContext http, VsvkDbContext context, CancellationToken cancellationToken) =>
+    group.MapGet("/rechten/mij", async (ClaimsPrincipal user, HttpContext http, VsvkDbContext context, VestigingCache vestigingen, CancellationToken cancellationToken) =>
     {
       var rechten = PlanningRechten.Lees(user);
       http.Response.Headers.CacheControl = "private, no-store";
@@ -37,7 +37,10 @@ public static class PlanningRechtenEndpoints
         // ter controle van de Keycloak-instelling: waar de vestiging vandaan komt en welke groepen in het token staan
         VsvkRoles.HasOrganizationWideAccess(user) ? "directie (alle vestigingen)"
           : string.IsNullOrEmpty(claim) ? "geen" : user.FindFirst("vestiging")?.Issuer == "vsvk-groep" ? "groep" : "attribuut",
-        VsvkRoles.Groepen(user)));
+        VsvkRoles.Groepen(user),
+        // alleen als er geen vestiging gevonden is: de namen waarmee een groep moet overeenkomen
+        vestigingId is null && !VsvkRoles.HasOrganizationWideAccess(user)
+          ? (await vestigingen.GetAsync(cancellationToken)).Select(v => v.Naam).Order().ToList() : null));
     }).WithSummary("Eigen rollen en rechten in de planning (volgens Keycloak-rollen)")
       .Produces<PlanningMijnRechtenDto>(200).Produces(401).Produces(403);
 
