@@ -1,4 +1,4 @@
-using Vsvk.Api.Http;
+﻿using Vsvk.Api.Http;
 
 namespace Vsvk.Api.DTOs;
 
@@ -124,7 +124,7 @@ public sealed record PlanningWorkOrderCapacityDto(
   int MaterieelGevraagd, int MaterieelBeschikbaar);
 public sealed record PlanningWorkOrderCapacityRequest(
   DateOnly Van, DateOnly Tot, List<string> VrijeDagen, List<PlanningJobNeedWriteDto>? Mensen,
-  List<PlanningMaterialNeedWriteDto>? Materieel);
+  List<PlanningMaterialNeedWriteDto>? Materieel, Guid? VestigingId = null);
 
 public sealed record PlanningCapacityItemDto(
   string Naam, int Gevraagd, int Beschikbaar, string Label, DateOnly? DruksteDag);

@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Vsvk.Api.Db;
@@ -309,8 +309,16 @@ public static class PlanningBoardEndpoints
       .Produces<List<PlanningRecentWorkOrderDto>>(200).Produces(401).Produces(403);
 
     group.MapPost("/werkopdrachten/drukte", async (
-      PlanningWorkOrderCapacityRequest request, VsvkDbContext db, CancellationToken cancellationToken) =>
+      PlanningWorkOrderCapacityRequest request, HttpContext context, VsvkDbContext db, CancellationToken cancellationToken) =>
     {
+      // Drukte per vestiging: de vestiging van de werkopdracht; wie niet organisatiebreed werkt altijd de eigen vestiging.
+      // Zonder vestiging (directie zonder keuze) telt alles.
+      var branch = request.VestigingId;
+      if (!VsvkRoles.HasOrganizationWideAccess(context.User))
+      {
+        branch = await ResolveBranchIdAsync(context.User, db, cancellationToken);
+        if (branch is null) return Results.Forbid();
+      }
       if (request.Tot < request.Van || request.Tot.DayNumber - request.Van.DayNumber > 366)
         return Results.BadRequest("Ongeldige capaciteitperiode.");
       var skipped = request.VrijeDagen.Select(DateOnly.Parse).ToHashSet();
@@ -321,7 +329,7 @@ public static class PlanningBoardEndpoints
       foreach (var grouped in (request.Mensen ?? []).GroupBy(item => item.Rol ?? "Elke functie"))
       {
         var available = await db.UserInformation.AsNoTracking()
-          .CountAsync(employee => employee.IsActive &&
+          .CountAsync(employee => employee.IsActive && (branch == null || employee.VestigingId == branch) &&
             (grouped.Key == "Elke functie" || employee.JobTitle == grouped.Key), cancellationToken);
         var requestedNow = grouped.Sum(item => item.Aantal);
         var worst = 0;
@@ -330,6 +338,7 @@ public static class PlanningBoardEndpoints
         {
           var requestedOther = await db.Klussen.AsNoTracking()
             .Where(job => job.Datum == day && job.Werkopdracht.Geannuleerd == false &&
+              (branch == null || job.Werkopdracht.VestigingId == branch) &&
               job.Behoeften.Any(need => grouped.Key == "Elke functie" || need.Rol == grouped.Key))
             .Select(job => job.Behoeften.Where(need => grouped.Key == "Elke functie" || need.Rol == grouped.Key)
               .Sum(need => need.Aantal)).SumAsync(cancellationToken);
@@ -353,7 +362,7 @@ public static class PlanningBoardEndpoints
           continue;
         }
         var machines = await db.MaterieelItems.AsNoTracking()
-          .Where(item => item.IsActive && item.MaterieelCategorieId == category)
+          .Where(item => item.IsActive && item.MaterieelCategorieId == category && (branch == null || item.StandplaatsId == branch))
           .Select(item => new { item.Id, item.KeuringGeldigTot }).ToListAsync(cancellationToken);
         var machineIds = machines.Select(item => item.Id).ToList();
         var firstDay = days.Count > 0 ? days[0] : request.Van;
@@ -363,7 +372,8 @@ public static class PlanningBoardEndpoints
             machineIds.Contains(item.MaterieelId.Value) && item.Van <= lastDay && item.Tot >= firstDay)
           .Select(item => new { MaterieelId = item.MaterieelId!.Value, item.Van, item.Tot }).ToListAsync(cancellationToken);
         var requestedByDay = await db.Klussen.AsNoTracking()
-          .Where(job => job.Datum >= firstDay && job.Datum <= lastDay && job.Werkopdracht.Geannuleerd == false)
+          .Where(job => job.Datum >= firstDay && job.Datum <= lastDay && job.Werkopdracht.Geannuleerd == false &&
+            (branch == null || job.Werkopdracht.VestigingId == branch))
           .SelectMany(job => job.Behoeften
             .Where(need => need.Soort == "materieel" && need.MaterieelCategorieId == category)
             .Select(need => new { job.Datum, need.Aantal }))

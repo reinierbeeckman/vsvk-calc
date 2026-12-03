@@ -565,7 +565,7 @@
     if (w.mensen.some(l => !l.rol)) mens.push({ aantal: som(w.mensen.filter(l => !l.rol)), rol: null, skill: null, soort: 'mens' });
     const mat = refs.materieelTypes.map(t => ({ aantal: w.materieel.filter(l => l.type === t.naam).reduce((a, l) => a + (+l.aantal || 0), 0), materieelCategorieId: t.id, materieelGroepId: null, materieelId: null, type: t.naam, losseVerhuur: false }));
     try {
-      const r = await ctx.request('/api/planning/werkopdrachten/drukte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ van: w.van, tot, vrijeDagen: uit, mensen: mens, materieel: mat }) });
+      const r = await ctx.request('/api/planning/werkopdrachten/drukte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ van: w.van, tot, vrijeDagen: uit, mensen: mens, materieel: mat, vestigingId: w.vestigingId || null }) });
       if (seq !== capSeq || ui.edit !== w) return;
       ui.cap = {
         mens: Object.fromEntries((r.mensen || []).map(i => [i.naam, i])), mat: Object.fromEntries((r.materieel || []).map(i => [i.naam, i])),
@@ -896,7 +896,7 @@
     container.addEventListener('toggle', e => { if (ui.edit && e.target.classList && e.target.classList.contains('weisen')) ui.edit._eisenOpen = e.target.open; }, true);
     document.addEventListener('click', e => { if (tijdPop && !(e.target.closest && e.target.closest('.tijdpop,[data-tijdvoor]'))) sluitTijdPop(); }, true);
   }
-  function planCapaciteitSoms(t) { if (t && t.dataset && (t.dataset.w === 'van' || t.dataset.wtot)) planCapaciteit(); }
+  function planCapaciteitSoms(t) { if (t && t.dataset && (t.dataset.w === 'van' || t.dataset.w === 'vestigingId' || t.dataset.wtot)) planCapaciteit(); }
 
   async function open(config) {
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate };
