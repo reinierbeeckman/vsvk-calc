@@ -375,12 +375,13 @@
     const adresOk = !!(String(w.locatie || '').trim() || String(w.maps || '').trim());
     const ok = { klant: !!(w.klantId || (nk && String(nk.bedrijf || '').trim())), vsvk: (!refs.vestigingen.length || !!w.vestigingId) && (w.soort !== 'aangenomen' || !!String(w.internNr || '').trim()), wanneer: w.voorraad || (!!w.van && dagen.length > 0), werk: !!String(w.kop || w.omschrijving || '').trim() && adresOk, nodig: nMens > 0 };
     const STAP = [['klant', 'Klant'], ['vsvk', 'Opdracht VSVK'], ['wanneer', 'Wanneer'], ['werk', 'Werk'], ['nodig', 'Wie & wat nodig']];
-    const kop = (i, key, titel, sub) => `<h2><span class="wstapnr ${ok[key] ? 'ok' : ''}">${ok[key] ? '✓' : i}</span>${titel}${sub ? `<small>${sub}</small>` : ''}</h2>`;
+    const bevestigd = ui.wklaar || new Set(), groen = key => ok[key] && bevestigd.has(key);
+    const kop = (i, key, titel, sub) => `<h2><span class="wstapnr ${groen(key) ? 'ok' : ''}">${groen(key) ? '✓' : i}</span>${titel}${sub ? `<small>${sub}</small>` : ''}</h2>`;
     const ontbreekt = STAP.filter(([k]) => !ok[k]).map(([, l]) => l);
     const TABS = [...STAP.map(([k]) => k), 'opslaan'], tab = TABS.includes(ui.wtab) ? ui.wtab : 'klant', ti = TABS.indexOf(tab);
     const zicht = key => key === tab ? '' : 'hidden';
-    const tabsHTML = `<nav class="wtabs" role="tablist" aria-label="Onderdelen van de werkopdracht">${STAP.map(([k, l], i) => `<button type="button" role="tab" data-wtab="${k}" aria-selected="${k === tab}"><i class="${ok[k] ? 'ok' : ''}">${ok[k] ? '✓' : i + 1}</i><b>${esc(l)}</b></button>`).join('')}<button type="button" role="tab" class="wtabsave" data-wtab="opslaan" aria-selected="${tab === 'opslaan'}"><i class="${ontbreekt.length ? '' : 'ok'}">${ontbreekt.length ? '6' : '✓'}</i><b>Controleren &amp; opslaan</b></button></nav>`;
-    const navHTML = i => `<div class="wtabnav">${i > 0 ? `<button type="button" class="btn" data-wtab="${TABS[i - 1]}">← Vorige</button>` : '<span></span>'}${i < TABS.length - 1 ? `<button type="button" class="btn ${i === TABS.length - 2 ? 'primary' : ''}" data-wtab="${TABS[i + 1]}">${i === TABS.length - 2 ? 'Controleren &amp; opslaan →' : 'Volgende →'}</button>` : ''}</div>`;
+    const tabsHTML = `<nav class="wtabs" role="tablist" aria-label="Onderdelen van de werkopdracht">${STAP.map(([k, l], i) => `<button type="button" role="tab" data-wtab="${k}" aria-selected="${k === tab}"><i class="${groen(k) ? 'ok' : ''}">${groen(k) ? '✓' : i + 1}</i><b>${esc(l)}</b></button>`).join('')}<button type="button" role="tab" class="wtabsave" data-wtab="opslaan" aria-selected="${tab === 'opslaan'}"><i class="${STAP.every(([k]) => groen(k)) ? 'ok' : ''}">${STAP.every(([k]) => groen(k)) ? '✓' : '6'}</i><b>Controleren &amp; opslaan</b></button></nav>`;
+    const navHTML = i => `<div class="wtabnav">${i > 0 ? `<button type="button" class="btn" data-wtab="${TABS[i - 1]}">← Vorige</button>` : '<span></span>'}${i < TABS.length - 1 ? `<button type="button" class="btn ${i === TABS.length - 2 ? 'primary' : ''}" data-wtab="${TABS[i + 1]}" data-wvan="${TABS[i]}">${i === TABS.length - 2 ? 'Controleren &amp; opslaan →' : 'Volgende →'}</button>` : ''}</div>`;
     const pauze = w.pauze !== '' && w.pauze != null ? +w.pauze : 30;
     const functies = [...new Set([...refs.functies, ...(w.mensen || []).map(l => l.rol)].filter(Boolean))];
     const types = [...new Set([...refs.materieelTypes.map(t => t.naam), ...(w.materieel || []).map(l => l.type)].filter(Boolean))];
@@ -509,7 +510,7 @@
     <section class="wsec wstap wopslaan" id="stap_opslaan" data-tab="opslaan" ${zicht('opslaan')}>
    <div class="wsamen">
     <div class="wsamenkop"><span class="wonr">${w._isNew ? 'Nieuw · nummer bij opslaan' : esc(w.nummer || '')}</span><b>${esc(kl ? kl.naam : (nk && nk.bedrijf) || 'Nog geen klant')}</b><small>${esc(w.kop || '')}</small></div>
-    <ol class="wstaplijst">${STAP.map(([k, l], i) => `<li class="${ok[k] ? 'ok' : ''}"><button type="button" data-wtab="${k}"><i>${ok[k] ? '✓' : i + 1}</i>${l}</button></li>`).join('')}</ol>
+    <ol class="wstaplijst">${STAP.map(([k, l], i) => `<li class="${groen(k) ? 'ok' : ''}"><button type="button" data-wtab="${k}"><i>${groen(k) ? '✓' : i + 1}</i>${l}</button></li>`).join('')}</ol>
     <dl class="wsamenlijst">
       ${b.naam ? `<dt>Besteller</dt><dd>${esc(b.naam)}</dd>` : ''}${ordernrs.filter(Boolean).length ? `<dt>Ordernr.</dt><dd>${esc(ordernrs.filter(Boolean).join('; '))}</dd>` : ''}
       <dt>${w.voorraad ? 'Planning' : 'Wanneer'}</dt><dd>${w.voorraad ? 'werkvoorraad' : `${esc(dagVol(w.van))}${dagen.length > 1 ? ` · ${dagen.length} ${nacht ? 'nachten' : 'dagen'}` : ''}<br>${tijd(T.aanwezig % 24)}–${tijdD(T.eindLoc)} op locatie`}</dd>
@@ -579,7 +580,7 @@
     try {
       const refs = await laadReferenties();
       const d = await ctx.request('/api/planning/werkopdrachten/' + id);
-      ui.edit = uitApi(d, refs); ui.wtab = 'klant'; ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = [];
+      ui.edit = uitApi(d, refs); ui.wtab = 'klant'; ui.wklaar = new Set(['klant', 'vsvk', 'wanneer', 'werk', 'nodig']); ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = [];
       window.scrollTo(0, 0); render();
     } catch (error) { toast('Werkopdracht laden mislukt: ' + error.message, true); }
   }
@@ -590,7 +591,7 @@
       ui.edit = nieuwConcept(refs, { van: v.van || (wkStand() !== 'alle' && wkStand() > vandaag() ? wkStand() : vandaag()) });
       if (v.klantId) { ui.edit.klantId = String(v.klantId); const k = klantVan(ui.edit), c = k && (k.contacten || [])[0]; ui.edit.kleur = kleurVoorKlant(ui.edit.klantId); if (c) ui.edit.besteller = { naam: c.naam, telefoon: c.telefoon || '', email: c.email || '', _keuze: String(c.id) }; }
       if (v.aanwezig != null) ui.edit.aanwezig = v.aanwezig;
-      ui.wtab = 'klant'; ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = []; window.scrollTo(0, 0); render();
+      ui.wtab = 'klant'; ui.wklaar = new Set(); ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = []; window.scrollTo(0, 0); render();
       if (v.klantId) laadEerder();
     } catch (error) { toast('Formulier laden mislukt: ' + error.message, true); }
   }
@@ -774,7 +775,7 @@
     if (d.wkleur) { w.kleur = d.wkleur; render(); return true; }
     if (d.cap) { kapCap(d.cap, d.k, +d.d); return true; }
     if (d.wkopie) { kopieer(d.wkopie); return true; }
-    if (d.wtab) { ui.wtab = d.wtab; render(); const nav = ctx.container.querySelector('.wtabs'); if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: 'start' }); return true; }
+    if (d.wtab) { if (d.wvan) { ui.wklaar = ui.wklaar || new Set(); ui.wklaar.add(d.wvan); } ui.wtab = d.wtab; render(); const nav = ctx.container.querySelector('.wtabs'); if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: 'start' }); return true; }
     if (d.wnaar) { const x = document.getElementById(d.wnaar); if (x) { x.scrollIntoView({ behavior: 'smooth', block: 'start' }); const f = x.querySelector('input:not([type=hidden]),select,textarea'); if (f) setTimeout(() => f.focus({ preventScroll: true }), 350); } return true; }
     if (a === 'wordplus') { w.ordernrs.push(''); render(); setTimeout(() => { const x = ctx.container.querySelectorAll('[data-ordnr]'); if (x.length) x[x.length - 1].focus(); }, 0); return true; }
     if (a === 'wordmin') { w.ordernrs.splice(+d.i, 1); if (!w.ordernrs.length) w.ordernrs.push(''); render(); return true; }
