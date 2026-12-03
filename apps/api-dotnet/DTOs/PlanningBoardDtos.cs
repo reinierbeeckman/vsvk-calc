@@ -83,7 +83,7 @@ public sealed record PlanningBoardJobWriteDto(
   TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentWriteDto>? Inzetten, List<PlanningJobNeedWriteDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null);
+  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null);
 
 public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null);
 

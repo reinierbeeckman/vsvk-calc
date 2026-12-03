@@ -1119,7 +1119,7 @@
     const k = data.klussen.find(x => x.id === id); const sk = ctx.container.querySelector('#snelkaart'); if (!k || !sk) return;
     if (ui.snel !== id) ui.skAnder = false;
     if (el) { const tr = el.closest && el.closest('.track'); ui.snelOvz = !!(tr && tr.dataset.mw === '_ovz'); } else if (ui.snel !== id) ui.snelOvz = false;
-    verbergHover(); if (ui.snel !== id) ui.pick = null; ui.snel = id; ui.sel = id;
+    verbergHover(); if (ui.snel !== id) ui.pick = null; ui.snel = id; ui.sel = id; ui.snelWerk = k.werkId; ui.snelDatum = k.datum;
     { const tr = el && el.closest && el.closest('.track'); const mw = tr && tr.dataset.mw; ui.snelMw = mw && mw !== '_none' && mw !== '_ovz' ? mw : (ui.snelMw || null); }
     sk.innerHTML = snelHTML(k); sk.hidden = false;
     const r = (el && el.isConnected ? el : ctx.container.querySelector(`.blok[data-id="${CSS.escape(id)}"]`))?.getBoundingClientRect() || { left: 200, top: 200, bottom: 240 };
@@ -1472,7 +1472,11 @@
     if (g2) { g2.scrollLeft = sl != null ? sl : (ui.week ? 0 : Math.max(0, (6 - PBA()) * HW() - 10)); if (st != null) g2.scrollTop = st; }
     const p2 = ctx.container.querySelector('.pool-list'); if (p2) p2.scrollTop = pst;
     if (id) { const n = document.getElementById(id); if (n) { n.focus({ preventScroll: true }); try { if (n.setSelectionRange) n.setSelectionRange(n.value.length, n.value.length); } catch { /* geen selectie */ } } }
-    if (ui.snel) openSnel(ui.snel, null);
+    if (ui.snel) {
+      // na opslaan kan een klus (oude API) een nieuw id hebben: zoek dan dezelfde werkopdracht op dezelfde dag
+      if (!data.klussen.some(x => x.id === ui.snel) && ui.snelWerk) { const z = data.klussen.find(x => x.werkId === ui.snelWerk && x.datum === ui.snelDatum); if (z) ui.snel = z.id; }
+      openSnel(ui.snel, null);
+    }
     if (ui.drawer) renderDrawer();
   }
 

@@ -267,8 +267,31 @@ public sealed class PlanningBoardRepository(
         "insert into tmp_wb_reg_extra select e.* from werkbon_registratie_extra e " +
         "where e.werkbon_id in (select werkbon_id from tmp_wb_reg);", cancellationToken);
     }
+    // Klussen die met hun id terugkomen blijven bestaan (zelfde id, met hun materialen, inhuur, tarief, pauze en
+    // dienstnaam); alleen behoefte, inzet en materieelinzet worden vervangen. Klussen die niet terugkomen vervallen.
+    var behouden = new HashSet<Guid>();
     if (request.Klussen is { Count: > 0 })
-      await context.Klussen.Where(job => job.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
+    {
+      var gevraagd = request.Klussen.Where(job => job.Id.HasValue).Select(job => job.Id!.Value).ToList();
+      behouden = (await context.Klussen.Where(job => job.WerkopdrachtId == id && gevraagd.Contains(job.Id))
+        .Select(job => job.Id).ToListAsync(cancellationToken)).ToHashSet();
+      var bewaar = behouden.ToList();
+      await context.Klussen.Where(job => job.WerkopdrachtId == id && !bewaar.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+      await context.KlusBehoeften.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      await context.Inzetten.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      await context.MaterieelInzetten.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      foreach (var job in request.Klussen.Where(job => job.Id.HasValue && behouden.Contains(job.Id.Value)).DistinctBy(job => job.Id))
+      {
+        var benodigd = job.Behoeften is { Count: > 0 } ? job.Behoeften.Where(item => item.Soort == "mens").Sum(item => item.Aantal) : job.BenodigdeMedewerkers;
+        await context.Klussen.Where(item => item.Id == job.Id!.Value).ExecuteUpdateAsync(setters => setters
+          .SetProperty(item => item.Omschrijving, job.Omschrijving!.Trim())
+          .SetProperty(item => item.StartDatum, job.StartDatum).SetProperty(item => item.EindDatum, job.EindDatum)
+          .SetProperty(item => item.BenodigdeMedewerkers, benodigd)
+          .SetProperty(item => item.StartTijd, job.StartTijd).SetProperty(item => item.EindTijd, job.EindTijd)
+          .SetProperty(item => item.Sorteervolgorde, job.Sorteervolgorde).SetProperty(item => item.Datum, job.Datum)
+          .SetProperty(item => item.ReisHeen, job.ReisHeen).SetProperty(item => item.ReisTerug, job.ReisTerug), cancellationToken);
+      }
+    }
     else
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
         job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
@@ -276,11 +299,18 @@ public sealed class PlanningBoardRepository(
     await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     var order = new Werkopdracht { Id = id };
-    if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen, werkbonIds);
+    if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen, werkbonIds, behouden);
     else AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
       .Where(job => job.WerkopdrachtId == id).Select(job => job.Datum).ToListAsync(cancellationToken));
     AddChildren(order, request);
-    context.Klussen.AddRange(order.Klussen);
+    foreach (var job in order.Klussen)
+    {
+      if (!behouden.Contains(job.Id)) { context.Klussen.Add(job); continue; }
+      // bestaande klus: alleen de vervangen onderdelen toevoegen
+      context.KlusBehoeften.AddRange(job.Behoeften);
+      context.Inzetten.AddRange(job.Inzetten);
+      context.MaterieelInzetten.AddRange(job.MaterieelInzetten);
+    }
     context.WerkopdrachtOrdernummers.AddRange(order.Ordernummers);
     context.WerkopdrachtVrijeDagen.AddRange(order.VrijeDagen);
     context.WerkopdrachtMaterialen.AddRange(order.Materialen);
@@ -411,13 +441,14 @@ public sealed class PlanningBoardRepository(
   }
 
   private static void AddJobs(Werkopdracht order, IEnumerable<PlanningBoardJobWriteDto> requests,
-    IReadOnlyDictionary<string, Guid>? werkbonIds = null)
+    IReadOnlyDictionary<string, Guid>? werkbonIds = null, IReadOnlySet<Guid>? behouden = null)
   {
+    var gebruikt = new HashSet<Guid>(); // een gekopieerde klus met hetzelfde id krijgt een nieuw id
     foreach (var jobRequest in requests)
     {
       var job = new Klus
       {
-        Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Omschrijving = jobRequest.Omschrijving!.Trim(),
+        Id = jobRequest.Id is { } bestaand && behouden is not null && behouden.Contains(bestaand) && gebruikt.Add(bestaand) ? bestaand : Guid.NewGuid(), WerkopdrachtId = order.Id, Omschrijving = jobRequest.Omschrijving!.Trim(),
         StartDatum = jobRequest.StartDatum, EindDatum = jobRequest.EindDatum,
         BenodigdeMedewerkers = jobRequest.Behoeften is { Count: > 0 }
           ? jobRequest.Behoeften.Where(item => item.Soort == "mens").Sum(item => item.Aantal)

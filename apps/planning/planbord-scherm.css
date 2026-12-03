@@ -126,13 +126,13 @@
 #planbord-scherm .blok.matb b{font-size:11px}
 #planbord-scherm .blok .cont{position:absolute;right:0;top:0;bottom:0;width:10px;background:repeating-linear-gradient(135deg,var(--kc) 0 3px,transparent 3px 6px);opacity:.6}
 #planbord-scherm .slot{position:absolute;height:calc(var(--lane) - 4px);border:2px dashed var(--signal);background:var(--signal-soft);z-index:3;pointer-events:none;font:600 11px var(--f-mono);padding:3px 6px;color:var(--ink);white-space:nowrap;overflow:hidden}
-#planbord-scherm .dragghost{position:fixed;z-index:50;pointer-events:none;opacity:.92;box-shadow:var(--shadow)}
+#planbord-scherm .dragghost{position:fixed;z-index:80;pointer-events:none;opacity:.92;box-shadow:var(--shadow)}
 #planbord-scherm .dragghost.chipg{background:var(--ink);color:var(--surface);padding:5px 10px;font:700 12px var(--f-body);border-left:4px solid var(--signal)}
 #planbord-scherm .dragghost.chipg.ok{background:var(--ok);border-left-color:var(--vsvk-wit);color:var(--vsvk-wit)}
 #planbord-scherm .dragghost.chipg.nee{opacity:.6}
 #planbord-scherm .dragghost.blok.ok{outline:3px solid var(--ok);outline-offset:1px}
 #planbord-scherm .dragghost.blok.nee{opacity:.55}
-#planbord-scherm #droptip{position:fixed;z-index:51;pointer-events:none;padding:5px 10px;font:700 12.5px var(--f-body);white-space:nowrap;box-shadow:var(--shadow);max-width:min(420px,calc(100vw - 16px));overflow:hidden;text-overflow:ellipsis}
+#planbord-scherm #droptip{position:fixed;z-index:81;pointer-events:none;padding:5px 10px;font:700 12.5px var(--f-body);white-space:nowrap;box-shadow:var(--shadow);max-width:min(420px,calc(100vw - 16px));overflow:hidden;text-overflow:ellipsis}
 #planbord-scherm #droptip.ok{background:var(--ok);color:var(--vsvk-wit)}
 #planbord-scherm #droptip.nee{background:var(--surface);color:var(--muted);border:1px dashed var(--line)}
 #planbord-scherm .blok.target{outline:3px solid var(--ok);outline-offset:-1px;box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 25%,transparent),var(--shadow);z-index:3}

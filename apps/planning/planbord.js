@@ -534,6 +534,7 @@
       })),
       materialen: order.materialen || [],
       klussen: klussen ? order.klussen.map(job => ({
+        id: job.id || null, // zelfde klus houden: materialen, inhuur, tarief en pauze van de klus blijven bewaard
         omschrijving: job.omschrijving, startDatum: job.startDatum, eindDatum: job.eindDatum,
         benodigdeMedewerkers: job.benodigdeMedewerkers, startTijd: job.startTijd, eindTijd: job.eindTijd,
         sorteervolgorde: job.sorteervolgorde, behoeften: job.behoeften || [], datum: job.datum,
