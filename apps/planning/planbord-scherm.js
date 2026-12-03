@@ -389,7 +389,9 @@
     data.voorraad = data.alleVoorraad.filter(o => !o.vestigingId || o.vestigingId === v);
     const naam = String((data.vestigingen.find(x => x.id === v) || {}).naam || '').trim().toLowerCase();
     // werkopdrachten zonder vestiging horen nergens bij: die zijn op elke vestiging te zien
-    data.klussen = data.alleKlussen.filter(k => k.order && (k.order.vestigingId === v || !k.order.vestigingId));
+    // opdrachten: van de gekozen vestiging én van je eigen vestiging (en zonder vestiging), zodat je bij een andere
+    // vestiging ook je eigen opdrachten blijft zien naast hun mensen en materieel
+    data.klussen = data.alleKlussen.filter(k => k.order && (k.order.vestigingId === v || !k.order.vestigingId || (data.mijnVest && k.order.vestigingId === data.mijnVest)));
     // ook wie/wat van een andere vestiging op een klus van deze vestiging staat, blijft zichtbaar
     const mwOpKlus = new Set(data.klussen.flatMap(k => (k.job.inzetten || []).map(i => i.medewerkerId).filter(Boolean)));
     const matOpKlus = new Set(data.klussen.flatMap(k => (k.job.materieelInzetten || []).map(i => i.materieelId).filter(Boolean)));
