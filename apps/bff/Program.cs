@@ -20,6 +20,12 @@ builder.Services
   .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 
 builder.Services.AddScoped<TokenRefreshCookieEvents>();
+// Sessies aan de serverkant: het cookie bevat alleen een sessiesleutel (anders wordt de header te groot).
+var sessionsPath = builder.Configuration["Sessions:Path"] ?? Path.Combine(keysPath, "sessions");
+builder.Services.AddSingleton<FileTicketStore>(services => new FileTicketStore(sessionsPath,
+  services.GetRequiredService<IDataProtectionProvider>(), services.GetRequiredService<ILogger<FileTicketStore>>()));
+builder.Services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
+  .Configure<FileTicketStore>((options, store) => options.SessionStore = store);
 builder.Services.AddSingleton<AccessTokenForwardingTransformer>();
 
 builder.Services
