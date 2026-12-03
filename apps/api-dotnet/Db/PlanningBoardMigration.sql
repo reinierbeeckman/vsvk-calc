@@ -737,3 +737,20 @@ order by wo.klant_id, lower(btrim(o.nummer)), wo.start_datum nulls last
 on conflict do nothing;
 -- de factuur per ordernummer neemt de projectleider van het ordernummer mee
 alter table orderfacturen add column if not exists projectleider varchar(255);
+
+-- Werkvoorraad: de behoefte (mensen/materieel) van een opdracht zonder datum. Een opdracht met datum bewaart die per
+-- klus; een werkvoorraad-opdracht heeft nog geen klussen, dus staat de behoefte hier tot hij wordt ingepland.
+create table if not exists werkopdracht_behoeften (
+  id uuid primary key default gen_random_uuid(),
+  werkopdracht_id uuid not null references werkopdrachten(id) on delete cascade,
+  soort varchar(20) not null default 'mens' check (soort in ('mens', 'materieel')),
+  aantal integer not null check (aantal > 0),
+  rol varchar(200),
+  skill varchar(200),
+  materieel_id uuid,
+  materieel_groep_id uuid,
+  materieel_categorie_id uuid,
+  losse_verhuur boolean not null default false,
+  sorteervolgorde integer not null default 0
+);
+create index if not exists ix_werkopdracht_behoeften_wo on werkopdracht_behoeften(werkopdracht_id);

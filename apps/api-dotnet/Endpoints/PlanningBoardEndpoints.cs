@@ -47,6 +47,20 @@ public static class PlanningBoardEndpoints
     }).WithSummary("Werkopdrachten voor de planbordperiode ophalen")
       .Produces<List<PlanningBoardWorkOrderDto>>(200).Produces(400).Produces(401).Produces(403);
 
+    group.MapGet("/planbord/werkvoorraad", async (ClaimsPrincipal user, VsvkDbContext db, PlanningBoardRepository repository,
+      HttpContext http, CancellationToken cancellationToken) =>
+    {
+      Guid? branchId = null;
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null) return Results.Forbid();
+      }
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(await repository.WerkvoorraadAsync(branchId, cancellationToken));
+    }).WithSummary("Werkvoorraad (opdrachten zonder datum) met behoefte, voor de lade Voorraad")
+      .Produces<List<PlanningStockOrderDto>>(200).Produces(401).Produces(403);
+
     group.MapGet("/overzicht/signalen", async (
       DateOnly van, DateOnly tot, ClaimsPrincipal user, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
     {

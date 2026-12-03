@@ -264,3 +264,18 @@ public sealed class Werkbon
   public DateTimeOffset? VervallenOp { get; set; }
   public string? Vervalreden { get; set; }
 }
+
+/// <summary>Rij uit werkopdracht_behoeften (behoefte van een werkvoorraad-opdracht), gelezen met SqlQuery.</summary>
+public sealed class VoorraadBehoefte
+{
+  public Guid WerkopdrachtId { get; set; }
+  public string Soort { get; set; } = "mens";
+  public int Aantal { get; set; }
+  public string? Rol { get; set; }
+  public string? Skill { get; set; }
+  public Guid? MaterieelId { get; set; }
+  public Guid? MaterieelGroepId { get; set; }
+  public Guid? MaterieelCategorieId { get; set; }
+  public bool LosseVerhuur { get; set; }
+  public int Sorteervolgorde { get; set; }
+}

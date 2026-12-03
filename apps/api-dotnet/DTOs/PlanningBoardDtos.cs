@@ -209,3 +209,8 @@ public sealed record PlanningOverviewInfoDto(
 
 public sealed record PlanningOverviewSignalsDto(
   List<PlanningOverviewStockDto> Werkvoorraad, List<PlanningOverviewInfoDto> Info);
+
+/// <summary>Werkvoorraad-opdracht (nog geen datum) voor de lade Voorraad op het planbord, met de behoefte.</summary>
+public sealed record PlanningStockOrderDto(
+  Guid Id, string Nummer, string Klant, string? Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit,
+  Guid? VestigingId, string? Werkadres, string? WerkPlaats, TimeOnly? StartOpLocatie, string Kleur, List<PlanningJobNeedDto> Behoeften);

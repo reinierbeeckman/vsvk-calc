@@ -68,9 +68,60 @@ public sealed class PlanningBoardRepository(
     return items.Select(WithStatus).ToList();
   }
 
-  public async Task<PlanningBoardWorkOrderDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-    (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken, id))
-      .FirstOrDefault(item => item.Id == id);
+  public async Task<PlanningBoardWorkOrderDto?> GetAsync(Guid id, CancellationToken cancellationToken)
+  {
+    var item = (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken, id)).FirstOrDefault(order => order.Id == id);
+    if (item is null || !item.Werkvoorraad || (item.Behoeften?.Count ?? 0) + (item.Materieel?.Count ?? 0) > 0) return item;
+    var behoeften = await VoorraadBehoeftenAsync([id], cancellationToken);
+    var lijst = behoeften.Where(need => need.WerkopdrachtId == id).ToList();
+    return item with
+    {
+      Behoeften = lijst.Where(need => need.Soort == "mens").Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
+      Materieel = lijst.Where(need => need.Soort == "materieel").Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId)).ToList()
+    };
+  }
+
+  /// <summary>Werkvoorraad (opdrachten zonder datum) met hun behoefte, voor de lade Voorraad op het planbord.</summary>
+  public async Task<List<PlanningStockOrderDto>> WerkvoorraadAsync(Guid? branchId, CancellationToken cancellationToken)
+  {
+    var orders = await context.Werkopdrachten.AsNoTracking()
+      .Where(order => order.Voorraad && !order.Geannuleerd && (branchId == null || order.VestigingId == branchId))
+      .OrderBy(order => order.UiterlijkKlaar == null).ThenBy(order => order.UiterlijkKlaar).ThenBy(order => order.Nummer)
+      .Select(order => new { order.Id, order.Nummer, Klant = order.Klant.Bedrijfsnaam, Kop = order.KorteWerkomschrijving ?? order.Omschrijving,
+        order.UiterlijkKlaar, order.GeschatteUren, order.Prioriteit, order.VestigingId, order.Werkadres, order.WerkPlaats, order.StartOpLocatie, order.Kleur })
+      .ToListAsync(cancellationToken);
+    var behoeften = await VoorraadBehoeftenAsync(orders.Select(order => order.Id).ToList(), cancellationToken);
+    return orders.Select(order => new PlanningStockOrderDto(order.Id, order.Nummer, order.Klant, order.Kop, order.UiterlijkKlaar, order.GeschatteUren,
+      order.Prioriteit, order.VestigingId, order.Werkadres, order.WerkPlaats, order.StartOpLocatie, order.Kleur,
+      behoeften.Where(need => need.WerkopdrachtId == order.Id).Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId,
+        need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId)).ToList())).ToList();
+  }
+
+  private Task<List<VoorraadBehoefte>> VoorraadBehoeftenAsync(List<Guid> ids, CancellationToken cancellationToken) =>
+    ids.Count == 0 ? Task.FromResult(new List<VoorraadBehoefte>()) : context.Database.SqlQuery<VoorraadBehoefte>($"""
+      select werkopdracht_id as "WerkopdrachtId", soort as "Soort", aantal as "Aantal", rol as "Rol", skill as "Skill",
+        materieel_id as "MaterieelId", materieel_groep_id as "MaterieelGroepId", materieel_categorie_id as "MaterieelCategorieId",
+        losse_verhuur as "LosseVerhuur", sorteervolgorde as "Sorteervolgorde"
+      from werkopdracht_behoeften where werkopdracht_id = any({ids.ToArray()}) order by sorteervolgorde
+      """).ToListAsync(cancellationToken);
+
+  /// <summary>Behoefte van een werkvoorraad-opdracht bewaren (vervangt de vorige); bij een opdracht met datum leeg.</summary>
+  private async Task SchrijfVoorraadBehoeftenAsync(Guid id, PlanningBoardWorkOrderWriteDto request, CancellationToken cancellationToken)
+  {
+    await context.Database.ExecuteSqlInterpolatedAsync($"delete from werkopdracht_behoeften where werkopdracht_id = {id}", cancellationToken);
+    if (!request.Werkvoorraad) return;
+    var volgorde = 0;
+    foreach (var need in (request.Behoeften ?? []).Where(need => need.Aantal > 0))
+      await context.Database.ExecuteSqlInterpolatedAsync($"""
+        insert into werkopdracht_behoeften (werkopdracht_id, soort, aantal, rol, skill, sorteervolgorde)
+        values ({id}, 'mens', {need.Aantal}, {need.Rol}, {need.Skill}, {volgorde++})
+        """, cancellationToken);
+    foreach (var need in (request.Materieel ?? []).Where(need => need.Aantal > 0))
+      await context.Database.ExecuteSqlInterpolatedAsync($"""
+        insert into werkopdracht_behoeften (werkopdracht_id, soort, aantal, rol, materieel_id, materieel_groep_id, materieel_categorie_id, losse_verhuur, sorteervolgorde)
+        values ({id}, 'materieel', {need.Aantal}, {need.Type}, {need.MaterieelId}, {need.MaterieelGroepId}, {need.MaterieelCategorieId}, {need.LosseVerhuur}, {volgorde++})
+        """, cancellationToken);
+  }
 
   public async Task<PlanningBoardReferencesDto> GetReferencesAsync(CancellationToken cancellationToken)
   {
@@ -191,6 +242,7 @@ public sealed class PlanningBoardRepository(
     AddChildren(order, request);
     context.Werkopdrachten.Add(order);
     await context.SaveChangesAsync(cancellationToken);
+    await SchrijfVoorraadBehoeftenAsync(order.Id, request, cancellationToken);
     var saved = await GetAsync(order.Id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -326,6 +378,7 @@ public sealed class PlanningBoardRepository(
         drop table tmp_wb_reg;
         drop table tmp_wb_reg_extra;
         """, cancellationToken);
+    await SchrijfVoorraadBehoeftenAsync(id, request, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
