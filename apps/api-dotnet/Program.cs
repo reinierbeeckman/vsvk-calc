@@ -35,6 +35,7 @@ builder.Services.AddScoped<PlanningRepository>();
 builder.Services.AddScoped<TeamRepository>();
 builder.Services.AddSingleton<PlanningRechtenRepository>();
 builder.Services.AddSingleton<PlanningRechtenCache>();
+builder.Services.AddSingleton<VestigingCache>();
 builder.Services.AddSingleton<PlanningInstellingenRepository>();
 builder.Services.AddSingleton<WerkbonRegistratieRepository>();
 builder.Services.AddSingleton<WerkbonInkoopRepository>();

@@ -19,6 +19,7 @@ public sealed class KeycloakRealmRoleClaimsTransformation : IClaimsTransformatio
   private readonly IConfiguration configuration;
   private readonly PlanningRechtenCache? rechtenCache;
   private readonly ILogger<KeycloakRealmRoleClaimsTransformation>? logger;
+  private readonly VestigingCache? vestigingCache;
 
   public KeycloakRealmRoleClaimsTransformation(IHostEnvironment environment, IConfiguration configuration)
     : this(environment, configuration, null, null)
@@ -28,7 +29,15 @@ public sealed class KeycloakRealmRoleClaimsTransformation : IClaimsTransformatio
   public KeycloakRealmRoleClaimsTransformation(
     IHostEnvironment environment, IConfiguration configuration, PlanningRechtenCache? rechtenCache,
     ILogger<KeycloakRealmRoleClaimsTransformation>? logger)
+    : this(environment, configuration, rechtenCache, logger, null)
   {
+  }
+
+  public KeycloakRealmRoleClaimsTransformation(
+    IHostEnvironment environment, IConfiguration configuration, PlanningRechtenCache? rechtenCache,
+    ILogger<KeycloakRealmRoleClaimsTransformation>? logger, VestigingCache? vestigingCache)
+  {
+    this.vestigingCache = vestigingCache;
     this.environment = environment;
     this.configuration = configuration;
     this.rechtenCache = rechtenCache;
@@ -97,6 +106,43 @@ public sealed class KeycloakRealmRoleClaimsTransformation : IClaimsTransformatio
       PlanningRechten.VoegClaimsToe(identity, rechten);
     }
 
+    await VestigingUitGroepAsync(principal, identity);
     return principal;
+  }
+
+  /// <summary>
+  /// Zonder vestigingsattribuut (claim "vestiging") geldt het lidmaatschap van een Keycloak-groep met de naam van een
+  /// vestiging (claim "groups" via de Group Membership-mapper). Een expliciet attribuut gaat altijd voor.
+  /// </summary>
+  private async Task VestigingUitGroepAsync(ClaimsPrincipal principal, ClaimsIdentity identity)
+  {
+    if (vestigingCache is null || !string.IsNullOrWhiteSpace(VsvkRoles.GetVestiging(principal))) return;
+    var groepen = new List<string>();
+    foreach (var claim in principal.FindAll(c => c.Type is "groups" or "group"))
+    {
+      var waarde = claim.Value?.Trim();
+      if (string.IsNullOrEmpty(waarde)) continue;
+      if (waarde.StartsWith('['))
+      {
+        try
+        {
+          using var doc = JsonDocument.Parse(waarde);
+          groepen.AddRange(doc.RootElement.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!));
+        }
+        catch (JsonException) { }
+      }
+      else groepen.Add(waarde);
+    }
+    if (groepen.Count == 0) return;
+    try
+    {
+      var vestiging = VestigingCache.KiesUitGroepen(groepen, await vestigingCache.GetAsync(CancellationToken.None));
+      if (vestiging is not null) identity.AddClaim(new Claim("vestiging", vestiging, ClaimValueTypes.String, "vsvk-groep"));
+      else logger?.LogWarning("Geen (of meer dan één) vestiging gevonden in Keycloak-groepen {Groepen}.", string.Join(", ", groepen));
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+      logger?.LogError(exception, "Vestigingen konden niet worden geladen voor de groepskoppeling.");
+    }
   }
 }
