@@ -425,3 +425,30 @@
 #werkopdrachten-panel table.rijen.wo tbody td,#werkopdrachten-panel table.rijen.wo thead th{padding-left:8px;padding-right:8px}
 @media (min-width:1500px){#werkopdrachten-panel table.rijen.wo td.wocel{min-width:270px}}
 #werkopdrachten-panel table.rijen.wo td.ell:nth-child(5){width:auto;max-width:190px;min-width:120px}
+/* ---------- formulier in tabs (zo breed als de kop) ---------- */
+#werkopdrachten-panel .wform2{grid-template-columns:minmax(0,1fr);max-width:none}
+#werkopdrachten-panel .wsec[hidden]{display:none!important}
+#werkopdrachten-panel .wtabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 10px}
+#werkopdrachten-panel .wtabs button{display:flex;align-items:center;gap:10px;padding:7px 14px;background:var(--surface);border:1px solid var(--line);box-shadow:0 1px 2px rgba(0,0,0,.07);cursor:pointer;color:var(--muted);font:inherit;transition:background .12s,border-color .12s}
+#werkopdrachten-panel .wtabs button:hover{background:var(--beige-light);border-color:var(--muted)}
+#werkopdrachten-panel .wtabs button i{font:400 14px var(--f-display);font-style:normal;width:24px;height:24px;display:grid;place-items:center;border:1.5px solid currentColor;flex:none}
+#werkopdrachten-panel .wtabs button i.ok{background:var(--ok);border-color:var(--ok);color:var(--vsvk-wit);font:700 13px var(--f-body)}
+#werkopdrachten-panel .wtabs button b{font:400 13px var(--f-display);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+#werkopdrachten-panel .wtabs button[aria-selected="true"]{background:rgba(255,78,2,.08);color:var(--ink);border-color:var(--signal);box-shadow:inset 0 -3px 0 var(--signal)}
+#werkopdrachten-panel .wtabs button[aria-selected="true"] i:not(.ok){background:var(--signal);border-color:var(--signal);color:var(--vsvk-wit)}
+#werkopdrachten-panel .wtabs .wtabsave{margin-left:auto}
+#werkopdrachten-panel .wtabnav{display:flex;justify-content:space-between;gap:8px;padding-top:10px;margin-top:4px;border-top:1px solid var(--line-soft)}
+/* laatste tab: samenvatting breed, knoppen rechts */
+#werkopdrachten-panel .wopslaan .wsamen{position:static;border:0;padding:0;background:none;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:14px 28px;align-items:start;font-size:13.5px}
+#werkopdrachten-panel .wopslaan .wsamenkop,#werkopdrachten-panel .wopslaan .wsamenlijst{grid-column:1}
+#werkopdrachten-panel .wopslaan .wstaplijst{grid-column:2;grid-row:1/span 2}
+#werkopdrachten-panel .wopslaan .wsamenlijst{grid-template-columns:140px 1fr}
+#werkopdrachten-panel .wopslaan .wnog,#werkopdrachten-panel .wopslaan .wklaar,#werkopdrachten-panel .wopslaan .foutmelding{grid-column:1/-1;margin:0}
+#werkopdrachten-panel .wopslaan .wfoot2{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--line-soft)}
+#werkopdrachten-panel .wopslaan .wfoot2 .btn{width:auto}
+#werkopdrachten-panel .wopslaan .wfoot2 .danger{margin-right:auto;order:-1}
+@media (max-width:760px){#werkopdrachten-panel .wtabs .wtabsave{margin-left:0}#werkopdrachten-panel .wopslaan .wsamen{grid-template-columns:1fr}#werkopdrachten-panel .wopslaan .wstaplijst{grid-column:1;grid-row:auto}}
+#werkopdrachten-panel .wopslaan .wfoot2>*{order:1}
+#werkopdrachten-panel .wopslaan .wfoot2 .wvorige{order:-2}
+#werkopdrachten-panel .wopslaan .wfoot2 .danger{order:-1;margin-right:0}
+#werkopdrachten-panel .wopslaan .wfoot2 .wspacer{order:0;flex:1}

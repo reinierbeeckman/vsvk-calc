@@ -229,7 +229,7 @@
   }
 
   /* ---------- schermtoestand ---------- */
-  const ui = { wk: null, oud: false, q: '', edit: null, loading: false, menu: false, bericht: '', fout: '', cap: null, eerder: [], busy: false };
+  const ui = { wk: null, oud: false, q: '', wtab: 'klant', edit: null, loading: false, menu: false, bericht: '', fout: '', cap: null, eerder: [], busy: false };
   let ctx = null;           // { container, request, canEdit, navigate }
   let data = { regels: [], refs: null };
   let loadSeq = 0, capSeq = 0, capTimer = null, samenTimer = null, tijdPop = null, toastTimer = null;
@@ -377,6 +377,10 @@
     const STAP = [['klant', 'Klant'], ['vsvk', 'Opdracht VSVK'], ['wanneer', 'Wanneer'], ['werk', 'Werk'], ['nodig', 'Wie & wat nodig']];
     const kop = (i, key, titel, sub) => `<h2><span class="wstapnr ${ok[key] ? 'ok' : ''}">${ok[key] ? '✓' : i}</span>${titel}${sub ? `<small>${sub}</small>` : ''}</h2>`;
     const ontbreekt = STAP.filter(([k]) => !ok[k]).map(([, l]) => l);
+    const TABS = [...STAP.map(([k]) => k), 'opslaan'], tab = TABS.includes(ui.wtab) ? ui.wtab : 'klant', ti = TABS.indexOf(tab);
+    const zicht = key => key === tab ? '' : 'hidden';
+    const tabsHTML = `<nav class="wtabs" role="tablist" aria-label="Onderdelen van de werkopdracht">${STAP.map(([k, l], i) => `<button type="button" role="tab" data-wtab="${k}" aria-selected="${k === tab}"><i class="${ok[k] ? 'ok' : ''}">${ok[k] ? '✓' : i + 1}</i><b>${esc(l)}</b></button>`).join('')}<button type="button" role="tab" class="wtabsave" data-wtab="opslaan" aria-selected="${tab === 'opslaan'}"><i class="${ontbreekt.length ? '' : 'ok'}">${ontbreekt.length ? '6' : '✓'}</i><b>Controleren &amp; opslaan</b></button></nav>`;
+    const navHTML = i => `<div class="wtabnav">${i > 0 ? `<button type="button" class="btn" data-wtab="${TABS[i - 1]}">← Vorige</button>` : '<span></span>'}${i < TABS.length - 1 ? `<button type="button" class="btn ${i === TABS.length - 2 ? 'primary' : ''}" data-wtab="${TABS[i + 1]}">${i === TABS.length - 2 ? 'Controleren &amp; opslaan →' : 'Volgende →'}</button>` : ''}</div>`;
     const pauze = w.pauze !== '' && w.pauze != null ? +w.pauze : 30;
     const functies = [...new Set([...refs.functies, ...(w.mensen || []).map(l => l.rol)].filter(Boolean))];
     const types = [...new Set([...refs.materieelTypes.map(t => t.naam), ...(w.materieel || []).map(l => l.type)].filter(Boolean))];
@@ -400,9 +404,10 @@
       <p class="hint">Tijden zijn op locatie; pauze hieronder geldt voor elke dienst. De diensten gelden voor alle werkdagen van deze werkopdracht.</p></div>`;
     };
     return `<div class="pagehead"><span class="wonr">${w._isNew ? 'Het WO-nummer volgt bij opslaan' : esc(w.nummer || '')}</span><h1>${w._isNew ? 'Nieuwe werkopdracht' : 'Werkopdracht ' + esc(w.nummer || '') + (ctx.canEdit ? ' bewerken' : ' bekijken')}</h1></div>
+  ${tabsHTML}
   <div class="wform2">
    <div class="wstappen">
-    <section class="wsec wstap" id="stap_klant">${kop(1, 'klant', 'Klant')}
+    <section class="wsec wstap" id="stap_klant" data-tab="klant" ${zicht('klant')}>${kop(1, 'klant', 'Klant')}
       ${nk ? `<div class="nkblok"><div class="nkkop"><b>Nieuwe klant</b><button class="btn sm ghost" data-act="nkcancel">Bestaande klant kiezen</button></div>
         <label class="f">Bedrijfsnaam *<input id="wk_bedrijf" data-nk="bedrijf" value="${esc(nk.bedrijf || '')}"></label>
         <div class="adr"><label class="f">Straat<input id="wk_straat" data-nk="straat" value="${esc(nk.straat || '')}"></label><label class="f">Huisnr<input id="wk_huisnr" data-nk="huisnr" value="${esc(nk.huisnr || '')}"></label><label class="f">Toev.<input id="wk_toev" data-nk="toev" value="${esc(nk.toev || '')}"></label></div>
@@ -418,9 +423,10 @@
       </div>
       <div class="f ordblok">Ordernummer klant <span class="fnote">staat op de werkbon en is nodig voor de factuur</span>${ordernrs.map((x, i) => `<span class="ordrij"><input ${i === 0 ? 'id="w_titel"' : ''} data-ordnr="${i}" value="${esc(x)}" aria-label="Ordernummer ${i + 1}">${ordernrs.length > 1 ? `<button type="button" class="btn ghost sm" data-act="wordmin" data-i="${i}" aria-label="Ordernummer weghalen">✕</button>` : ''}</span>`).join('')}<button type="button" class="btn sm" data-act="wordplus">+ Ordernummer</button></div>
       ${eerder.length ? `<div class="wsnel"><span class="lbl">Snel starten · klik een eerdere opdracht van ${esc(kl.naam)}</span><div class="wsnelkaarten">${eerder.map(x => `<button type="button" class="wsnelkaart" data-wkopie="${esc(x.id)}" title="Neemt omschrijving, adres, tijden en wie & wat nodig over (geen datum en ordernummer)"><b>${esc(x.korteWerkomschrijving || String(x.omschrijving || '').slice(0, 40))}</b><small>${esc(x.nummer || '')} · ${x.startOpLocatie ? tijd(urenVan(x.startOpLocatie)) : '—'} · ${som((x.behoeften || []))} mens</small></button>`).join('')}</div></div>` : ''}
+      ${navHTML(0)}
     </section>
 
-    <section class="wsec wstap" id="stap_vsvk">${kop(2, 'vsvk', 'Opdracht VSVK')}
+    <section class="wsec wstap" id="stap_vsvk" data-tab="vsvk" ${zicht('vsvk')}>${kop(2, 'vsvk', 'Opdracht VSVK')}
       ${refs.vestigingen.length > 1 ? `<label class="f vestkeus">Vestiging * <span class="fnote">kies voor wie deze opdracht is</span><select id="w_vestiging" data-w="vestigingId"><option value="">— kies vestiging —</option>${refs.vestigingen.map(v => `<option value="${esc(v.id)}" ${v.id === w.vestigingId ? 'selected' : ''}>${esc(v.naam)}</option>`).join('')}</select></label>` : ''}
       <div class="fg t2 schuifrij">
         <div class="f">Soort opdracht${schuif({ id: 'sw_soort', act: 'wsoort', aan: w.soort === 'aangenomen', vAan: 'aangenomen', vUit: 'regie', links: 'Regie', rechts: 'Aangenomen', titel: 'Regie of aangenomen', uitleg: [['Regie', 'Uren en materieel worden achteraf afgerekend op basis van de werkbonnen: proforma per week, factuur per ordernummer.'], ['Aangenomen', 'Vaste prijs. De uren worden geschreven op een intern projectnummer; er gaat geen urenproforma naar de klant.']] })}</div>
@@ -428,9 +434,10 @@
       </div>
       ${w.optie ? `<div class="row optievelden"><label class="f" style="flex:2">Voor wie / waarom <span class="fnote">komt op het planbord bij de klus</span><input id="w_optieNoot" data-w="optieNoot" value="${esc(w.optieNoot || '')}" placeholder="bv. offerte 26-118, wacht op akkoord projectleider"></label><label class="f">Optie geldig t/m<input type="date" id="w_optieTot" data-w="optieTot" value="${esc(w.optieTot || '')}"></label></div>` : ''}
       ${w.soort === 'aangenomen' ? `<label class="f">Projectnummer intern *<input id="w_internNr" data-w="internNr" value="${esc(w.internNr || '')}" class="${w._internFout ? 'fout' : ''}"></label>` : ''}
+      ${navHTML(1)}
     </section>
 
-    <section class="wsec wstap" id="stap_wanneer">${kop(3, 'wanneer', 'Wanneer', w.voorraad ? 'werkvoorraad, nog geen datum' : '')}
+    <section class="wsec wstap" id="stap_wanneer" data-tab="wanneer" ${zicht('wanneer')}>${kop(3, 'wanneer', 'Wanneer', w.voorraad ? 'werkvoorraad, nog geen datum' : '')}
       ${w.voorraad ? `<div class="vrswitch aan"><b>Werkvoorraad · nog geen datum</b><small>Je plant het later in vanuit de <i>werkvoorraad</i> op het planbord.</small></div>
       <div class="fg t3"><label class="f">Geschatte uren<input type="number" id="w_schat" data-w="schatUren" data-num="1" class="num" min="0" step="0.5" value="${w.schatUren !== '' && w.schatUren != null ? esc(w.schatUren) : ''}" placeholder="bijv. 16"></label>
         <label class="f">Uiterlijk klaar<input type="date" id="w_uiterlijk" data-w="uiterlijk" value="${esc(w.uiterlijk || '')}"></label>
@@ -454,9 +461,10 @@
       ${w.multi ? '' : tijdlijnHTML(T, w._reisHand ? 'reistijd zelf aangepast · wordt alleen gebruikt voor de berekening' : 'reistijd: ' + (w._reisBron || 'standaard reistijd'))}
       <div class="urenregel" ${w.multi ? 'hidden' : ''}>Te schrijven per persoon per ${nacht ? 'nacht' : 'dag'}: <b>${hm(T.werk + T.rh + T.rt - pauze / 60)}</b> uur <span class="hint">(${hm(T.rh + T.rt)} reis + ${hm(T.werk)} op locatie − ${pauze} min pauze) · op ${w.soort === 'aangenomen' ? 'project ' + esc(w.internNr || '…') : 'de werkopdracht'}</span></div>
       ${w._isNew || w.voorraad ? `<button type="button" class="btn link vrlink" data-act="wvoorraad">${w.voorraad ? '← Toch een datum kiezen' : 'Nog geen datum? Zet in de werkvoorraad →'}</button>` : ''}
+      ${navHTML(2)}
     </section>
 
-    <section class="wsec wstap" id="stap_werk">${kop(4, 'werk', 'Werk')}
+    <section class="wsec wstap" id="stap_werk" data-tab="werk" ${zicht('werk')}>${kop(4, 'werk', 'Werk')}
       <label class="f">Korte werkomschrijving <span class="fnote">komt op het planbord en de werkbon</span><input id="w_kop" data-w="kop" value="${esc(w.kop || '')}"></label>
       <label class="f">Wat moet er gebeuren<textarea id="w_omschrijving" data-w="omschrijving" rows="3">${esc(w.omschrijving)}</textarea></label>
       <label class="f">Instructies voor de ploeg<textarea id="w_instructies" data-w="instructies" rows="2">${esc(w.instructies)}</textarea></label>
@@ -465,9 +473,10 @@
       <a class="btn gmaps" href="${esc(mapsLink(w.locatie, w.maps) || 'https://www.google.com/maps')}" target="_blank" rel="noopener"><span class="gm-ico">📍</span><span><b>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'Bekijk in Google Maps' : 'Zoek de locatie op in Google Maps'}</b><small>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'controleer de plek en de route' : 'kopieer daarna het adres of de coördinaten hierheen'}</small></span></a>
       <div class="fg t2"><label class="f">Contact op locatie<input id="w_contactLocatie" data-w="contactLocatie" value="${esc(w.contactLocatie)}" placeholder="naam"></label><label class="f">Telefoon<input id="w_contactLocatieTel" data-w="contactLocatieTel" value="${esc(w.contactLocatieTel || '')}" inputmode="tel"></label></div>
       <div class="f">Kleur op het planbord<div class="colors">${KLEUREN.map((c, i) => `<button type="button" data-wkleur="${c}" style="--c:${c}" aria-pressed="${String(w.kleur).toLowerCase() === c}" aria-label="Kleur ${i + 1}"></button>`).join('')}</div></div>
+      ${navHTML(3)}
     </section>
 
-    <section class="wsec wstap ${w._mensFout && !nMens ? 'fout' : ''}" id="sec_mensen">${kop(5, 'nodig', 'Wie &amp; wat nodig')}
+    <section class="wsec wstap ${w._mensFout && !nMens ? 'fout' : ''}" id="sec_mensen" data-tab="nodig" ${zicht('nodig')}>${kop(5, 'nodig', 'Wie &amp; wat nodig')}
       ${w._mensFout && !nMens ? '<p class="foutmelding">Minstens 1 persoon nodig.</p>' : ''}
       <p class="hint capuitleg">Klik + voor wat de klant vraagt. De balk geeft een gevoel van de drukte ${w.voorraad ? '' : (dagen.length > 1 ? 'op de drukste dag' : 'op die dag')}: hoeveel van wat er is al gevraagd wordt, alle opdrachten samen. Het is een indicatie; wie of welk stuk het wordt, regel je later bij het inplannen.</p>
       <div class="capkolom"><div class="capgroep"><h3>Mensen <span>${nMens}</span><em class="captot" title="${esc(cap.mensTot.uitleg)}">${cap.mensTot.gevraagd} van ${cap.mensTot.cap} mensen gevraagd</em></h3><div class="capgrid">${cap.mens.map(c => tegel('mens', c.key, c.lbl, c)).join('')}</div></div>
@@ -494,25 +503,29 @@
             : `<div class="avail">${a ? `Eenheid: <b>${esc(a.eenheid || '—')}</b>` : 'Kies een materiaal of omschrijf het zelf'}</div>`}`; }).join('')}
         <button class="btn sm" data-act="alplus">+ Regel materialen</button>
       </details>
+      ${navHTML(4)}
     </section>
-   </div>
 
-   <aside class="wsamen">
+    <section class="wsec wstap wopslaan" id="stap_opslaan" data-tab="opslaan" ${zicht('opslaan')}>
+   <div class="wsamen">
     <div class="wsamenkop"><span class="wonr">${w._isNew ? 'Nieuw · nummer bij opslaan' : esc(w.nummer || '')}</span><b>${esc(kl ? kl.naam : (nk && nk.bedrijf) || 'Nog geen klant')}</b><small>${esc(w.kop || '')}</small></div>
-    <ol class="wstaplijst">${STAP.map(([k, l], i) => `<li class="${ok[k] ? 'ok' : ''}"><button type="button" data-wnaar="${k === 'nodig' ? 'sec_mensen' : 'stap_' + k}"><i>${ok[k] ? '✓' : i + 1}</i>${l}</button></li>`).join('')}</ol>
+    <ol class="wstaplijst">${STAP.map(([k, l], i) => `<li class="${ok[k] ? 'ok' : ''}"><button type="button" data-wtab="${k}"><i>${ok[k] ? '✓' : i + 1}</i>${l}</button></li>`).join('')}</ol>
     <dl class="wsamenlijst">
       ${b.naam ? `<dt>Besteller</dt><dd>${esc(b.naam)}</dd>` : ''}${ordernrs.filter(Boolean).length ? `<dt>Ordernr.</dt><dd>${esc(ordernrs.filter(Boolean).join('; '))}</dd>` : ''}
       <dt>${w.voorraad ? 'Planning' : 'Wanneer'}</dt><dd>${w.voorraad ? 'werkvoorraad' : `${esc(dagVol(w.van))}${dagen.length > 1 ? ` · ${dagen.length} ${nacht ? 'nachten' : 'dagen'}` : ''}<br>${tijd(T.aanwezig % 24)}–${tijdD(T.eindLoc)} op locatie`}</dd>
       <dt>Vestiging</dt><dd>${esc(vestKort(vestNaam)) || '—'}</dd>
       <dt>Nodig</dt><dd>${nMens} ${nMens === 1 ? 'persoon' : 'personen'}${nMat ? ` · ${nMat} materieel` : ''}</dd>
       <dt>Uren op</dt><dd>${w.soort === 'aangenomen' ? 'project ' + esc(w.internNr || '…') : 'deze werkopdracht'}</dd>
+      ${String(w.locatie || '').trim() ? `<dt>Werkadres</dt><dd>${esc(w.locatie)}</dd>` : ''}
     </dl>
     ${ontbreekt.length ? `<p class="wnog">Nog invullen: ${ontbreekt.map(esc).join(', ')}</p>` : '<p class="wklaar">✓ Alles ingevuld</p>'}
     ${ui.bericht ? `<p class="foutmelding" role="alert">${esc(ui.bericht)}${ui.conflict ? ' <button class="btn sm" data-act="nieuwste">Nieuwste versie ophalen</button>' : ''}</p>` : ''}
-    <div class="wfoot2">${ctx.canEdit ? (w.voorraad ? `<button class="btn primary" data-act="werksave" ${ui.busy ? 'disabled' : ''}>Opslaan in werkvoorraad</button>` : `<button class="btn primary" data-act="werksave" data-auto="1" disabled title="Automatisch invullen is nog niet beschikbaar">Opslaan &amp; ⚡ Vul aan</button><button class="btn" data-act="werksave" ${ui.busy ? 'disabled' : ''}>Opslaan &amp; zelf inplannen</button>`) : ''}<button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>
+    <div class="wfoot2"><button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button><span class="wspacer"></span>${ctx.canEdit ? (w.voorraad ? `<button class="btn primary" data-act="werksave" ${ui.busy ? 'disabled' : ''}>Opslaan in werkvoorraad</button>` : `<button class="btn primary" data-act="werksave" data-auto="1" disabled title="Automatisch invullen is nog niet beschikbaar">Opslaan &amp; ⚡ Vul aan</button><button class="btn" data-act="werksave" ${ui.busy ? 'disabled' : ''}>Opslaan &amp; zelf inplannen</button>`) : ''}<button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>
     ${ctx.canEdit && !w._isNew && !w.voorraad ? `<button class="btn" data-act="wterug" ${ui.busy ? 'disabled' : ''} title="Niet af? De opdracht gaat terug naar de werkvoorraad">↩ Terug naar werkvoorraad</button>` : ''}
     ${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} ${w._confirm ? 'data-confirm="1"' : ''}>${w._confirm ? 'Zeker? Annuleren en uit de planning halen' : 'Werkopdracht annuleren'}</button>` : ''}</div>
-   </aside>
+   </div>
+    </section>
+   </div>
   </div>`;
   }
 
@@ -532,6 +545,8 @@
     const oud = ctx.container.querySelector('.wsamen'); if (!oud) return;
     const tmp = document.createElement('div'); tmp.innerHTML = formHTML();
     const nieuw = tmp.querySelector('.wsamen'); if (nieuw) oud.replaceWith(nieuw);
+    const tn = [...tmp.querySelectorAll('.wtabs i')], to = [...ctx.container.querySelectorAll('.wtabs i')];
+    to.forEach((x, i) => { if (tn[i]) { x.className = tn[i].className; x.textContent = tn[i].textContent; } });
     const kn = [...tmp.querySelectorAll('.wstap>h2 .wstapnr')], ko = [...ctx.container.querySelectorAll('.wstap>h2 .wstapnr')];
     ko.forEach((x, i) => { if (kn[i]) { x.className = kn[i].className; x.textContent = kn[i].textContent; } });
   }
@@ -564,7 +579,7 @@
     try {
       const refs = await laadReferenties();
       const d = await ctx.request('/api/planning/werkopdrachten/' + id);
-      ui.edit = uitApi(d, refs); ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = [];
+      ui.edit = uitApi(d, refs); ui.wtab = 'klant'; ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = [];
       window.scrollTo(0, 0); render();
     } catch (error) { toast('Werkopdracht laden mislukt: ' + error.message, true); }
   }
@@ -575,7 +590,7 @@
       ui.edit = nieuwConcept(refs, { van: v.van || (wkStand() !== 'alle' && wkStand() > vandaag() ? wkStand() : vandaag()) });
       if (v.klantId) { ui.edit.klantId = String(v.klantId); const k = klantVan(ui.edit), c = k && (k.contacten || [])[0]; ui.edit.kleur = kleurVoorKlant(ui.edit.klantId); if (c) ui.edit.besteller = { naam: c.naam, telefoon: c.telefoon || '', email: c.email || '', _keuze: String(c.id) }; }
       if (v.aanwezig != null) ui.edit.aanwezig = v.aanwezig;
-      ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = []; window.scrollTo(0, 0); render();
+      ui.wtab = 'klant'; ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = []; window.scrollTo(0, 0); render();
       if (v.klantId) laadEerder();
     } catch (error) { toast('Formulier laden mislukt: ' + error.message, true); }
   }
@@ -690,7 +705,12 @@
   async function opslaan() {
     const w = ui.edit; if (!w || ui.busy) return;
     const refs = data.refs, nk = w._nk;
-    const naarVeld = (id, tekst) => { toast(tekst, true); setTimeout(() => { const x = document.getElementById(id); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 0); };
+    const naarVeld = (id, tekst) => {
+      toast(tekst, true);
+      const sec = document.getElementById(id)?.closest('[data-tab]');
+      if (sec && sec.dataset.tab !== ui.wtab) { ui.wtab = sec.dataset.tab; render(); }
+      setTimeout(() => { const x = document.getElementById(id); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 0);
+    };
     if (nk && !String(nk.bedrijf || '').trim()) return naarVeld('wk_bedrijf', 'Vul de bedrijfsnaam van de nieuwe klant in.');
     if (!nk && !w.klantId) return naarVeld('w_klantId', 'Kies eerst een klant.');
     if (refs.vestigingen.length > 1 && !w.vestigingId) return naarVeld('w_vestiging', 'Kies een vestiging.');
@@ -699,7 +719,7 @@
     if (!w.voorraad && !werkDagen(w).length) return naarVeld('w_van', 'Er valt geen werkdag in deze periode.');
     if (!String(w.kop || w.omschrijving || '').trim()) return naarVeld('w_kop', 'Vul een korte werkomschrijving in.');
     if (!String(w.locatie || '').trim() && !String(w.maps || '').trim()) { w._adresFout = true; render(); return naarVeld('w_locatie', 'Vul het werkadres of de GPS-locatie in.'); }
-    if (!som(w.mensen)) { w._mensFout = true; render(); setTimeout(() => document.getElementById('sec_mensen')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); return toast('Vul bij 5 · Wie & wat nodig in hoeveel mensen er nodig zijn (minstens 1).', true); }
+    if (!som(w.mensen)) { w._mensFout = true; ui.wtab = 'nodig'; render(); setTimeout(() => document.getElementById('sec_mensen')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); return toast('Vul bij 5 · Wie & wat nodig in hoeveel mensen er nodig zijn (minstens 1).', true); }
     w._adresFout = false; w._mensFout = false;
     if (w._isNew && !w.kleur) w.kleur = kleurVoorKlant(w.klantId);
     ui.busy = true; ui.bericht = ''; ui.conflict = false; samenVernieuw();
@@ -754,6 +774,7 @@
     if (d.wkleur) { w.kleur = d.wkleur; render(); return true; }
     if (d.cap) { kapCap(d.cap, d.k, +d.d); return true; }
     if (d.wkopie) { kopieer(d.wkopie); return true; }
+    if (d.wtab) { ui.wtab = d.wtab; render(); const nav = ctx.container.querySelector('.wtabs'); if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: 'start' }); return true; }
     if (d.wnaar) { const x = document.getElementById(d.wnaar); if (x) { x.scrollIntoView({ behavior: 'smooth', block: 'start' }); const f = x.querySelector('input:not([type=hidden]),select,textarea'); if (f) setTimeout(() => f.focus({ preventScroll: true }), 350); } return true; }
     if (a === 'wordplus') { w.ordernrs.push(''); render(); setTimeout(() => { const x = ctx.container.querySelectorAll('[data-ordnr]'); if (x.length) x[x.length - 1].focus(); }, 0); return true; }
     if (a === 'wordmin') { w.ordernrs.splice(+d.i, 1); if (!w.ordernrs.length) w.ordernrs.push(''); render(); return true; }
@@ -816,7 +837,7 @@
     container.addEventListener('click', e => {
       const t = e.target.closest ? e.target.closest('[data-tijdvoor]') : null;
       if (t) { e.preventDefault(); const inp = document.getElementById(t.dataset.tijdvoor); if (tijdPop && tijdPop._inp === inp) sluitTijdPop(); else openTijdPop(inp); return; }
-      const knop = e.target.closest ? e.target.closest('button,[data-act],[data-werkedit],[data-werkplan],[data-wkleur],[data-wnaar],[role=button]') : null;
+      const knop = e.target.closest ? e.target.closest('button,[data-act],[data-werkedit],[data-werkplan],[data-wkleur],[data-wnaar],[data-wtab],[role=button]') : null;
       if (!knop || knop.disabled || !container.contains(knop)) return;
       if (klik(knop)) e.preventDefault();
     });
