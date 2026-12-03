@@ -452,7 +452,7 @@
       ${w.multi ? '' : (() => {
         const werkU = Math.max(T.werk, .25), pz = Math.min(pauze / 60, werkU), cols = `--wtl:minmax(96px,${Math.max(T.rh, .01)}fr) minmax(0,${werkU}fr) minmax(96px,${Math.max(T.rt, .01)}fr)`;
         return `<div class="wtijdlijn" style="${cols}">
-        <div class="wbalk"><div class="reis">${T.rh ? 'reis · ' + Math.round(T.rh * 60) + ' min' : 'geen reis'}</div><div class="werk"><b class="wgrip l" data-grip="heen" role="slider" tabindex="0" aria-label="Reistijd heen" aria-valuemin="0" aria-valuemax="600" aria-valuenow="${Math.round(T.rh * 60)}" title="Sleep om de reistijd heen aan te passen (pijltjes: ±5 min)"></b><b class="wgrip r" data-grip="terug" role="slider" tabindex="0" aria-label="Reistijd terug" aria-valuemin="0" aria-valuemax="600" aria-valuenow="${Math.round(T.rt * 60)}" title="Sleep om de reistijd terug aan te passen (pijltjes: ±5 min)"></b><span>op locatie · ${hm(T.werk)} u${nacht ? ' · ☾ nacht' : ''}</span>${pz ? `<i style="width:${Math.max(4, pz / werkU * 100)}%">pauze</i>` : ''}</div><div class="reis">${T.rt ? 'reis · ' + Math.round(T.rt * 60) + ' min' : 'geen reis'}</div></div>
+        <div class="wbalk"><div class="reis">${T.rh ? 'reis · ' + Math.round(T.rh * 60) + ' min' : 'geen reis'}</div><div class="werk"><b class="wgrip l" data-grip="heen" role="slider" tabindex="0" aria-label="Reistijd heen" aria-valuemin="0" aria-valuemax="600" aria-valuenow="${Math.round(T.rh * 60)}" title="Sleep om de reistijd heen aan te passen (pijltjes: ±5 min)"></b><b class="wgrip r" data-grip="terug" role="slider" tabindex="0" aria-label="Reistijd terug" aria-valuemin="0" aria-valuemax="600" aria-valuenow="${Math.round(T.rt * 60)}" title="Sleep om de reistijd terug aan te passen (pijltjes: ±5 min)"></b><span>op locatie · ${hm(T.werk)} u${nacht ? ' · ☾ nacht' : ''}</span>${pz ? `<i style="width:${Math.max(2, pz / werkU * 100)}%" title="Pauze ${Math.round(pz * 60)} min">${pz * 60 >= 20 ? "pauze" : ""}</i>` : ''}</div><div class="reis">${T.rt ? 'reis · ' + Math.round(T.rt * 60) + ' min' : 'geen reis'}</div></div>
         <div class="wticks"><div><span class="tk"><small>Vertrek VSVK</small><b class="num">${tijdD(T.vertrek)}</b></span></div>
           <div><label class="tk"><small>Start op locatie *</small>${tijdIn('w_aanwezig', T.aanwezig, 'data-wt="aanwezig"')}</label><label class="tk"><small>Werktijd</small><input id="w_werkuren" data-wt="werkuren" class="num" value="${hm(T.werk)}" inputmode="numeric" placeholder="8:00"></label><label class="tk"><small>Eind op locatie</small>${tijdIn('w_eindloc', T.eindLoc, 'data-wt="eindloc"')}</label></div>
           <div><span class="tk"><small>Terug VSVK</small><b class="num">${tijdD(T.terug)}</b></span></div></div></div>`;
@@ -672,7 +672,7 @@
         w.besteller = c ? { naam: c.naam, telefoon: c.telefoon || '', email: c.email || '', _keuze: String(c.id) } : { naam: '', telefoon: '', email: '', _keuze: '' };
         if (w._isNew) { w.kleur = kleurVoorKlant(w.klantId); laadEerder(); }
       }
-      return !!d.re || d.w === 'klantId';
+      return !!d.re || d.w === 'klantId' || d.w === 'pauze';
     }
     if (d.bkeuze) {
       const c = ((klantVan(w) || {}).contacten || []).find(x => String(x.id) === t.value);
