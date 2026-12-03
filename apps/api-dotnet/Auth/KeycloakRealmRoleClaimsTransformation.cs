@@ -118,7 +118,7 @@ public sealed class KeycloakRealmRoleClaimsTransformation : IClaimsTransformatio
   {
     if (vestigingCache is null || !string.IsNullOrWhiteSpace(VsvkRoles.GetVestiging(principal))) return;
     var groepen = new List<string>();
-    foreach (var claim in principal.FindAll(c => c.Type is "groups" or "group"))
+    foreach (var claim in principal.FindAll(c => VsvkRoles.IsGroepClaim(c.Type)))
     {
       var waarde = claim.Value?.Trim();
       if (string.IsNullOrEmpty(waarde)) continue;

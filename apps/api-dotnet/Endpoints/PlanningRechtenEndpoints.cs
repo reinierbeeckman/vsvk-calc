@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Vsvk.Api.Auth;
 using Vsvk.Api.Db;
@@ -33,7 +33,11 @@ public static class PlanningRechtenEndpoints
         vestigingId = match?.Id; vestiging = match?.Naam ?? claim;
       }
       return Results.Ok(new PlanningMijnRechtenDto(rechten.Rollen.ToList(), rechten.Beheerder,
-        rechten.Rechten.ToDictionary(item => item.Key, item => PlanningRechten.Tekst(item.Value), StringComparer.Ordinal), vestigingId, vestiging));
+        rechten.Rechten.ToDictionary(item => item.Key, item => PlanningRechten.Tekst(item.Value), StringComparer.Ordinal), vestigingId, vestiging,
+        // ter controle van de Keycloak-instelling: waar de vestiging vandaan komt en welke groepen in het token staan
+        VsvkRoles.HasOrganizationWideAccess(user) ? "directie (alle vestigingen)"
+          : string.IsNullOrEmpty(claim) ? "geen" : user.FindFirst("vestiging")?.Issuer == "vsvk-groep" ? "groep" : "attribuut",
+        VsvkRoles.Groepen(user)));
     }).WithSummary("Eigen rollen en rechten in de planning (volgens Keycloak-rollen)")
       .Produces<PlanningMijnRechtenDto>(200).Produces(401).Produces(403);
 

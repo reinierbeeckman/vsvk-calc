@@ -130,6 +130,16 @@ public static class VsvkRoles
     ?? user.FindFirstValue("branch")
     ?? user.FindFirstValue("branch_id");
 
+  /// <summary>
+  /// Keycloak-claim "groups". De JWT-handler van .NET hernoemt die standaard naar het SOAP-claimtype hieronder,
+  /// dus beide (en "group") tellen.
+  /// </summary>
+  public static bool IsGroepClaim(string type) =>
+    type is "groups" or "group" or "http://schemas.xmlsoap.org/claims/Group";
+
+  public static List<string> Groepen(ClaimsPrincipal user) =>
+    user.FindAll(claim => IsGroepClaim(claim.Type)).Select(claim => claim.Value).Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+
   public static bool HasRequiredVestigingScope(ClaimsPrincipal user) =>
     HasOrganizationWideAccess(user) || !string.IsNullOrWhiteSpace(GetVestiging(user));
 }

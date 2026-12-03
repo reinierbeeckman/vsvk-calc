@@ -1,8 +1,9 @@
-namespace Vsvk.Api.DTOs;
+﻿namespace Vsvk.Api.DTOs;
 
 /// <summary>Eigen rollen en rechten, plus de vestiging uit Keycloak (claim vestiging/branch) als die bekend is.</summary>
 public sealed record PlanningMijnRechtenDto(
-  List<string> Rollen, bool Beheerder, Dictionary<string, string> Rechten, Guid? VestigingId = null, string? Vestiging = null);
+  List<string> Rollen, bool Beheerder, Dictionary<string, string> Rechten, Guid? VestigingId = null, string? Vestiging = null,
+  string? VestigingBron = null, List<string>? Groepen = null);
 
 public sealed record PlanningRolDto(string Id, string Naam, bool Vast, bool Standaard);
 
