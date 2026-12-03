@@ -821,7 +821,7 @@
     node.innerHTML = Array.from({ length: 96 }, (_, i) => i / 4).map(t => `<button type="button" role="option" data-tkeuze="${t}" class="${!isNaN(cur) && Math.abs(t - cur) < .01 ? 'on' : ''} ${t === 6 || t === 18 ? 'grens' : ''}">${tijd(t)}</button>`).join('');
     const h = Math.min(260, window.innerHeight - 20); let top = r.bottom + 2; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 2);
     Object.assign(node.style, { left: Math.max(8, Math.min(r.left, window.innerWidth - r.width - 8)) + 'px', top: top + 'px', width: Math.max(r.width, 110) + 'px', maxHeight: h + 'px' });
-    document.body.append(node); tijdPop = node; node._inp = inp;
+    (ctx && ctx.container || document.body).append(node); tijdPop = node; node._inp = inp; // binnen het paneel, zodat de opmaak (#werkopdrachten-panel .tijdpop) geldt
     const doel = node.querySelector('.on') || node.querySelector('[data-tkeuze="7"]'); if (doel) node.scrollTop = doel.offsetTop - h / 2 + 16;
     node.addEventListener('mousedown', e => e.preventDefault());
     node.addEventListener('click', e => { const b = e.target.closest('[data-tkeuze]'); if (!b) return; const i = node._inp; i.value = tijd(+b.dataset.tkeuze); sluitTijdPop(); i.dispatchEvent(new Event('change', { bubbles: true })); });
