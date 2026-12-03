@@ -1155,8 +1155,15 @@
     { const tr = el && el.closest && el.closest('.track'); const mw = tr && tr.dataset.mw; ui.snelMw = mw && mw !== '_none' && mw !== '_ovz' ? mw : (ui.snelMw || null); }
     sk.innerHTML = snelHTML(k); sk.hidden = false;
     const r = (el && el.isConnected ? el : ctx.container.querySelector(`.blok[data-id="${CSS.escape(id)}"]`))?.getBoundingClientRect() || { left: 200, top: 200, bottom: 240 };
-    const W = sk.offsetWidth, H = sk.offsetHeight; let top = r.bottom + 6; if (top + H > window.innerHeight - 8) top = Math.max(8, r.top - H - 6);
-    sk.style.left = Math.min(Math.max(8, r.left + 16), window.innerWidth - W - 8) + 'px'; sk.style.top = top + 'px';
+    const W = sk.offsetWidth, H = sk.offsetHeight;
+    if (ui.skPos && ui.skPos.id === id) {
+      // door de gebruiker verplaatst: op die plek laten (binnen het scherm)
+      sk.style.left = Math.min(Math.max(8, ui.skPos.left), window.innerWidth - W - 8) + 'px'; sk.style.top = Math.min(Math.max(8, ui.skPos.top), Math.max(8, window.innerHeight - 60)) + 'px';
+    } else {
+      ui.skPos = null;
+      let top = r.bottom + 6; if (top + H > window.innerHeight - 8) top = Math.max(8, r.top - H - 6);
+      sk.style.left = Math.min(Math.max(8, r.left + 16), window.innerWidth - W - 8) + 'px'; sk.style.top = top + 'px';
+    }
     ctx.container.querySelectorAll('.blok.sel').forEach(b => b.classList.remove('sel'));
     ctx.container.querySelectorAll(`.blok[data-id="${CSS.escape(id)}"]`).forEach(b => b.classList.add('sel'));
   }
@@ -1848,6 +1855,19 @@
       }
     });
     container.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.plnaam) { e.preventDefault(); e.target.blur(); } });
+    // snelkaart verplaatsen: sleep aan de kop
+    container.addEventListener('pointerdown', e => {
+      const kop = e.button === 0 && e.target.closest ? e.target.closest('#snelkaart .skkop') : null;
+      if (!kop || e.target.closest('button,a,input,select')) return;
+      const sk = kop.closest('#snelkaart'), r = sk.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      e.preventDefault(); sk.classList.add('verplaatst');
+      const beweeg = ev => {
+        const left = Math.min(Math.max(8, ev.clientX - dx), window.innerWidth - r.width - 8), top = Math.min(Math.max(8, ev.clientY - dy), window.innerHeight - 40);
+        sk.style.left = left + 'px'; sk.style.top = top + 'px'; ui.skPos = { id: ui.snel, left, top };
+      };
+      const klaar = () => { document.removeEventListener('pointermove', beweeg); document.removeEventListener('pointerup', klaar); sk.classList.remove('verplaatst'); ui.sleepEinde = Date.now(); };
+      document.addEventListener('pointermove', beweeg); document.addEventListener('pointerup', klaar);
+    });
     container.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       const rz = e.target.closest('[data-resize]'), el = rz || e.target.closest('[data-drag]');

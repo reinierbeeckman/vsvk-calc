@@ -706,3 +706,6 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .pivr .vrmeta{display:flex;flex-wrap:wrap;gap:2px 10px}
 #planbord-scherm .pivr .vrmeta .laat{color:var(--danger);font-weight:700}
 #planbord-scherm .pivr .vrnodig{color:var(--ink);font-weight:600}
+#planbord-scherm #snelkaart .skkop{cursor:move;user-select:none;touch-action:none}
+#planbord-scherm #snelkaart .skkop button{cursor:pointer}
+#planbord-scherm #snelkaart.verplaatst{box-shadow:0 14px 34px rgba(0,0,0,.28);opacity:.96}
