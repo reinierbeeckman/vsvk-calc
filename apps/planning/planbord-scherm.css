@@ -696,3 +696,4 @@
 @keyframes skpuls{from{box-shadow:0 0 0 0 rgba(30,122,70,.0)}to{box-shadow:0 0 0 3px rgba(30,122,70,.25)}}
 @media (prefers-reduced-motion:reduce){#planbord-scherm #snelkaart .skleeg{animation:none!important}}
 body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:none!important}
+#planbord-scherm #snelkaart .mwchip[data-drag]{cursor:grab;touch-action:none}
