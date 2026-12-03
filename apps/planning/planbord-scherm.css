@@ -687,3 +687,4 @@
 #planbord-scherm .skmat .x:hover{color:var(--danger)}
 #planbord-scherm .skdrop{margin:2px 0 0;font-size:11.5px}
 #planbord-scherm #snelkaart .matzone.over{border-color:var(--ok);background:var(--ok-soft)}
+#planbord-scherm .pi.afwp{cursor:not-allowed}

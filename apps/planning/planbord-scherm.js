@@ -423,8 +423,11 @@
   }
   const jobIn = (order, id) => (order.klussen || []).find(j => j.id === id);
 
+  /* afwezig (ziek, verlof, training, onderhoud …) op die dag: niet inplannen */
+  function afwezigTekst(id, d) { const a = afwOp(id, d)[0]; return a ? (data.mat.some(t => t.id === id) || data.alleMat.some(t => t.id === id) ? matNaam(id) : mwNaam(id)) + ' is ' + (a.type ? a.type.toLowerCase() : 'afwezig') + ' en kan niet worden ingepland.' : ''; }
   function plaatsMens(k, mwId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
     if (k.medewerkers.includes(mwId)) return toast(mwNaam(mwId) + ' staat al op deze klus.', true);
     const naam = mwNaam(mwId);
     return wijzig(k.werkId, order => {
@@ -436,6 +439,7 @@
   }
   function plaatsMat(k, matId, mwId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    if (afwezigTekst(matId, k.datum)) return toast(afwezigTekst(matId, k.datum), true);
     if (k.materieel.some(x => x.id === matId)) return toast(matNaam(matId) + ' staat al op deze klus.', true);
     const naam = matNaam(matId);
     return wijzig(k.werkId, order => {
@@ -467,6 +471,7 @@
   /* medewerker uit de lijst direct op een materieelstuk van de klus: zo nodig inplannen én koppelen, in één opslag */
   function plaatsMensOpMat(k, mwId, matId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
     if (k.medewerkers.includes(mwId)) return koppelBediener(k, matId, mwId);
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
@@ -1798,6 +1803,7 @@
       drag = { type: rz ? 'resize' : el.dataset.drag, id: el.dataset.id, t: el.dataset.t, from: blokEl ? blokEl.dataset.mw : null, el: blokEl || el, x0: e.clientX, y0: e.clientY, started: false };
       if (blokEl) { const r = blokEl.getBoundingClientRect(); drag.grabX = e.clientX - r.left; }
       if (!['klant', 'mw', 'mat', 'art'].includes(drag.type)) e.preventDefault();
+      if ((drag.type === 'mw' || drag.type === 'mat') && afwOp(drag.id, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(drag.id, el.dataset.d || ui.datum);
     });
     container.addEventListener('dragstart', e => { const c = e.target.closest ? e.target.closest('[data-skchip]') : null; if (c && e.dataTransfer) { e.dataTransfer.setData('text/plain', c.dataset.skchip); e.dataTransfer.effectAllowed = 'move'; ui.pick = null; } });
     container.addEventListener('dragover', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (z) { e.preventDefault(); z.classList.add('over'); } });
@@ -1822,6 +1828,7 @@
       if (!drag) return;
       if (!drag.started) {
         if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+        if (drag.geblokt) { toast(drag.geblokt, true); drag = null; return; }
         if (!ctx.canEdit) { toast('Je hebt geen rechten om de planning te wijzigen.', true); drag = null; return; }
         const k = data.klussen.find(x => x.id === drag.id), st = k ? klusStatus(k) : '';
         if ((drag.type === 'resize' || drag.type === 'blok') && (st === 'voorbij' || (st === 'bezig' && drag.type === 'blok' && drag.from === '_none'))) { toast(st === 'voorbij' ? 'Deze klus is voorbij en kan niet meer verschuiven.' : 'Deze klus is al begonnen; de starttijd ligt vast.', true); drag = null; return; }
