@@ -754,3 +754,11 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .mpvoet input{flex:1}
 @media (max-width:640px){#planbord-scherm #memopaneel{top:auto!important;bottom:0;right:0;left:0;width:auto;max-width:none;max-height:70vh}}
 #planbord-scherm .memoknop[disabled]{opacity:.6;cursor:default}
+/* overcapaciteit in de snelkaart: functie kiezen en de persoon erop slepen */
+#planbord-scherm .skover{color:var(--warn)}
+#planbord-scherm .skextra{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:6px 8px;align-items:center;margin-bottom:6px}
+#planbord-scherm .skextra .skwie2{font-weight:700;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#planbord-scherm .skextra select{font:inherit;font-size:12px;padding:3px 5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:0}
+#planbord-scherm .skextra .skleeg{grid-column:1/-1}
+#planbord-scherm .skextra .skleeg.wacht{border-color:var(--line);color:var(--muted);background:var(--surface-2)}
+#planbord-scherm #snelkaart .skleeg.over{border-color:var(--ok);background:var(--ok-soft,#dff1e6);color:var(--ok)}

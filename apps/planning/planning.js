@@ -154,7 +154,7 @@
       node.hidden = !n; node.textContent = n ? String(n) : ''; node.title = n ? titel : '';
     }
     /* Overzicht: precies wat de overzichtspagina (komende 2 weken) onder "Te doen" noemt, per groep in de tooltip */
-    const OV_GROEP = { fout: 'eerst oplossen', open: 'nog plannen', check: 'controleren', wb: 'werkbonnen', vr: 'werkvoorraad', info: 'ter info' };
+    const OV_GROEP = { fout: 'eerst oplossen', open: 'nog plannen', over: 'overcapaciteit', check: 'controleren', wb: 'werkbonnen', vr: 'werkvoorraad', info: 'ter info' };
     function ovTeller(taken) {
       const lijst = taken || [], per = Object.keys(OV_GROEP).map(g => [g, lijst.filter(t => t.groep === g).length]).filter(([, n]) => n);
       zetTeller('Overzicht', lijst.length, lijst.length + ' op het overzicht (komende 2 weken): ' + per.map(([g, n]) => n + ' ' + OV_GROEP[g]).join(', '));

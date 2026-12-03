@@ -197,8 +197,11 @@
     });
     const nodig = mres.reduce((s, x) => s + aantal(x.line), 0), nodigMat = tres.reduce((s, x) => s + aantal(x.line), 0);
     const open = mres.reduce((s, x) => s + Math.max(0, aantal(x.line) - x.ids.length), 0), openMat = tres.reduce((s, x) => s + Math.max(0, aantal(x.line) - x.ids.length), 0);
-    const uit = { nodig, open, nodigMat, openMat };
-    Object.defineProperties(uit, { mensen: { value: mres }, materieel: { value: tres }, afwijkend: { value: mres.reduce((s, x) => s + x.afw.length, 0) + tres.reduce((s, x) => s + x.afw.length, 0) } });
+    // meer ingepland dan gevraagd (overcapaciteit): wie/wat aan geen enkele behoefteregel hangt
+    const extraIds = k.medewerkers.filter(id => !used.has(id)), extraMatIds = k.materieel.map(y => y.id).filter(id => !usedT.has(id));
+    const extra = (nodig ? extraIds.length : 0), extraMat = (nodigMat ? extraMatIds.length : 0);
+    const uit = { nodig, open, nodigMat, openMat, extra, extraMat, gepland: nodig - open + extra, geplandMat: nodigMat - openMat + extraMat };
+    Object.defineProperties(uit, { extraIds: { value: nodig ? extraIds : [] }, extraMatIds: { value: nodigMat ? extraMatIds : [] }, mensen: { value: mres }, materieel: { value: tres }, afwijkend: { value: mres.reduce((s, x) => s + x.afw.length, 0) + tres.reduce((s, x) => s + x.afw.length, 0) } });
     return uit;
   }
   /* Wat er nog open staat, per regel: "2× Grondwerker · VCA", "1× Graafmachine". */
@@ -338,10 +341,13 @@
   async function laadRefs() {
     if (refsKlaar) return refsKlaar;
     refsKlaar = (async () => {
-      const [form, mw] = await Promise.all([
+      const [form, mw, arbeid] = await Promise.all([
         ctx.request('/api/planning/werkopdrachten/form-referenties'),
-        ctx.request('/api/planning/medewerkers').catch(() => [])
+        ctx.request('/api/planning/medewerkers').catch(() => []),
+        ctx.request('/api/planning/tarieven').catch(() => null)
       ]);
+      // functies uit Lijsten › Arbeid (actief); zonder rechten daarop de functies uit de referenties
+      data.arbeid = [...new Set((arbeid ? arbeid.filter(t => t.actief !== false).map(t => t.functie) : (form.functies || [])).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'nl'));
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
@@ -525,6 +531,30 @@
       return job.inzetten.length === voor ? 'Deze inzet bestaat niet meer.' : '';
     }, mwNaam(mwId) + ' van ' + k.klant + ' gehaald.');
   }
+  /* overcapaciteit oplossen: de behoefte van de klus met één ophogen voor de gekozen functie (Arbeid) of soort materieel,
+     en wie/wat erop gesleept is op de klus zetten als die er nog niet op stond */
+  function behoefteErbij(k, soort, waarde, resId) {
+    if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    if (afwezigTekst(resId, k.datum)) return toast(afwezigTekst(resId, k.datum), true);
+    const typeNaam = soort === 'mat' ? ((data.types.find(x => x.id === waarde) || {}).naam || '') : '';
+    return wijzig(k.werkId, order => {
+      const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      const b = job.behoeften = (job.behoeften || []).map(n => ({ ...n }));
+      if (soort === 'mens') {
+        if (!b.some(n => (n.soort || 'mens') === 'mens') && +job.benodigdeMedewerkers > 0) b.push({ aantal: +job.benodigdeMedewerkers, rol: null, skill: null, soort: 'mens' });
+        const regel = b.find(n => (n.soort || 'mens') === 'mens' && gelijk(n.rol, waarde) && !n.skill);
+        if (regel) regel.aantal = (+regel.aantal || 0) + 1; else b.push({ aantal: 1, rol: waarde, skill: null, soort: 'mens' });
+        if (!(job.inzetten || []).some(x => x.medewerkerId === resId && (!x.datum || x.datum === k.datum)))
+          (job.inzetten = job.inzetten || []).push({ datum: job.datum || k.datum, medewerkerId: resId, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null });
+      } else {
+        const regel = b.find(n => n.soort === 'materieel' && n.materieelCategorieId === waarde && !n.materieelId);
+        if (regel) regel.aantal = (+regel.aantal || 0) + 1; else b.push({ aantal: 1, rol: typeNaam, skill: null, soort: 'materieel', materieelCategorieId: waarde });
+        if (!(job.materieelInzetten || []).some(x => x.materieelId === resId && (!x.datum || x.datum === k.datum)))
+          (job.materieelInzetten = job.materieelInzetten || []).push({ datum: job.datum || k.datum, materieelId: resId, medewerkerId: null });
+      }
+      return '';
+    }, (soort === 'mens' ? mwNaam(resId) + ' telt nu als ' + waarde : matNaam(resId) + ' telt nu als ' + typeNaam) + ' · behoefte opgehoogd.');
+  }
   /* werkvoorraad inplannen: datum = de dag op het bord, starttijd = waar losgelaten, duur = geschatte uren (anders 8) */
   function planVoorraad(id, h) {
     const o = data.alleVoorraad.find(x => x.id === id); if (!o) return;
@@ -693,8 +723,8 @@
     const matBad = k.materieel.some(x => matPair.has(x.id));
     const kst = klusStatus(k._base || k), opt = isOptie(k), wOpt = optieVerlopen(k);
     const tags = (k._eigen ? `<span class="eigen" title="Eigen tijd voor ${esc(mwNaam(mwId))}">⏱</span>` : '') + (dienstK(k) === 'nacht' ? '<span class="dn" title="Nachtdienst">☾</span>' : '') +
-      (v.nodig ? `<span class="${v.open ? 'need' : 'needok'}" title="Mensen gepland / nodig">P ${v.nodig - v.open}/${v.nodig}</span>` : '') +
-      (v.nodigMat ? `<span class="${v.openMat ? 'need' : 'needok'}" title="Materieel gepland / nodig">M ${v.nodigMat - v.openMat}/${v.nodigMat}</span>` : '');
+      (v.nodig ? `<span class="${v.open || v.extra ? 'need' : 'needok'}" title="${v.extra ? 'Meer mensen dan gevraagd' : 'Mensen gepland / nodig'}">P ${v.gepland}/${v.nodig}</span>` : '') +
+      (v.nodigMat ? `<span class="${v.openMat || v.extraMat ? 'need' : 'needok'}" title="${v.extraMat ? 'Meer materieel dan gevraagd' : 'Materieel gepland / nodig'}">M ${v.geplandMat}/${v.nodigMat}</span>` : '');
     const geldig = (cMw && mwId !== '_none' && k.medewerkers.includes(mwId)) || matBad;
     return `<div class="blok ${kst !== 'gepland' ? kst : ''} ${opt ? 'optie' : ''} ${opt && wOpt ? 'optieoud' : ''} ${k._vervolg ? 'vervolg' : ''} ${geldig ? 'conflict' : ''} ${ui.sel === k.id ? 'sel' : ''}" data-drag="blok" data-id="${esc(k.id)}" data-mw="${esc(mwId)}" style="--kc:${esc(k.kleur)};left:${s0 * HW() + 1}px;width:${w * HW() - 3}px;top:${4 + lane * LN()}px" title="${esc((k.order.nummer ? k.order.nummer + ' · ' : '') + k.klant + ' — ' + k.titel + (collegas.length ? ' · met ' + collegas.map(mwNaam).join(', ') : '') + ' · vertrek ' + tijdD(k.start) + ', op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ', terug ' + tijdD(k.start + k.duur))}">
       <b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
@@ -798,9 +828,9 @@
         <div class="track" data-drop="mw" data-mw="${esc(m.id)}" style="--lanes:${L.n}">${nowL}${afwBands(m.id, d)}${mine.map(k => blokHTML(k, m.id, L.map.get(k.id), mwC.has(k.id), matC.has(k.id), matPair)).join('')}</div></div>`;
     }).join('');
     const actief = new Set(mws.map(m => m.id));
-    const los = st.filter(k => !k._vervolg && (!k.medewerkers.some(m => actief.has(m)) || vulling(k).open > 0 || vulling(k).openMat > 0));
+    const los = st.filter(k => { if (k._vervolg) return false; const v = vulling(k); return !k.medewerkers.some(m => actief.has(m)) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; });
     let losRow = '';
-    if (los.length) { const L = lanes(los); losRow = `<div class="grow"><div class="rh open"><b>${openTot} open plek${openTot === 1 ? '' : 'ken'}</b><small><span>Sleep naar een medewerker of klik de klus</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(k, '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
+    if (los.length) { const L = lanes(los); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en kies waarvoor de extra inzet is' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(k, '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
     const matRows = dicht.mat ? '' : matsZ.map(t => {
       const mine = st.filter(k => k.materieel.some(x => x.id === t.id)), L = lanes(mine), stand = matStand(t, d);
       return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small><span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
@@ -822,7 +852,7 @@
     const ovzKl = st.slice().sort((a, b) => (a._vervolg ? -1 : 0) - (b._vervolg ? -1 : 0) || a.start - b.start || a.klant.localeCompare(b.klant, 'nl'));
     const ovzRows = dicht.ovz ? '' : ovzKl.map(k => {
       const kk = k._base || k, v = vulling(kk), mwN = kk.medewerkers.length + kk.inhuur.length, mtN = kk.materieel.length;
-      const mNod = v.nodig || mwN, tNod = v.nodigMat || mtN, okM = mwN >= mNod, okT = mtN >= tNod, opt = isOptie(kk);
+      const mNod = v.nodig || mwN, tNod = v.nodigMat || mtN, okM = mwN === mNod, okT = mtN === tNod, opt = isOptie(kk);
       return `<div class="grow ovz ${opt ? 'ovzoptie' : ''}"><div class="rh klik" data-open="${esc(k.id)}" title="${esc([opt ? optieTekst(kk) : '', kk.order.nummer, kk.klant, kopVan(kk), kk.medewerkers.map(mwNaam).join(', ')].filter(Boolean).join(' · '))}"><b>${kk.order.nummer ? `<span class="wonr">${esc(kk.order.nummer)}</span> ` : ''}${esc(kk.klant)}</b><small><span class="${okM ? 'ok' : 'mis'}">${mwN}/${mNod} mensen</span>${tNod || mtN ? ` · <span class="${okT ? 'ok' : 'mis'}">${mtN}/${tNod} materieel</span>` : ''}${k._vervolg ? ' · vervolg nacht' : ''}</small></div>
         <div class="track ovzt" data-mw="_ovz" style="--lanes:1">${nowL}${blokHTML(k, '_none', 0, false, matC.has(k.id), matPair)}</div></div>`;
     }).join('');
@@ -856,7 +886,7 @@
       const inz = new Set(perDag[i].flatMap(k => k.medewerkers)).size, open = perDag[i].reduce((s, k) => s + vulling(k).open, 0);
       return `<button class="wkdk ${d === v ? 'vandaag' : ''} ${parseD(d).getDay() % 6 === 0 ? 'weekend' : ''}" data-act="wkdag" data-d="${d}" title="Open ${esc(dagVol(d))} in de dagweergave"><b>${esc(datumKort(d))}</b><small>${inz}/${data.mw.length} ingezet${open ? ` · <em>${open} open</em>` : ''}</small></button>`;
     }).join('')}</div>`;
-    const los = dagen.map((d, i) => perDag[i].filter(k => vulling(k).open > 0 || (!k.medewerkers.length && !vulling(k).nodig)));
+    const los = dagen.map((d, i) => perDag[i].filter(k => { const v = vulling(k); return v.open > 0 || v.extra > 0 || v.extraMat > 0 || (!k.medewerkers.length && !v.nodig); }));
     const losRij = los.some(x => x.length) ? `<div class="wkrij wklos"><div class="wkrh"><b>Te plannen</b><small>open plekken</small></div>${dagen.map((d, i) => `<div class="wkcel" data-wkd="${d}" data-mw="_none">${los[i].map(k => chip(k, '_none')).join('')}</div>`).join('')}</div>` : '';
     const rij = m => `<div class="wkrij"><div class="wkrh rh klik" data-drag="mw" data-id="${esc(m.id)}" title="${esc(m.naam)} · sleep op een klus"><b>${esc(m.naam)}</b><small>${esc(m.functie || '')}</small></div>${dagen.map((d, i) => {
       const ks = perDag[i].filter(k => k.medewerkers.includes(m.id));
@@ -1063,8 +1093,8 @@
     return `<div class="hkkop" style="--kc:${esc(k.kleur)}">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span>` : ''}<b>${esc(k.klant)}</b>${kopVan(k) ? `<small>${esc(kopVan(k))}</small>` : ''}</div>
       ${isOptie(k) ? `<div class="hkoptie ${optieVerlopen(k) ? 'oud' : ''}"><b>${optieVerlopen(k) ? 'Optie verlopen' : 'Optie · nog niet bevestigd'}</b><small>${esc(optieTekst(k))}</small><small>Klik op de klus om definitief te maken</small></div>` : ''}
       <div class="hktijd">Vertrek <b>${tijdD(k.start)}</b> · op locatie <b>${tijd(k.aanwezig % 24)}–${tijdD(k.eindLoc)}</b>${adres ? `<br>📍 ${esc(adres)}` : ''}</div>
-      ${mat ? `<div class="hksec"><h4>Materieel${v.nodigMat ? ` <em class="${v.openMat ? 'mis' : 'ok'}">${v.nodigMat - v.openMat}/${v.nodigMat}</em>` : ''}</h4>${mat}</div>` : ''}
-      ${mens ? `<div class="hksec"><h4>Mensen${v.nodig ? ` <em class="${v.open ? 'mis' : 'ok'}">${v.nodig - v.open}/${v.nodig}</em>` : ''}</h4>${mens}</div>` : ''}
+      ${mat ? `<div class="hksec"><h4>Materieel${v.nodigMat ? ` <em class="${v.openMat || v.extraMat ? 'mis' : 'ok'}">${v.geplandMat}/${v.nodigMat}</em>` : ''}</h4>${mat}</div>` : ''}
+      ${mens ? `<div class="hksec"><h4>Mensen${v.nodig ? ` <em class="${v.open || v.extra ? 'mis' : 'ok'}">${v.gepland}/${v.nodig}</em>` : ''}</h4>${mens}</div>` : ''}
       ${arts.length ? `<div class="hksec"><h4>Materiaal</h4><div class="hkart">${arts.join('')}</div></div>` : ''}
       ${instr ? `<div class="hksec"><h4>Instructies</h4><p>${esc(instr.slice(0, 160))}${instr.length > 160 ? '…' : ''}</p></div>` : ''}`;
   }
@@ -1117,11 +1147,14 @@
     // lege plekken als vakjes waar je naartoe kunt slepen (per behoefte nog open)
     const plekMens = kan ? v.mensen.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<span class="skleeg mens" title="Sleep een medewerker hierheen">+ ${esc(lijnNaam(x.line))}</span>`)).join('') : '';
     const plekMat = kan ? v.materieel.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<div class="skrow"><span class="skmat"><b class="leegnaam">${esc(matLijnNaam(x.line))}</b></span><span class="skleeg mat" title="Sleep materieel hierheen">+ sleep materieel hierheen</span></div>`)).join('') : '';
+    const kies = (soort, i) => (ui.skExtra && ui.skExtra.k === k.id && ui.skExtra[soort + i]) || '';
+    const extraMens = kan && v.extra ? `<h4 class="skover">Meer mensen dan gevraagd (${v.gepland}/${v.nodig})</h4>` + v.extraIds.map((m, i) => `<div class="skextra"><span class="skwie2">${esc(mwNaam(m))}</span><select data-skextrafn="mens${i}" aria-label="Functie voor ${esc(mwNaam(m))}"><option value="">— kies functie (Arbeid) —</option>${(data.arbeid || []).map(f => `<option ${f === kies('mens', i) ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select><span class="skleeg mens ${kies('mens', i) ? '' : 'wacht'}" data-skextra="mens" data-i="${i}">${kies('mens', i) ? '+ sleep ' + esc(mwNaam(m).split(' ')[0]) + ' hierheen' : 'kies eerst een functie'}</span></div>`).join('') : '';
+    const extraMat = kan && v.extraMat ? `<h4 class="skover">Meer materieel dan gevraagd (${v.geplandMat}/${v.nodigMat})</h4>` + v.extraMatIds.map((t, i) => `<div class="skextra"><span class="skwie2">${esc(matNaam(t))}</span><select data-skextrafn="mat${i}" aria-label="Soort voor ${esc(matNaam(t))}"><option value="">— kies soort materieel —</option>${(data.types || []).map(x => `<option value="${esc(x.id)}" ${x.id === kies('mat', i) ? 'selected' : ''}>${esc(x.naam)}</option>`).join('')}</select><span class="skleeg mat ${kies('mat', i) ? '' : 'wacht'}" data-skextra="mat" data-i="${i}">${kies('mat', i) ? '+ sleep het materieel hierheen' : 'kies eerst een soort'}</span></div>`).join('') : '';
     return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
-        ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open ? 'mis' : 'ok'}">P ${v.nodig - v.open}/${v.nodig}</span><span class="${v.openMat ? 'mis' : 'ok'}">M ${v.nodigMat - v.openMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
+        ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open || v.extra ? 'mis' : 'ok'}">P ${v.gepland}/${v.nodig}</span><span class="${v.openMat || v.extraMat ? 'mis' : 'ok'}">M ${v.geplandMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
         <h4>Ploeg</h4><div class="skploeg">${(k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}</span>`).join('') + plekMens) || (kan ? '<span class="skleeg mens">+ sleep een medewerker hierheen</span>' : '<span class="hint">Nog niemand ingepland</span>')}</div>
-        <h4>Koppel medewerker aan materieel</h4>${(rijen + plekMat) || (kan ? '<div class="skrow"><span class="skmat"><b class="leegnaam">Materieel</b></span><span class="skleeg mat">+ sleep materieel hierheen</span></div>' : '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>')}
+        ${extraMens}${extraMat}<h4>Koppel medewerker aan materieel</h4>${(rijen + plekMat) || (kan ? '<div class="skrow"><span class="skmat"><b class="leegnaam">Materieel</b></span><span class="skleeg mat">+ sleep materieel hierheen</span></div>' : '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>')}
       </div>
       ${skMorgenHTML(k)}
       <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && k.medewerkers.length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
@@ -1594,7 +1627,7 @@
     ctx.container.querySelectorAll('.pool.dropzone').forEach(p => p.classList.remove('dropzone'));
     ctx.container.querySelectorAll('.track.hover,.track.hovernee').forEach(t => t.classList.remove('hover', 'hovernee'));
     ctx.container.querySelectorAll('.slot').forEach(s => s.remove());
-    ctx.container.querySelectorAll('#snelkaart.droptarget,#snelkaart .matzone.over').forEach(x => x.classList.remove('droptarget', 'over'));
+    ctx.container.querySelectorAll('#snelkaart.droptarget,#snelkaart .matzone.over,#snelkaart .skleeg.over').forEach(x => x.classList.remove('droptarget', 'over'));
   }
   function beginSleep() {
     drag.started = true; document.body.classList.add('dragging'); verbergHover();
@@ -1620,6 +1653,14 @@
     if (sk) {
       const k = data.klussen.find(x => x.id === ui.snel); if (!k) return dropTip(e, '');
       sk.classList.add('droptarget');
+      const ex = t.closest('[data-skextra]');
+      if (ex && (ex.dataset.skextra === 'mens') === (drag.type === 'mw')) {
+        const waarde = (ui.skExtra && ui.skExtra.k === k.id && ui.skExtra[ex.dataset.skextra + ex.dataset.i]) || '';
+        if (!waarde) { drag.target = null; return dropTip(e, ex.dataset.skextra === 'mens' ? 'kies eerst de functie in de keuzelijst' : 'kies eerst de soort materieel', false); }
+        ex.classList.add('over'); drag.target = { kind: 'skextra', id: k.id, soort: ex.dataset.skextra, waarde };
+        const label = ex.dataset.skextra === 'mens' ? waarde : ((data.types.find(x => x.id === waarde) || {}).naam || 'materieel');
+        return dropTip(e, wat + ' telt als ' + label, ctx.canEdit && klusStatus(k) !== 'voorbij');
+      }
       const zone = drag.type === 'mw' ? t.closest('[data-skzone]') : null;
       if (zone) {
         zone.classList.add('over'); drag.target = { kind: 'skmat', id: k.id, mat: zone.dataset.skzone };
@@ -1682,6 +1723,7 @@
       const t = d.target; if (!t) return;
       if (t.kind === 'pool') { if (d.type === 'blok') haalMens(k, d.from); else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
       if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type, d.id); return; }
+      if (t.kind === 'skextra') { const doel = data.klussen.find(x => x.id === t.id); if (doel) behoefteErbij(doel, t.soort, t.waarde, d.id); return; }
       if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id); if (doel) plaatsMensOpMat(doel, d.id, t.mat); return; }
       if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
       if (t.kind === 'track' && d.type === 'vr') { planVoorraad(d.id, t.h); return; }
@@ -1863,6 +1905,7 @@
     container.addEventListener('input', e => { if (e.target && e.target.id === 'poolq') { ui.q = e.target.value; const p = container.querySelector('.pool'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = poolHTML(); const l = tmp.querySelector('.pool-list'), o = container.querySelector('.pool-list'); if (l && o) o.replaceWith(l); } } });
     container.addEventListener('change', e => {
       const t = e.target; if (!t || !t.dataset) return;
+      if (t.dataset.skextrafn) { if (!ui.skExtra || ui.skExtra.k !== ui.snel) ui.skExtra = { k: ui.snel }; ui.skExtra[t.dataset.skextrafn] = t.value; const k = data.klussen.find(x => x.id === ui.snel), sk = ctx.container.querySelector('#snelkaart'); if (k && sk) sk.innerHTML = snelHTML(k); return; }
       if (t.dataset.mpaf) { const klaar = t.checked; memoWijzig(t.dataset.mpaf, m => ctx.request('/api/planning/planbord/memos/' + encodeURIComponent(m.id) + '/klaar', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': m.eTag }, body: JSON.stringify({ klaar }) })); return; }
       if (t.dataset.pbvest) { ui.vest = t.value; ui.sel = null; ui.snel = null; pasVestigingToe(); render(); laadMemos().then(render); return; }
       const dr = ui.drawer;
@@ -2010,6 +2053,7 @@
    * de regels (open plekken, dubbel geboekt, afwezig, certificaten, keuring, bediener, werkbonnen) zijn dezelfde
    * als op het planbord, zodat Overzicht en Planbord hetzelfde tellen. */
   const TGROEP = [['fout', 'Eerst oplossen', 'danger', 'Dubbel geboekt of afwezig: dit klopt nu niet.'], ['open', 'Nog plannen', 'warn', 'Er ontbreken mensen of materieel.'],
+    ['over', 'Overcapaciteit', 'warn', 'Meer mensen of materieel ingepland dan gevraagd: kies in de klus waarvoor.'],
     ['check', 'Controleren', 'k5', 'Certificaten, keuringen en koppelingen.'], ['wb', 'Afronden: werkbonnen', 'k2', 'Alles staat, alleen de werkbonnen nog.'],
     ['vr', 'Werkvoorraad · inplannen als er ruimte is', 'k7', 'Opvulwerk voor klanten zonder vaste datum.'], ['info', 'Ter info', 'k8', 'Gegevens om aan te vullen.']];
   async function overzicht({ request, van, tot }) {
@@ -2050,7 +2094,8 @@
       // open plekken
       const v = vulling(k);
       if (v.open || v.openMat) out.push({ ...base, groep: 'open', tekst: `${v.open + v.openMat} plek${v.open + v.openMat > 1 ? 'ken' : ''} open`, sub: nogNodig(v).join(', '), acties: [['Invullen', 'klus', 'primary']] });
-      else if (!k.medewerkers.length && !k.inhuur.length && !v.nodig) out.push({ ...base, groep: 'open', tekst: 'Nog niemand ingepland', sub: 'losse klus zonder medewerker', acties: [['Openen', 'klus', 'primary']] });
+      if (v.extra || v.extraMat) out.push({ ...base, groep: 'over', tekst: [v.extra ? `${v.extra} ${v.extra === 1 ? 'mens' : 'mensen'} meer dan gevraagd (${v.gepland}/${v.nodig})` : '', v.extraMat ? `${v.extraMat} materieel meer dan gevraagd (${v.geplandMat}/${v.nodigMat})` : ''].filter(Boolean).join(' · '), sub: 'kies in de klus voor welke functie of welk materieel', acties: [['Klus openen', 'klus', 'primary']] });
+      if (!(v.open || v.openMat) && !k.medewerkers.length && !k.inhuur.length && !v.nodig) out.push({ ...base, groep: 'open', tekst: 'Nog niemand ingepland', sub: 'losse klus zonder medewerker', acties: [['Openen', 'klus', 'primary']] });
       // certificaten en keuringen
       for (const m of k.medewerkers) {
         const mw = data.mw.find(x => x.id === m); if (!mw) continue;
@@ -2095,7 +2140,7 @@
   async function tePlannen({ request, van, tot }) {
     const orders = await request('/api/planning/planbord?from=' + van + '&to=' + tot);
     return maakKlussen(orders || []).filter(k => k.datum >= van && k.datum <= tot && klusStatus(k) !== 'voorbij')
-      .filter(k => { const v = vulling(k); return (!k.medewerkers.length && !k.inhuur.length) || v.open > 0 || v.openMat > 0; }).length;
+      .filter(k => { const v = vulling(k); return (!k.medewerkers.length && !k.inhuur.length) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; }).length;
   }
   window.VsvkPlanbord = {
     open,
