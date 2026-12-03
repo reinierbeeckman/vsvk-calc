@@ -454,7 +454,7 @@
         return `<div class="wtijdlijn" style="${cols}">
         <div class="wbalk"><div class="reis">${T.rh ? 'reis · ' + Math.round(T.rh * 60) + ' min' : 'geen reis'}</div><div class="werk"><b class="wgrip l" data-grip="heen" role="slider" tabindex="0" aria-label="Reistijd heen" aria-valuemin="0" aria-valuemax="600" aria-valuenow="${Math.round(T.rh * 60)}" title="Sleep om de reistijd heen aan te passen (pijltjes: ±5 min)"></b><b class="wgrip r" data-grip="terug" role="slider" tabindex="0" aria-label="Reistijd terug" aria-valuemin="0" aria-valuemax="600" aria-valuenow="${Math.round(T.rt * 60)}" title="Sleep om de reistijd terug aan te passen (pijltjes: ±5 min)"></b><span>op locatie · ${hm(T.werk)} u${nacht ? ' · ☾ nacht' : ''}</span>${pz ? `<i style="width:${Math.max(2, pz / werkU * 100)}%" title="Pauze ${Math.round(pz * 60)} min">${pz * 60 >= 20 ? "pauze" : ""}</i>` : ''}</div><div class="reis">${T.rt ? 'reis · ' + Math.round(T.rt * 60) + ' min' : 'geen reis'}</div></div>
         <div class="wticks"><div><span class="tk"><small>Vertrek VSVK</small><b class="num">${tijdD(T.vertrek)}</b></span></div>
-          <div><label class="tk"><small>Start op locatie *</small>${tijdIn('w_aanwezig', T.aanwezig, 'data-wt="aanwezig"')}</label><label class="tk"><small>Werktijd</small><input id="w_werkuren" data-wt="werkuren" class="num" value="${hm(T.werk)}" inputmode="numeric" placeholder="8:00"></label><label class="tk"><small>Eind op locatie</small>${tijdIn('w_eindloc', T.eindLoc, 'data-wt="eindloc"')}</label></div>
+          <div><label class="tk"><small>Start op locatie *</small>${tijdIn('w_aanwezig', T.aanwezig, 'data-wt="aanwezig"')}</label><label class="tk"><small>Werktijd</small><span class="tijdbox"><input id="w_werkuren" data-wt="werkuren" data-duur="1" class="tijdin num" value="${hm(T.werk)}" inputmode="numeric" autocomplete="off" placeholder="8:00" title="Typ bijv. 8, 8:30 of 830 · of kies met ▾"><button type="button" class="tijdpijl" data-tijdvoor="w_werkuren" tabindex="-1" aria-label="Kies een werktijd uit de lijst">▾</button></span></label><label class="tk"><small>Eind op locatie</small>${tijdIn('w_eindloc', T.eindLoc, 'data-wt="eindloc"')}</label></div>
           <div><span class="tk"><small>Terug VSVK</small><b class="num">${tijdD(T.terug)}</b></span></div></div></div>`;
       })()}
       <div class="wonder"><span class="wreis"><label>Reis heen<input type="number" id="w_reisheen" data-wt="reisheen" class="num" min="0" max="600" step="5" value="${Math.round(T.rh * 60)}"></label><label>terug<input type="number" id="w_reisterug" data-wt="reisterug" class="num" min="0" max="600" step="5" value="${Math.round(T.rt * 60)}"></label><label>pauze<input type="number" id="w_pauze" data-w="pauze" data-num="1" class="num" min="0" max="240" step="5" value="${pauze}"></label><span class="hint">min${w._reisHand ? ' · reistijd zelf aangepast' : w._reisBron ? ' · reistijd: ' + esc(w._reisBron) : ''}</span></span>
@@ -816,15 +816,20 @@
   function sluitTijdPop() { if (tijdPop) { tijdPop.remove(); tijdPop = null; } }
   function openTijdPop(inp) {
     sluitTijdPop(); if (!inp || inp.disabled) return;
-    const cur = leesTijd(inp.value), r = inp.closest('.tijdbox').getBoundingClientRect();
+    const duur = !!inp.dataset.duur, r = inp.closest('.tijdbox').getBoundingClientRect();
+    const cur = duur ? wTijden(ui.edit || {}).werk : leesTijd(inp.value);
     const node = document.createElement('div'); node.className = 'tijdpop'; node.setAttribute('role', 'listbox');
-    node.innerHTML = Array.from({ length: 96 }, (_, i) => i / 4).map(t => `<button type="button" role="option" data-tkeuze="${t}" class="${!isNaN(cur) && Math.abs(t - cur) < .01 ? 'on' : ''} ${t === 6 || t === 18 ? 'grens' : ''}">${tijd(t)}</button>`).join('');
+    // werktijd is een duur (0:15 – 24:00), start en eind zijn kloktijden
+    const waarden = duur ? Array.from({ length: 96 }, (_, i) => (i + 1) / 4) : Array.from({ length: 96 }, (_, i) => i / 4);
+    node.innerHTML = waarden.map(t => `<button type="button" role="option" data-tkeuze="${t}" class="${!isNaN(cur) && Math.abs(t - cur) < .01 ? 'on' : ''} ${duur ? (t === 8 || t === 12 ? 'grens' : '') : (t === 6 || t === 18 ? 'grens' : '')}">${duur ? hm(t) : tijd(t)}</button>`).join('');
     const h = Math.min(260, window.innerHeight - 20); let top = r.bottom + 2; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 2);
     Object.assign(node.style, { left: Math.max(8, Math.min(r.left, window.innerWidth - r.width - 8)) + 'px', top: top + 'px', width: Math.max(r.width, 110) + 'px', maxHeight: h + 'px' });
     (ctx && ctx.container || document.body).append(node); tijdPop = node; node._inp = inp; // binnen het paneel, zodat de opmaak (#werkopdrachten-panel .tijdpop) geldt
-    const doel = node.querySelector('.on') || node.querySelector('[data-tkeuze="7"]'); if (doel) node.scrollTop = doel.offsetTop - h / 2 + 16;
+    const doel = node.querySelector('.on') || node.querySelector(`[data-tkeuze="${duur ? 8 : 7}"]`); if (doel) node.scrollTop = doel.offsetTop - h / 2 + 16;
     node.addEventListener('mousedown', e => e.preventDefault());
-    node.addEventListener('click', e => { const b = e.target.closest('[data-tkeuze]'); if (!b) return; const i = node._inp; i.value = tijd(+b.dataset.tkeuze); sluitTijdPop(); i.dispatchEvent(new Event('change', { bubbles: true })); });
+    node.addEventListener('click', e => { const b = e.target.closest('[data-tkeuze]'); if (!b) return; const i = node._inp;
+      if (i.dataset.duur) { const w = ui.edit; sluitTijdPop(); if (w) { const T = wTijden(w); w.aanwezig = T.aanwezig; w.reisHeen = T.rh; w.reisTerug = T.rt; w.werkuren = +b.dataset.tkeuze; render(); } return; }
+      i.value = tijd(+b.dataset.tkeuze); sluitTijdPop(); i.dispatchEvent(new Event('change', { bubbles: true })); });
   }
 
   /* ---------- koppelen aan de pagina ---------- */
