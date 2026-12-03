@@ -530,44 +530,6 @@ test('afwijkend klanttarief is tekstueel invoerbaar met een decimale komma', asy
   assert.equal(save.disabled, true);
 });
 
-test('standaardtarief kan per regel worden gewijzigd en conflicten behouden de invoer', async () => {
-  let writes = 0;
-  const view = setup(async () => ({}), {
-    '/bff/user': { permissions: { canManageSettings: true } },
-    '/api/planning/tarieven': [{ standaardTariefId: 2, functieId: 1, functie: 'Grondwerker', actief: true, prijs: 50, eenheid: 'uur' }],
-    '/api/planning/tarieven/2/prijs': options => {
-      if (options?.method === 'PUT') { writes++; return writes === 1 ? { status: 412 } : { prijs: 55, eTag: '"3"' }; }
-      return writes ? { prijs: 60, eTag: '"2"' } : { prijs: 50, eTag: '"1"' };
-    }
-  });
-  await flush(); view.lists.find(element => element.dataset.list === 'tarieven').click(); await flush();
-  let nodes = descendants(view.elements.body);
-  assert.equal(nodes.some(element => element.tagName === 'INPUT'), false);
-  nodes.find(element => element.attributes['aria-label'] === 'Tarief Grondwerker wijzigen').click(); await flush();
-  nodes = descendants(view.elements.body);
-  let input = nodes.find(element => element.attributes['aria-label'] === 'Prijs Grondwerker');
-  assert.equal(nodes.some(element => element.textContent === 'Openen'), false);
-  assert.equal(nodes.find(element => element.textContent === 'Opslaan').disabled, true);
-  input.value = '55'; input.events.input();
-  assert.equal(nodes.find(element => element.textContent === 'Opslaan').disabled, false);
-  view.lists.find(element => element.dataset.list === 'klanten').click(); await flush();
-  view.lists.find(element => element.dataset.list === 'tarieven').click(); await flush();
-  nodes = descendants(view.elements.body);
-  assert.equal(nodes.find(element => element.attributes['aria-label'] === 'Prijs Grondwerker').value, '55');
-  await nodes.find(element => element.textContent === 'Opslaan').events.click();
-  nodes = descendants(view.elements.body);
-  input = nodes.find(element => element.attributes['aria-label'] === 'Prijs Grondwerker');
-  assert.equal(input.value, '55');
-  assert.match(view.elements.body.textContent, /60,00/);
-  assert.equal(writes, 1);
-  nodes.find(element => element.textContent === 'Mijn wijziging opnieuw toepassen').click();
-  nodes = descendants(view.elements.body);
-  await nodes.find(element => element.textContent === 'Opslaan').events.click();
-  assert.equal(writes, 2);
-  assert.equal(view.requestDetails.filter(entry => entry.options?.method === 'PUT')[1].options.headers['If-Match'], '"2"');
-  assert.equal(descendants(view.elements.body).some(element => element.textContent === 'Openen'), true);
-});
-
 test('bij een conflict blijven wijzigingen staan en is opnieuw toepassen expliciet', async () => {
   let reads = 0;
   let writes = 0;

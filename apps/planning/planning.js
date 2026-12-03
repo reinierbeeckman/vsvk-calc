@@ -36,13 +36,11 @@
     /* Lijsten: toevoegen en wijzigen mag met Bewerken op Lijsten › <lijst>; met Bekijken alleen lezen. */
     const lijstBewerken = list => magBewerken('l.' + list);
     let canUpdateEmployeeStatus = false;
-    let canUpdateStandardPrice = false;
     let rechtenGeladen = null;
     mijnRechten.then(rechten => {
       rechtenGeladen = rechten;
       if (!rechten) planningPermissionsFailed = true;
       canUpdateEmployeeStatus = recht(rechten, 'l.medewerkers') === 'bewerk';
-      canUpdateStandardPrice = recht(rechten, 'l.tarieven') === 'bewerk';
       render();
     });
     const workOrderPermissions = magBewerken('wk.wo');
@@ -113,10 +111,7 @@
     const statusConflicts = new Map();
     const saving = new Set();
     const countVersions = new Map();
-    const priceDrafts = new Map();
-    const priceLoading = new Set();
-    const priceDirty = draft => draft.value.trim() !== '' && Number(draft.value.replace(',', '.')) !== draft.baseline || draft.value.trim() === '';
-    window.addEventListener('beforeunload', event => { if (drafts.size || customerRatesDirty || detailDraft?.dirty || [...priceDrafts.values()].some(priceDirty)) { event.preventDefault(); event.returnValue = ''; } });
+    window.addEventListener('beforeunload', event => { if (drafts.size || customerRatesDirty || detailDraft?.dirty) { event.preventDefault(); event.returnValue = ''; } });
     async function request(path, options) {
       const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options });
       if (!response.ok) {
@@ -381,7 +376,6 @@
         if (item.actief === false) row.classList.add('off');
         for (const [label, field] of definition.columns) {
           if (current === 'medewerkers' && field === 'actief') { statusCell(row, item); continue; }
-          if (current === 'tarieven' && field === 'prijs' && priceDrafts.has(item.standaardTariefId)) { priceCell(row, item); continue; }
           if (typeof item[field] === 'boolean') { row.insertCell().append(switchControl(item[field], label + ' ' + (item.bedrijfsnaam || item.naam || definition.singular), true)); continue; }
           if (field === 'skills') {
             const container = row.insertCell();
@@ -390,90 +384,9 @@
           } else cell(row, displayValue(item, field));
         }
         const action = row.insertCell();
-        if (current !== 'tarieven' || !priceDrafts.has(item.standaardTariefId)) {
-          const open = document.createElement('button'); open.type = 'button'; open.className = 'btn sm'; open.textContent = 'Openen'; open.addEventListener('click', () => openDetail(current, item)); action.append(open);
-        }
-        if (current === 'tarieven' && canUpdateStandardPrice) priceActions(action, item);
+        const open = document.createElement('button'); open.type = 'button'; open.className = 'btn sm'; open.textContent = 'Openen'; open.addEventListener('click', () => openDetail(current, item)); action.append(open);
       }
       const empty = document.querySelector('#empty'); empty.hidden = loading || !!filtered.length || !!message.textContent; empty.textContent = rows.length ? 'Niets gevonden.' : 'Geen gegevens gevonden.';
-    }
-    function priceCell(row, item) {
-      const draft = priceDrafts.get(item.standaardTariefId);
-      const container = row.insertCell(); container.className = 'standard-price-cell';
-      const input = document.createElement('input'); input.type = 'text'; input.inputMode = 'decimal';
-      input.value = draft.value; input.disabled = draft.saving; input.setAttribute('aria-label', 'Prijs ' + item.functie);
-      input.addEventListener('input', () => {
-        draft.value = input.value;
-        if (draft.updateActions) draft.updateActions();
-      });
-      container.append(input);
-    }
-    function priceActions(container, item) {
-      container.className = 'standard-price-actions';
-      const id = item.standaardTariefId;
-      const draft = priceDrafts.get(id);
-      if (!draft) {
-        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'btn sm standard-price-edit';
-        edit.textContent = '✎'; edit.title = 'Tarief wijzigen'; edit.setAttribute('aria-label', 'Tarief ' + item.functie + ' wijzigen');
-        edit.disabled = priceLoading.has(id); edit.addEventListener('click', () => editPrice(item)); container.append(edit); return;
-      }
-      const save = document.createElement('button'); save.type = 'button'; save.className = 'btn sm standard-price-save'; save.textContent = 'Opslaan';
-      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn sm'; cancel.textContent = 'Annuleren'; cancel.disabled = draft.saving;
-      cancel.addEventListener('click', () => { priceDrafts.delete(id); render(); });
-      const notice = document.createElement('small'); notice.setAttribute('role', 'status'); notice.textContent = draft.notice || '';
-      draft.updateActions = () => { save.disabled = !priceDirty(draft) || draft.saving || !!draft.conflict; };
-      draft.updateActions(); save.addEventListener('click', () => savePrice(item)); container.append(save, cancel, notice);
-      if (draft.conflict && !draft.conflict.unavailable) {
-        const reapply = document.createElement('button'); reapply.type = 'button'; reapply.className = 'btn sm'; reapply.textContent = 'Mijn wijziging opnieuw toepassen';
-        reapply.addEventListener('click', () => { draft.baseline = draft.conflict.prijs; draft.eTag = draft.conflict.eTag; draft.conflict = null; draft.notice = 'Controleer je wijziging en sla opnieuw op.'; render(); });
-        container.append(reapply);
-      } else if (draft.conflict) {
-        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'btn sm'; retry.textContent = 'Nieuwste prijs ophalen';
-        retry.disabled = draft.saving; retry.addEventListener('click', () => refreshPriceConflict(item, draft)); container.append(retry);
-      }
-    }
-    async function refreshPriceConflict(item, draft) {
-      draft.saving = true; render(); const finishLoading = window.VsvkLoading.begin();
-      try {
-        draft.conflict = await request('/api/planning/tarieven/' + encodeURIComponent(item.standaardTariefId) + '/prijs');
-        draft.notice = 'Dit tarief is door iemand anders gewijzigd. Nieuwste prijs: ' + formatPrice(draft.conflict.prijs) + '. Jouw prijs: ' + draft.value + '.';
-      } catch (error) { draft.conflict = { unavailable: true }; draft.notice = 'Nieuwste prijs ophalen mislukt. Je invoer blijft behouden; probeer opnieuw.'; }
-      finally { draft.saving = false; finishLoading(); render(); }
-    }
-    async function editPrice(item) {
-      const id = item.standaardTariefId;
-      priceLoading.add(id); render(); const finishLoading = window.VsvkLoading.begin();
-      try {
-        const price = await request('/api/planning/tarieven/' + encodeURIComponent(id) + '/prijs');
-        priceDrafts.set(id, { value: String(price.prijs), baseline: price.prijs, eTag: price.eTag });
-        updatePrice(item, price.prijs);
-      } catch (error) { message.textContent = 'Tarief ophalen mislukt: ' + error.message; }
-      finally { priceLoading.delete(id); finishLoading(); render(); }
-    }
-    function updatePrice(item, price) {
-      item.prijs = price;
-      if (current === 'tarieven') {
-        const visible = rows.find(rate => rate.standaardTariefId === item.standaardTariefId);
-        if (visible) visible.prijs = price;
-      }
-    }
-    async function savePrice(item) {
-      const id = item.standaardTariefId; const draft = priceDrafts.get(id);
-      const value = draft.value.trim().replace(',', '.');
-      if (!/^\d+(?:\.\d{1,2})?$/.test(value) || Number(value) >= 100000000) { draft.notice = 'Vul een geldig tarief in met maximaal twee decimalen.'; render(); return; }
-      draft.saving = true; draft.notice = ''; render(); const finishLoading = window.VsvkLoading.begin();
-      try {
-        const saved = await request('/api/planning/tarieven/' + encodeURIComponent(id) + '/prijs', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': draft.eTag }, body: JSON.stringify({ prijs: Number(value) }) });
-        updatePrice(item, saved.prijs); priceDrafts.delete(id);
-      } catch (error) {
-        if (error.status === 412) {
-          draft.notice = 'Dit tarief is door iemand anders gewijzigd. Je invoer is behouden.';
-          try {
-            draft.conflict = await request('/api/planning/tarieven/' + encodeURIComponent(id) + '/prijs');
-            draft.notice += ' Nieuwste prijs: ' + formatPrice(draft.conflict.prijs) + '. Jouw prijs: ' + draft.value + '.';
-          } catch (refreshError) { draft.notice += ' Nieuwste prijs ophalen mislukt; probeer opnieuw.'; draft.conflict = { unavailable: true }; }
-        } else draft.notice = 'Opslaan mislukt: ' + error.message;
-      } finally { draft.saving = false; finishLoading(); render(); }
     }
     function statusCell(row, item) {
       const container = row.insertCell(); container.className = 'status-cell';
