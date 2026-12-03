@@ -424,7 +424,11 @@
   const jobIn = (order, id) => (order.klussen || []).find(j => j.id === id);
 
   /* afwezig (ziek, verlof, training, onderhoud …) op die dag: niet inplannen */
-  function afwezigTekst(id, d) { const a = afwOp(id, d)[0]; return a ? (data.mat.some(t => t.id === id) || data.alleMat.some(t => t.id === id) ? matNaam(id) : mwNaam(id)) + ' is ' + (a.type ? a.type.toLowerCase() : 'afwezig') + ' en kan niet worden ingepland.' : ''; }
+  function afwezigTekst(id, d) {
+    const a = afwOp(id, d)[0]; if (!a) return '';
+    const mat = data.alleMat.some(t => t.id === id), reden = a.type ? ' (' + a.type + ')' : '';
+    return (mat ? matNaam(id) + ' is niet beschikbaar' : mwNaam(id) + ' is afwezig') + reden + ' en kan niet worden ingepland.';
+  }
   function plaatsMens(k, mwId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
@@ -1028,12 +1032,14 @@
     const chip = m => `<span class="mwchip ${ui.pick === m ? 'pick-on' : ''} ${m === ui.snelMw ? 'mijn' : ''}" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(m)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">⋮⋮</i>${esc(mwNaam(m))}${aant(m) ? `<small>${aant(m)}</small>` : ''}${kan ? `<button type="button" class="x" data-skweg-mw="${esc(m)}" aria-label="${esc(mwNaam(m))} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span>`;
     const rijen = k.materieel.map(x => `<div class="skrow"><span class="skmat"><b>${esc(x.naam)}</b>${kan ? `<button type="button" class="x" data-skweg-mat="${esc(x.id)}" aria-label="${esc(x.naam)} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span><div class="matzone ${x.mw ? 'vol' : ''} ${ui.pick ? 'wacht' : ''}" ${kan ? `data-skzone="${esc(x.id)}" role="button" tabindex="0"` : ''} aria-label="Medewerker voor ${esc(x.naam)}">${x.mw ? `<span class="mwchip in" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(x.mw)}">${esc(mwNaam(x.mw))}${kan ? `<button type="button" class="x" data-sklos="${esc(x.id)}" aria-label="Loskoppelen">✕</button>` : ''}</span>` : `<span class="leegz">${ui.pick ? 'klik om ' + esc(mwNaam(ui.pick).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div></div>`).join('');
     const nog = nogNodig(v);
+    // lege plekken als vakjes waar je naartoe kunt slepen (per behoefte nog open)
+    const plekMens = kan ? v.mensen.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<span class="skleeg mens" title="Sleep een medewerker hierheen">+ ${esc(lijnNaam(x.line))}</span>`)).join('') : '';
+    const plekMat = kan ? v.materieel.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<div class="skrow"><span class="skmat"><b class="leegnaam">${esc(matLijnNaam(x.line))}</b></span><span class="skleeg mat" title="Sleep materieel hierheen">+ sleep materieel hierheen</span></div>`)).join('') : '';
     return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
         ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open ? 'mis' : 'ok'}">P ${v.nodig - v.open}/${v.nodig}</span><span class="${v.openMat ? 'mis' : 'ok'}">M ${v.nodigMat - v.openMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
-        <h4>Ploeg</h4><div class="skploeg">${k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}</span>`).join('') || '<span class="hint">Nog niemand ingepland</span>'}</div>
-        <h4>Koppel medewerker aan materieel</h4>${rijen || '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>'}
-        ${kan ? '<p class="hint skdrop">Sleep mensen of materieel uit de lijst links op deze kaart. Een medewerker op een materieelstuk wordt meteen de bediener.</p>' : ''}
+        <h4>Ploeg</h4><div class="skploeg">${(k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}</span>`).join('') + plekMens) || (kan ? '<span class="skleeg mens">+ sleep een medewerker hierheen</span>' : '<span class="hint">Nog niemand ingepland</span>')}</div>
+        <h4>Koppel medewerker aan materieel</h4>${(rijen + plekMat) || (kan ? '<div class="skrow"><span class="skmat"><b class="leegnaam">Materieel</b></span><span class="skleeg mat">+ sleep materieel hierheen</span></div>' : '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>')}
       </div>
       ${skMorgenHTML(k)}
       <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && k.medewerkers.length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
@@ -1502,6 +1508,7 @@
     if (['blok', 'matblok', 'artblok'].includes(drag.type)) { g = drag.el.cloneNode(true); g.style.position = 'fixed'; g.style.left = ''; g.style.top = ''; g.style.width = drag.el.offsetWidth + 'px'; g.classList.add('dragghost'); drag.el.classList.add('dim'); drag.k = data.klussen.find(x => x.id === drag.id); }
     else { g = document.createElement('div'); g.className = 'dragghost chipg'; g.textContent = ghostTekst(drag); }
     ctx.container.appendChild(g); drag.ghost = g;
+    const sk = ui.snel && ctx.container.querySelector('#snelkaart'); if (sk) sk.classList.toggle('sleept-mw', drag.type === 'mw'), sk.classList.toggle('sleept-mat', drag.type === 'mat');
   }
   function beweeg(e) {
     if (drag.type === 'resize') {
@@ -1563,7 +1570,7 @@
     dropTip(e, ['mw', 'mat', 'art', 'ploeg'].includes(drag.type) ? 'Sleep ' + wat + ' op een klus' : drag.type === 'blok' ? 'Sleep naar de lijst links of in Opdrachten vandaag' : 'Sleep naar een rij in het planbord', false);
   }
   function eindSleep(e, commit) {
-    const d = drag; dropTip(e, ''); drag = null; document.body.classList.remove('dragging'); wisHover(); ui.sleepEinde = Date.now();
+    const d = drag; dropTip(e, ''); drag = null; document.body.classList.remove('dragging'); wisHover(); ui.sleepEinde = Date.now(); ctx.container.querySelectorAll('#snelkaart').forEach(x => x.classList.remove('sleept-mw', 'sleept-mat'));
     if (d.ghost) d.ghost.remove(); if (d.el) d.el.classList.remove('dim');
     if (commit && ctx.canEdit) {
       const k = d.k;
