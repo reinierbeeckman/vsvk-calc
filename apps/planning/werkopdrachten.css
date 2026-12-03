@@ -484,3 +484,12 @@
 #werkopdrachten-panel .wuren small{color:var(--muted);font-size:12.5px}
 @media (max-width:760px){#werkopdrachten-panel .wticks>div:nth-child(2){flex-wrap:wrap;justify-content:center}#werkopdrachten-panel .wdatum .wsp{display:none}}
 #werkopdrachten-panel .wreis input{font-size:14px;text-align:center}
+/* versleepbare oranje lijnen (reistijd heen/terug) */
+#werkopdrachten-panel .wbalk .werk{overflow:visible}
+#werkopdrachten-panel .wbalk .wgrip{position:absolute;top:-4px;bottom:-4px;width:14px;z-index:3;cursor:ew-resize;touch-action:none;display:block}
+#werkopdrachten-panel .wbalk .wgrip.l{left:-9px}
+#werkopdrachten-panel .wbalk .wgrip.r{right:-9px}
+#werkopdrachten-panel .wbalk .wgrip::after{content:"";position:absolute;left:5px;top:50%;width:4px;height:18px;margin-top:-9px;background:var(--signal);box-shadow:0 0 0 2px var(--surface);border-radius:1px;opacity:0;transition:opacity .12s}
+#werkopdrachten-panel .wbalk:hover .wgrip::after,#werkopdrachten-panel .wbalk .wgrip:focus-visible::after,#werkopdrachten-panel .wbalk .wgrip.sleep::after{opacity:1}
+#werkopdrachten-panel .wbalk .wgrip:focus-visible{outline:2px solid var(--signal);outline-offset:0}
+body.wsleept,body.wsleept *{cursor:ew-resize!important;user-select:none!important}
