@@ -754,3 +754,21 @@ create table if not exists werkopdracht_behoeften (
   sorteervolgorde integer not null default 0
 );
 create index if not exists ix_werkopdracht_behoeften_wo on werkopdracht_behoeften(werkopdracht_id);
+
+-- Memo's op het planbord: aantekeningen per plandag (per vestiging). Open memo's van eerdere dagen blijven zichtbaar
+-- tot ze zijn afgevinkt.
+create table if not exists planbord_memos (
+  id uuid primary key default gen_random_uuid(),
+  datum date not null,
+  vestiging_id uuid references vestigingen(id) on delete set null,
+  tekst varchar(1000) not null check (length(btrim(tekst)) > 0),
+  werkopdracht_id uuid references werkopdrachten(id) on delete set null,
+  aangemaakt_door varchar(255),
+  aangemaakt_op timestamptz not null default now(),
+  klaar boolean not null default false,
+  klaar_op timestamptz,
+  klaar_door varchar(255),
+  version bigint not null default 1
+);
+create index if not exists ix_planbord_memos_datum on planbord_memos(datum);
+create index if not exists ix_planbord_memos_open on planbord_memos(klaar, datum);

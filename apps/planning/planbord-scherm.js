@@ -59,7 +59,7 @@
     toon: 'alle', dicht: {}, max: null, uitleg: false, pool: lees('vsvk-pb-pool', 'medewerkers'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
     plEdit: null, plDel: null, oc: null, drawer: null, vest: null
   };
-  const data = { klussen: [], orders: new Map(), mw: [], mat: [], voorraad: [], alleVoorraad: [], vestigingen: [], mijnVest: null, alleKlussen: [], alleMw: [], alleMat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
+  const data = { memos: [], memoFout: '', klussen: [], orders: new Map(), mw: [], mat: [], voorraad: [], alleVoorraad: [], vestigingen: [], mijnVest: null, alleKlussen: [], alleMw: [], alleMat: [], types: [], klanten: [], artikelen: [], inhuur: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
   let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null, recalcTimer = null;
 
   const PBA = () => ui.nacht ? 12 : 0, PBE = () => ui.nacht ? 36 : 30, PBN = () => PBE() - PBA();
@@ -363,7 +363,8 @@
         ctx.request('/api/planning/planbord/werkvoorraad').catch(() => []),
         laadRefs(),
         laadTeam(),
-        laadBeschikbaarheid(van, tot)
+        laadBeschikbaarheid(van, tot),
+        laadMemos()
       ]);
       if (seq !== loadSeq) return;
       data.van = van; data.tot = tot;
@@ -402,6 +403,49 @@
     if (data.vestigingen.length < 2) return '';
     const v = vestKeuze();
     return `${ctx && ctx.andereVest && ctx.basisEdit ? '<span class="pastchip" title="Wijzigen kan alleen op je eigen vestiging">Andere vestiging · alleen bekijken</span>' : ''}<label class="pbvest" title="Welke vestiging het planbord toont"><span class="sr">Vestiging</span><select data-pbvest="1" aria-label="Vestiging">${data.vestigingen.map(x => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.naam)}${x.id === data.mijnVest ? ' (eigen)' : ''}</option>`).join('')}<option value="alle" ${v === 'alle' ? 'selected' : ''}>Alle vestigingen</option></select></label>`;
+  }
+
+  /* ---------- memo's per plandag (1-op-1 prototype): open memo's blijven staan tot ze zijn afgevinkt ---------- */
+  async function laadMemos() {
+    const v = vestKeuze(), q = '/api/planning/planbord/memos?datum=' + ui.datum + (v && v !== 'alle' ? '&vestigingId=' + encodeURIComponent(v) : '');
+    try { data.memos = await ctx.request(q) || []; data.memoFout = ''; } catch (error) { data.memos = []; data.memoFout = error.status === 403 ? 'Geen rechten om memo’s te zien.' : 'Memo’s laden mislukt.'; }
+  }
+  function memoKnopHTML(d) {
+    const n = data.memos.filter(m => !m.klaar && m.datum === d).length, laat = data.memos.filter(m => !m.klaar && m.datum < d && d === vandaag()).length;
+    return `<button type="button" class="memoknop ${n || laat ? 'heeft' : ''}" id="memoknop" data-act="memo" aria-expanded="${!!ui.memoOpen}" title="Aantekeningen voor deze dag">📝 Memo <b>${n}</b>${laat ? `<i title="${laat} open van eerdere dagen">+${laat}</i>` : ''}</button>`;
+  }
+  function memoRijHTML(m) {
+    const eerder = !m.klaar && m.datum < ui.datum, kan = ctx.canEdit;
+    return `<label class="mpm ${m.klaar ? 'klaar' : ''} ${eerder ? 'laat' : ''}"><input type="checkbox" data-mpaf="${esc(m.id)}" ${m.klaar ? 'checked' : ''} ${kan ? '' : 'disabled'} aria-label="${m.klaar ? 'Weer openzetten' : 'Niet meer van toepassing'}"><span class="mptx">${esc(m.tekst)}<small>${[eerder ? 'van ' + datumKort(m.datum) : '', m.werkopdrachtNummer || '', m.aangemaaktDoor || '', m.klaar && m.klaarDoor ? 'afgevinkt door ' + m.klaarDoor : ''].filter(Boolean).map(esc).join(' · ')}</small></span>${kan ? `<button type="button" class="mpx" data-mpdel="${esc(m.id)}" aria-label="Verwijderen" title="Verwijderen">✕</button>` : '<span></span>'}</label>`;
+  }
+  function memoPaneelHTML() {
+    if (!ui.memoOpen) return '<aside id="memopaneel" aria-label="Memo" hidden></aside>';
+    const open = data.memos.filter(m => !m.klaar && m.datum <= ui.datum).sort((a, b) => a.datum.localeCompare(b.datum) || String(a.aangemaaktOp).localeCompare(String(b.aangemaaktOp)));
+    const klaar = data.memos.filter(m => m.klaar && m.datum === ui.datum);
+    return `<aside id="memopaneel" aria-label="Memo"><div class="mpkop"><b>📝 Memo <span>${esc(dagVol(ui.datum))}</span></b><button type="button" class="btn ghost sm" data-act="memo" aria-label="Sluiten">✕</button></div>
+      ${ctx.canEdit ? `<div class="mpnieuw"><input id="mp_tekst" autocomplete="off" maxlength="1000" placeholder="Opmerking typen…" aria-label="Nieuwe opmerking" value="${esc(ui.memoConcept || '')}"><button type="button" class="btn sm" data-act="memoplus">+ Toevoegen</button></div>` : ''}
+      <div class="mplijst" id="mp_lijst">${data.memoFout ? `<div class="mpleeg">${esc(data.memoFout)}</div>` : open.length ? open.map(memoRijHTML).join('') : '<div class="mpleeg">Geen openstaande opmerkingen.</div>'}
+      ${klaar.length ? `<details class="mpklaar" ${ui.memoKlaarOpen ? 'open' : ''}><summary>Afgevinkt (${klaar.length})</summary>${klaar.map(memoRijHTML).join('')}</details>` : ''}</div></aside>`;
+  }
+  function memoPlaats() {
+    const mp = ctx.container.querySelector('#memopaneel'), bar = ctx.container.querySelector('.pbar'); if (!mp || mp.hidden || !bar) return;
+    const top = Math.max(8, bar.getBoundingClientRect().bottom + 6); mp.style.top = top + 'px'; mp.style.maxHeight = `calc(100vh - ${Math.round(top) + 12}px)`;
+  }
+  async function memoToevoegen() {
+    const inp = ctx.container.querySelector('#mp_tekst'), t = (inp && inp.value || '').trim(); if (!t) { if (inp) inp.focus(); return; }
+    if (!ctx.canEdit) return toast(geenRecht(), true);
+    const v = vestKeuze();
+    try {
+      await ctx.request('/api/planning/planbord/memos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datum: ui.datum, tekst: t, vestigingId: v && v !== 'alle' ? v : null }) });
+      ui.memoConcept = ''; await laadMemos(); render(); const n = ctx.container.querySelector('#mp_tekst'); if (n) n.focus();
+    } catch (error) { toast('Memo opslaan mislukt: ' + error.message, true); }
+  }
+  async function memoWijzig(id, verander) {
+    const m = data.memos.find(x => x.id === id); if (!m) return;
+    if (!ctx.canEdit) { toast(geenRecht(), true); render(); return; }
+    try { await verander(m); }
+    catch (error) { toast(error.status === 412 ? 'Deze memo is intussen door iemand anders gewijzigd. De lijst is ververst.' : 'Memo bijwerken mislukt: ' + error.message, true); }
+    await laadMemos(); render();
   }
 
   // Afwezigheid (ziek, verlof, onderhoud …) en materieelgegevens voor de uitgeblokte rijen en de hoverkaarten.
@@ -965,7 +1009,7 @@
           <span class="${stats.nConf ? 'bad' : ''}"><b>${stats.nConf}</b>conflict${stats.nConf === 1 ? '' : 'en'}</span>
           <button type="button" class="pstat-wb" data-act="toonwb" title="Naar de werkbonnen van deze dag"><b>${stats.nWb}</b>werkbon${stats.nWb === 1 ? '' : 'nen'}</button>
         </div><div class="pacties">
-          <button type="button" class="memoknop" disabled title="Memo's zijn nog niet beschikbaar">📝 Memo <b>0</b></button>
+          ${memoKnopHTML(d)}
           ${ocKnopHTML(d)}
         </div></div>
       </div>
@@ -1511,11 +1555,12 @@
     const poolList = ctx.container.querySelector('.pool-list'), pst = poolList ? poolList.scrollTop : 0;
     const ocBody = ctx.container.querySelector('.ocmodal .mbody'), ocst = ocBody ? ocBody.scrollTop : 0;
     ctx.container.style.setProperty('--hw', HW() + 'px'); ctx.container.style.setProperty('--lane', LN() + 'px'); ctx.container.style.setProperty('--mlane', MLN() + 'px');
-    ctx.container.innerHTML = `<div class="${ui.compact ? 'compact' : ''}">${paginaHTML()}<div id="hkaart" role="tooltip" hidden></div><div id="snelkaart" role="dialog" aria-label="Klus snel koppelen" hidden></div><div class="kw-overlay"></div>${ocVensterHTML()}</div>`;
+    ctx.container.innerHTML = `<div class="${ui.compact ? 'compact' : ''}">${paginaHTML()}<div id="hkaart" role="tooltip" hidden></div><div id="snelkaart" role="dialog" aria-label="Klus snel koppelen" hidden></div>${memoPaneelHTML()}<div class="kw-overlay"></div>${ocVensterHTML()}</div>`;
     const ocB2 = ctx.container.querySelector('.ocmodal .mbody'); if (ocB2) ocB2.scrollTop = ocst;
     const g2 = ctx.container.querySelector('#gridscroll');
     if (g2) { g2.scrollLeft = sl != null ? sl : (ui.week ? 0 : Math.max(0, (6 - PBA()) * HW() - 10)); if (st != null) g2.scrollTop = st; }
     const p2 = ctx.container.querySelector('.pool-list'); if (p2) p2.scrollTop = pst;
+    memoPlaats();
     if (id) { const n = document.getElementById(id); if (n) { n.focus({ preventScroll: true }); try { if (n.setSelectionRange) n.setSelectionRange(n.value.length, n.value.length); } catch { /* geen selectie */ } } }
     if (ui.snel) {
       // na opslaan kan een klus (oude API) een nieuw id hebben: zoek dan dezelfde werkopdracht op dezelfde dag
@@ -1749,12 +1794,15 @@
     if (d.sklos) { const k = data.klussen.find(x => x.id === ui.snel); if (k) koppelBediener(k, d.sklos, null); return true; }
     if (d.skzone) { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.pick) { const mw = ui.pick; ui.pick = null; koppelBediener(k, d.skzone, mw); } return true; }
     if (d.skchip) { ui.pick = ui.pick === d.skchip ? null : d.skchip; const k = data.klussen.find(x => x.id === ui.snel); const sk = ctx.container.querySelector('#snelkaart'); if (k && sk) { sk.innerHTML = snelHTML(k); } return true; }
+    if (d.mpdel) { memoWijzig(d.mpdel, m => ctx.request('/api/planning/planbord/memos/' + encodeURIComponent(m.id), { method: 'DELETE', headers: { 'If-Match': m.eTag } }).then(() => toast('Memo verwijderd.'))); return true; }
     if (!a) return false;
     if (a === 'dag') { const n = +d.n; zetDatum(addDays(ui.datum, ui.week ? 7 * n : n)); return true; }
     if (a === 'vandaag') { zetDatum(vandaag()); return true; }
     if (a === 'morgen') { zetDatum(addDays(vandaag(), 1)); return true; }
     if (a === 'wkdag') { ui.week = false; zetDatum(d.d); return true; }
     if (a === 'pbnacht') { ui.nacht = !ui.nacht; render(); return true; }
+    if (a === 'memo') { ui.memoOpen = !ui.memoOpen; render(); if (ui.memoOpen) { const n = ctx.container.querySelector('#mp_tekst'); if (n) n.focus(); } return true; }
+    if (a === 'memoplus') { memoToevoegen(); return true; }
     if (a === 'pbweergave') { ui.week = d.v === 'week'; ui.nacht = d.v === 'nacht'; sluitSnel(); laad(); return true; }
     if (a === 'compact') { ui.compact = d.v === '1'; bewaar('vsvk-pb-compact', ui.compact); render(); return true; }
     if (a === 'uitleg') { ui.uitleg = !ui.uitleg; render(); return true; }
@@ -1789,7 +1837,7 @@
       if (drag && drag.started) return;
       if (Date.now() - (ui.sleepEinde || 0) < 400) return; // klik die bij het loslaten van een sleep hoort: snelkaart niet sluiten
       if (ui.oc && e.target.matches && e.target.matches('.modal[data-modalbg]')) { sluitOc(); return; }
-      const knop = e.target.closest ? e.target.closest('[data-act],[data-pool],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
+      const knop = e.target.closest ? e.target.closest('[data-act],[data-mpdel],[data-pool],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }
@@ -1815,7 +1863,8 @@
     container.addEventListener('input', e => { if (e.target && e.target.id === 'poolq') { ui.q = e.target.value; const p = container.querySelector('.pool'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = poolHTML(); const l = tmp.querySelector('.pool-list'), o = container.querySelector('.pool-list'); if (l && o) o.replaceWith(l); } } });
     container.addEventListener('change', e => {
       const t = e.target; if (!t || !t.dataset) return;
-      if (t.dataset.pbvest) { ui.vest = t.value; ui.sel = null; ui.snel = null; pasVestigingToe(); render(); return; }
+      if (t.dataset.mpaf) { const klaar = t.checked; memoWijzig(t.dataset.mpaf, m => ctx.request('/api/planning/planbord/memos/' + encodeURIComponent(m.id) + '/klaar', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': m.eTag }, body: JSON.stringify({ klaar }) })); return; }
+      if (t.dataset.pbvest) { ui.vest = t.value; ui.sel = null; ui.snel = null; pasVestigingToe(); render(); laadMemos().then(render); return; }
       const dr = ui.drawer;
       if (dr && t.dataset.kwField) {
         const key = t.dataset.kwField, draft = dr.draft;
@@ -1861,6 +1910,10 @@
       }
     });
     container.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.plnaam) { e.preventDefault(); e.target.blur(); } });
+    container.addEventListener('keydown', e => { if (e.target && e.target.id === 'mp_tekst' && e.key === 'Enter') { e.preventDefault(); memoToevoegen(); } });
+    window.addEventListener('scroll', () => { if (ui.memoOpen && ctx) memoPlaats(); }, true); window.addEventListener('resize', () => { if (ui.memoOpen && ctx) memoPlaats(); });
+    container.addEventListener('input', e => { if (e.target && e.target.id === 'mp_tekst') ui.memoConcept = e.target.value; });
+    container.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('mpklaar')) ui.memoKlaarOpen = e.target.open; }, true);
     // snelkaart verplaatsen: sleep aan de kop
     container.addEventListener('pointerdown', e => {
       const kop = e.button === 0 && e.target.closest ? e.target.closest('#snelkaart .skkop') : null;

@@ -709,3 +709,48 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm #snelkaart .skkop{cursor:move;user-select:none;touch-action:none}
 #planbord-scherm #snelkaart .skkop button{cursor:pointer}
 #planbord-scherm #snelkaart.verplaatst{box-shadow:0 14px 34px rgba(0,0,0,.28);opacity:.96}
+
+/* ---------- memo per plandag (1-op-1 prototype) ---------- */
+#planbord-scherm .memoknop{font:600 13px var(--f-body);background:var(--warn-soft);border:1px solid var(--warn-line);color:var(--ink);padding:7px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;width:118px;justify-content:space-between}
+#planbord-scherm .memoknop b{font:700 12px var(--f-mono);padding:1px 7px;background:var(--warn-line);color:var(--ink)}
+#planbord-scherm .memoknop.heeft b{background:var(--warn-line)}
+#planbord-scherm .memoknop i{font-style:normal;font:700 11px var(--f-mono);color:var(--danger)}
+#planbord-scherm .memoknop[aria-expanded="true"]{background:var(--warn-line);border-color:var(--warn-line);box-shadow:inset 0 -3px 0 var(--warn-line)}
+#planbord-scherm #memopaneel{position:fixed;right:12px;top:118px;z-index:40;width:380px;max-width:calc(100vw - 24px);max-height:calc(100vh - 140px);display:flex;flex-direction:column;background:var(--warn-soft);color:var(--ink);border:1px solid var(--warn-line);border-top:5px solid var(--warn-line);box-shadow:var(--shadow);font-size:13px}
+#planbord-scherm #memopaneel[hidden]{display:none}
+#planbord-scherm .mpkop{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 14px;border-bottom:1px solid var(--warn-line)}
+#planbord-scherm .mpkop b{font-size:14px;margin-right:auto}
+#planbord-scherm .mpkop b span{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
+#planbord-scherm .mpalg{grid-column:1/2;font-size:12px;color:var(--muted);align-self:center}
+#planbord-scherm .mpeerder{display:block;width:100%;margin-top:8px;background:none;border:1px dashed var(--warn-line);padding:6px;font:600 12px var(--f-body);color:var(--ink);cursor:pointer}
+#planbord-scherm .mpik{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+#planbord-scherm .mpik select,#planbord-scherm .mprij select,#planbord-scherm .mprij input,#planbord-scherm .mpvoet input{font:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--warn-line);background:var(--vsvk-wit);color:var(--ink);min-width:0}
+#planbord-scherm .mpnieuw{padding:10px 14px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--warn-line)}
+#planbord-scherm .mpnieuw input{flex:1;min-width:0;height:32px;box-sizing:border-box;font:inherit;font-size:13.5px;padding:4px 8px;border:1px solid var(--warn-line);background:var(--vsvk-wit);color:var(--ink)}
+#planbord-scherm .mpnieuw textarea{font:inherit;font-size:13.5px;resize:vertical;min-height:44px;padding:6px 8px;border:1px solid var(--warn-line);background:var(--vsvk-wit);color:var(--ink)}
+#planbord-scherm .mprij{display:grid;grid-template-columns:1fr auto;gap:6px}
+#planbord-scherm .mprij #mp_wo{grid-column:1/2}
+#planbord-scherm .mpfilter{display:flex;gap:0;padding:8px 14px 4px}
+#planbord-scherm .mpfilter button{flex:1;font:600 12px var(--f-body);border:1px solid var(--warn-line);background:var(--vsvk-wit);padding:4px 6px;cursor:pointer;color:var(--ink)}
+#planbord-scherm .mpfilter button+button{margin-left:-1px}
+#planbord-scherm .mpfilter button[aria-pressed="true"]{background:rgba(255,78,2,.09);color:var(--ink);border-color:var(--signal);box-shadow:inset 0 -2px 0 var(--signal);font-weight:700;position:relative;z-index:1}
+#planbord-scherm .mplijst{overflow-y:auto;padding:4px 14px 8px;flex:1}
+#planbord-scherm .mpm{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 0;border-bottom:1px dashed var(--warn-line);cursor:pointer;font-size:13.5px;line-height:1.35}
+#planbord-scherm .mpm input{width:19px;height:19px;margin:0;accent-color:var(--ok);cursor:pointer}
+#planbord-scherm .mptx{white-space:pre-wrap;word-break:break-word}
+#planbord-scherm .mpm .mpx{opacity:0}.mpm:hover .mpx,.mpm .mpx:focus{opacity:.6}
+#planbord-scherm .mpklaar summary{cursor:pointer;font-size:12px;color:var(--muted);padding:8px 0 2px}
+#planbord-scherm .mptx span{display:block;white-space:pre-wrap;word-break:break-word}
+#planbord-scherm .mptx small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+#planbord-scherm .mpm.klaar .mptx{text-decoration:line-through;color:var(--muted)}
+#planbord-scherm .mpm.nu .mptx small{color:var(--warn);font-weight:700}
+#planbord-scherm .mpm.laat .mptx small{color:var(--danger);font-weight:700}
+#planbord-scherm .mpwo{background:none;border:0;padding:0;font:700 11.5px var(--f-mono);color:var(--signal);cursor:pointer;text-decoration:underline}
+#planbord-scherm .mpx{background:none;border:0;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 4px;opacity:.6}
+#planbord-scherm .mpx:hover{opacity:1;color:var(--danger)}
+#planbord-scherm .mpleeg{padding:14px 0;color:var(--muted);text-align:center}
+#planbord-scherm .mpvoet{display:flex;align-items:center;gap:8px;padding:6px 14px;border-top:1px solid var(--warn-line);font-size:11.5px;color:var(--muted)}
+#planbord-scherm .mpvoet span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#planbord-scherm .mpvoet input{flex:1}
+@media (max-width:640px){#planbord-scherm #memopaneel{top:auto!important;bottom:0;right:0;left:0;width:auto;max-width:none;max-height:70vh}}
+#planbord-scherm .memoknop[disabled]{opacity:.6;cursor:default}
