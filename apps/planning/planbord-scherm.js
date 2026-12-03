@@ -115,7 +115,7 @@
             }
           } else if (inzet.inhuurmedewerkerId) k.inhuur.push({ id: inzet.inhuurmedewerkerId, naam: inzet.inhuurmedewerker || 'Inhuur', lev: inzet.leverancier || '', rol: inzet.functie || '' });
         }
-        for (const m of job.materieelInzetten || []) if (!m.datum || m.datum === datum) k.materieel.push({ id: m.materieelId, naam: m.materieel || 'Materieel', mw: m.medewerkerId || '' });
+        for (const m of job.materieelInzetten || []) if (!m.datum || m.datum === datum) k.materieel.push({ id: m.materieelId, naam: ((data.alleMat || []).find(t => t.id === m.materieelId) || {}).naam || m.materieel || 'Materieel', mw: m.medewerkerId || '' });
         out.push(k);
       }
     }
@@ -345,7 +345,7 @@
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
-      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: m.naam, groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
+      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
       data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;

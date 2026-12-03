@@ -136,7 +136,7 @@ public sealed record PlanningWorkOrderFormReferencesDto(
   List<PlanningMaterialLookupDto> MaterieelTypes, List<PlanningEquipmentLookupDto> Materieel,
   List<PlanningArticleLookupDto> Artikelen);
 public sealed record PlanningMaterialLookupDto(Guid Id, string Naam);
-public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null);
+public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null, string? Kenteken = null);
 public sealed record PlanningArticleLookupDto(Guid Id, string Naam, string Categorie, string Eenheid);
 
 public sealed record PlanningCustomerReferenceDto(
