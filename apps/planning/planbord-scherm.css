@@ -679,3 +679,11 @@
 #planbord-scherm .pbar .prij1>.btn.sm{display:inline-flex;align-items:center;padding-top:0;padding-bottom:0}
 #planbord-scherm .pbar .pbvest select{padding:0 6px;font-size:12.5px}
 #planbord-scherm .pbar .datumkies,#planbord-scherm .pbar .pbvest{display:inline-flex;align-items:center}
+/* snelkaart als doel om mensen/materieel op te slepen; ✕ om weer te verwijderen */
+#planbord-scherm #snelkaart.droptarget{outline:3px solid var(--ok);outline-offset:-3px}
+#planbord-scherm .skmat{display:flex;align-items:center;gap:4px}
+#planbord-scherm .skmat b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#planbord-scherm .skmat .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:0 4px;flex:none}
+#planbord-scherm .skmat .x:hover{color:var(--danger)}
+#planbord-scherm .skdrop{margin:2px 0 0;font-size:11.5px}
+#planbord-scherm #snelkaart .matzone.over{border-color:var(--ok);background:var(--ok-soft)}

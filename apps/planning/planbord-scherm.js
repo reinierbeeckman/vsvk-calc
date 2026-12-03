@@ -464,6 +464,18 @@
       return job.inzetten.length === voor ? 'Deze inzet bestaat niet meer.' : '';
     }, mwNaam(mwId) + ' van ' + k.klant + ' gehaald.');
   }
+  /* medewerker uit de lijst direct op een materieelstuk van de klus: zo nodig inplannen én koppelen, in één opslag */
+  function plaatsMensOpMat(k, mwId, matId) {
+    if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    if (k.medewerkers.includes(mwId)) return koppelBediener(k, matId, mwId);
+    return wijzig(k.werkId, order => {
+      const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      const item = (job.materieelInzetten || []).find(x => x.materieelId === matId && (!x.datum || x.datum === k.datum));
+      if (!item) return 'Dit materieel staat niet meer op de klus.';
+      (job.inzetten = job.inzetten || []).push({ datum: job.datum || k.datum, medewerkerId: mwId, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null });
+      item.medewerkerId = mwId; return '';
+    }, mwNaam(mwId) + ' ingepland bij ' + k.klant + ' en gekoppeld aan ' + matNaam(matId) + '.');
+  }
   function koppelBediener(k, matId, mwId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (mwId && !k.medewerkers.includes(mwId)) return toast(mwNaam(mwId) + ' staat niet op deze klus.', true);
@@ -1008,14 +1020,15 @@
   function snelHTML(k) {
     const v = vulling(k), kan = ctx.canEdit && klusStatus(k) !== 'voorbij';
     const aant = m => k.materieel.filter(x => x.mw === m).length;
-    const chip = m => `<span class="mwchip ${ui.pick === m ? 'pick-on' : ''} ${m === ui.snelMw ? 'mijn' : ''}" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(m)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">⋮⋮</i>${esc(mwNaam(m))}${aant(m) ? `<small>${aant(m)}</small>` : ''}</span>`;
-    const rijen = k.materieel.map(x => `<div class="skrow"><span class="skmat"><b>${esc(x.naam)}</b></span><div class="matzone ${x.mw ? 'vol' : ''} ${ui.pick ? 'wacht' : ''}" ${kan ? `data-skzone="${esc(x.id)}" role="button" tabindex="0"` : ''} aria-label="Medewerker voor ${esc(x.naam)}">${x.mw ? `<span class="mwchip in" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(x.mw)}">${esc(mwNaam(x.mw))}${kan ? `<button type="button" class="x" data-sklos="${esc(x.id)}" aria-label="Loskoppelen">✕</button>` : ''}</span>` : `<span class="leegz">${ui.pick ? 'klik om ' + esc(mwNaam(ui.pick).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div></div>`).join('');
+    const chip = m => `<span class="mwchip ${ui.pick === m ? 'pick-on' : ''} ${m === ui.snelMw ? 'mijn' : ''}" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(m)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">⋮⋮</i>${esc(mwNaam(m))}${aant(m) ? `<small>${aant(m)}</small>` : ''}${kan ? `<button type="button" class="x" data-skweg-mw="${esc(m)}" aria-label="${esc(mwNaam(m))} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span>`;
+    const rijen = k.materieel.map(x => `<div class="skrow"><span class="skmat"><b>${esc(x.naam)}</b>${kan ? `<button type="button" class="x" data-skweg-mat="${esc(x.id)}" aria-label="${esc(x.naam)} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span><div class="matzone ${x.mw ? 'vol' : ''} ${ui.pick ? 'wacht' : ''}" ${kan ? `data-skzone="${esc(x.id)}" role="button" tabindex="0"` : ''} aria-label="Medewerker voor ${esc(x.naam)}">${x.mw ? `<span class="mwchip in" ${kan ? 'draggable="true"' : ''} data-skchip="${esc(x.mw)}">${esc(mwNaam(x.mw))}${kan ? `<button type="button" class="x" data-sklos="${esc(x.id)}" aria-label="Loskoppelen">✕</button>` : ''}</span>` : `<span class="leegz">${ui.pick ? 'klik om ' + esc(mwNaam(ui.pick).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div></div>`).join('');
     const nog = nogNodig(v);
     return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
         ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open ? 'mis' : 'ok'}">P ${v.nodig - v.open}/${v.nodig}</span><span class="${v.openMat ? 'mis' : 'ok'}">M ${v.nodigMat - v.openMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
         <h4>Ploeg</h4><div class="skploeg">${k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}</span>`).join('') || '<span class="hint">Nog niemand ingepland</span>'}</div>
         <h4>Koppel medewerker aan materieel</h4>${rijen || '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>'}
+        ${kan ? '<p class="hint skdrop">Sleep mensen of materieel uit de lijst links op deze kaart. Een medewerker op een materieelstuk wordt meteen de bediener.</p>' : ''}
       </div>
       ${skMorgenHTML(k)}
       <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && k.medewerkers.length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
@@ -1475,6 +1488,7 @@
     ctx.container.querySelectorAll('.pool.dropzone').forEach(p => p.classList.remove('dropzone'));
     ctx.container.querySelectorAll('.track.hover,.track.hovernee').forEach(t => t.classList.remove('hover', 'hovernee'));
     ctx.container.querySelectorAll('.slot').forEach(s => s.remove());
+    ctx.container.querySelectorAll('#snelkaart.droptarget,#snelkaart .matzone.over').forEach(x => x.classList.remove('droptarget', 'over'));
   }
   function beginSleep() {
     drag.started = true; document.body.classList.add('dragging'); verbergHover();
@@ -1495,6 +1509,19 @@
     const t = document.elementFromPoint(e.clientX, e.clientY); drag.target = null; if (!t) return dropTip(e, '');
     const blok = t.closest('.blok[data-drag="blok"]'), track = t.closest('.track[data-mw]'), poolEl = t.closest('.pool');
     const wat = ghostTekst(drag) || 'item';
+    const sk = ui.snel && (drag.type === 'mw' || drag.type === 'mat') ? t.closest('#snelkaart') : null;
+    if (sk) {
+      const k = data.klussen.find(x => x.id === ui.snel); if (!k) return dropTip(e, '');
+      sk.classList.add('droptarget');
+      const zone = drag.type === 'mw' ? t.closest('[data-skzone]') : null;
+      if (zone) {
+        zone.classList.add('over'); drag.target = { kind: 'skmat', id: k.id, mat: zone.dataset.skzone };
+        return dropTip(e, wat + ' bedient ' + matNaam(zone.dataset.skzone), ctx.canEdit && klusStatus(k) !== 'voorbij');
+      }
+      const al = drag.type === 'mw' ? k.medewerkers.includes(drag.id) : k.materieel.some(x => x.id === drag.id);
+      drag.target = al ? null : { kind: 'blok', id: k.id, mw: null };
+      return dropTip(e, al ? wat + ' staat al op deze klus' : wat + ' → ' + [(k.order || {}).nummer, k.klant].filter(Boolean).join(' · '), !al && ctx.canEdit && klusStatus(k) !== 'voorbij');
+    }
     if (drag.type === 'blok' && poolEl && drag.from && drag.from !== '_none' && drag.from !== '_ovz') { poolEl.classList.add('dropzone'); drag.target = { kind: 'pool' }; return dropTip(e, mwNaam(drag.from) + ' van deze klus halen', ctx.canEdit); }
     if (drag.type === 'matblok' || drag.type === 'artblok') { if (poolEl) { poolEl.classList.add('dropzone'); drag.target = { kind: 'pool' }; return dropTip(e, 'van de klus halen', ctx.canEdit); } return dropTip(e, 'Sleep naar de lijst links om van de klus te halen', false); }
     if (['mw', 'mat', 'art'].includes(drag.type) && blok) {
@@ -1531,7 +1558,7 @@
     dropTip(e, ['mw', 'mat', 'art', 'ploeg'].includes(drag.type) ? 'Sleep ' + wat + ' op een klus' : drag.type === 'blok' ? 'Sleep naar de lijst links of in Opdrachten vandaag' : 'Sleep naar een rij in het planbord', false);
   }
   function eindSleep(e, commit) {
-    const d = drag; dropTip(e, ''); drag = null; document.body.classList.remove('dragging'); wisHover();
+    const d = drag; dropTip(e, ''); drag = null; document.body.classList.remove('dragging'); wisHover(); ui.sleepEinde = Date.now();
     if (d.ghost) d.ghost.remove(); if (d.el) d.el.classList.remove('dim');
     if (commit && ctx.canEdit) {
       const k = d.k;
@@ -1539,6 +1566,7 @@
       const t = d.target; if (!t) return;
       if (t.kind === 'pool') { if (d.type === 'blok') haalMens(k, d.from); else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
       if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type, d.id); return; }
+      if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id); if (doel) plaatsMensOpMat(doel, d.id, t.mat); return; }
       if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
       if (t.kind === 'track' && d.type === 'klant') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum, klantId: d.id, aanwezig: t.h } }); return; }
       if (t.kind === 'verplaats' && k) zetTijden(k, t.h, k.duur);
@@ -1644,6 +1672,8 @@
     if (d.sk === 'ander') { ui.skAnder = true; const k = data.klussen.find(x => x.id === ui.snel), sk = ctx.container.querySelector('#snelkaart'); if (k && sk) { sk.innerHTML = snelHTML(k); setTimeout(() => sk.querySelector('#sk_datum')?.focus(), 0); } return true; }
     if (d.sk === 'naar') { const k = data.klussen.find(x => x.id === ui.snel), v = (ctx.container.querySelector('#sk_datum') || {}).value; if (!k || !ui.snelOvz) return true; if (!v) { toast('Kies een datum', true); return true; } if (v < vandaag()) { toast('Kies vandaag of later', true); return true; } morgenOok(k, v); return true; }
     if (d.sk === 'bevestig') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); bevestigOptie(k); } return true; }
+    if (d.skwegMw) { const k = data.klussen.find(x => x.id === ui.snel); if (k) haalMens(k, d.skwegMw); return true; }
+    if (d.skwegMat) { const k = data.klussen.find(x => x.id === ui.snel); if (k) haalMat(k, d.skwegMat); return true; }
     if (d.sklos) { const k = data.klussen.find(x => x.id === ui.snel); if (k) koppelBediener(k, d.sklos, null); return true; }
     if (d.skzone) { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.pick) { const mw = ui.pick; ui.pick = null; koppelBediener(k, d.skzone, mw); } return true; }
     if (d.skchip) { ui.pick = ui.pick === d.skchip ? null : d.skchip; const k = data.klussen.find(x => x.id === ui.snel); const sk = ctx.container.querySelector('#snelkaart'); if (k && sk) { sk.innerHTML = snelHTML(k); } return true; }
@@ -1685,8 +1715,9 @@
     gekoppeld = container;
     container.addEventListener('click', e => {
       if (drag && drag.started) return;
+      if (Date.now() - (ui.sleepEinde || 0) < 400) return; // klik die bij het loslaten van een sleep hoort: snelkaart niet sluiten
       if (ui.oc && e.target.matches && e.target.matches('.modal[data-modalbg]')) { sluitOc(); return; }
-      const knop = e.target.closest ? e.target.closest('[data-act],[data-pool],[data-zoom],[data-sk],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
+      const knop = e.target.closest ? e.target.closest('[data-act],[data-pool],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }
