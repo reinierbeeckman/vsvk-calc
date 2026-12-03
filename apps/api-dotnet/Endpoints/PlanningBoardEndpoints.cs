@@ -606,7 +606,9 @@ public static class PlanningBoardEndpoints
       var klus = string.IsNullOrWhiteSpace(job.Omschrijving) ? "Een klus" : $"Klus '{job.Omschrijving}'";
       if (string.IsNullOrWhiteSpace(job.Omschrijving)) return "Een klus heeft geen omschrijving.";
       if (job.Omschrijving.Length > 500) return $"{klus}: omschrijving is te lang.";
-      if (job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum)
+      // Bij wijzigen mag een klus buiten de periode liggen: na "terug naar werkvoorraad" en opnieuw inplannen blijven
+      // eerdere klussen met inzet/werkbonnen als historie bestaan, terwijl de werkopdracht een nieuwe periode heeft.
+      if (!isUpdate && (job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum))
         return $"{klus} ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}) valt buiten de periode van de werkopdracht ({request.StartDatum:dd-MM}–{request.EindDatum:dd-MM}).";
       if (job.EindDatum < job.StartDatum) return $"{klus}: einddatum ligt voor de startdatum.";
       if (job.BenodigdeMedewerkers is <= 0 or > 100) return $"{klus}: aantal benodigde medewerkers moet tussen 1 en 100 liggen.";
