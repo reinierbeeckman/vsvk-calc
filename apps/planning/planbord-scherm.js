@@ -380,8 +380,11 @@
 
   /* ---------- vestiging: standaard die van de gebruiker; andere vestiging of alle vestigingen te kiezen ---------- */
   const vestKeuze = () => ui.vest || data.mijnVest || 'alle';
+  const geenRecht = () => ctx && ctx.andereVest && ctx.basisEdit ? 'Je bekijkt een andere vestiging. Kies je eigen vestiging om te wijzigen.' : 'Je hebt geen rechten om de planning te wijzigen.';
   function pasVestigingToe() {
     const v = vestKeuze();
+    // een andere vestiging dan de eigen (of alle vestigingen) is alleen te bekijken
+    if (ctx) { if (ctx.basisEdit === undefined) ctx.basisEdit = ctx.canEdit; ctx.canEdit = ctx.basisEdit && (!data.mijnVest || v === data.mijnVest); ctx.andereVest = !!data.mijnVest && v !== data.mijnVest; }
     if (v === 'alle' || !data.vestigingen.some(x => x.id === v)) { data.klussen = data.alleKlussen; data.mw = data.alleMw; data.mat = data.alleMat; data.voorraad = data.alleVoorraad; return; }
     data.voorraad = data.alleVoorraad.filter(o => !o.vestigingId || o.vestigingId === v);
     const naam = String((data.vestigingen.find(x => x.id === v) || {}).naam || '').trim().toLowerCase();
@@ -395,7 +398,7 @@
   function vestKeuzeHTML() {
     if (data.vestigingen.length < 2) return '';
     const v = vestKeuze();
-    return `<label class="pbvest" title="Welke vestiging het planbord toont"><span class="sr">Vestiging</span><select data-pbvest="1" aria-label="Vestiging">${data.vestigingen.map(x => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.naam)}${x.id === data.mijnVest ? ' (eigen)' : ''}</option>`).join('')}<option value="alle" ${v === 'alle' ? 'selected' : ''}>Alle vestigingen</option></select></label>`;
+    return `${ctx && ctx.andereVest && ctx.basisEdit ? '<span class="pastchip" title="Wijzigen kan alleen op je eigen vestiging">Andere vestiging · alleen bekijken</span>' : ''}<label class="pbvest" title="Welke vestiging het planbord toont"><span class="sr">Vestiging</span><select data-pbvest="1" aria-label="Vestiging">${data.vestigingen.map(x => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.naam)}${x.id === data.mijnVest ? ' (eigen)' : ''}</option>`).join('')}<option value="alle" ${v === 'alle' ? 'selected' : ''}>Alle vestigingen</option></select></label>`;
   }
 
   // Afwezigheid (ziek, verlof, onderhoud …) en materieelgegevens voor de uitgeblokte rijen en de hoverkaarten.
@@ -1636,7 +1639,7 @@
       if (t.kind === 'track' && d.type === 'vr') { planVoorraad(d.id, t.h); return; }
       if (t.kind === 'track' && d.type === 'klant') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum, klantId: d.id, aanwezig: t.h } }); return; }
       if (t.kind === 'verplaats' && k) zetTijden(k, t.h, k.duur);
-    } else if (commit && !ctx.canEdit) toast('Je hebt geen rechten om de planning te wijzigen.', true);
+    } else if (commit && !ctx.canEdit) toast(geenRecht(), true);
   }
 
   /* ---------- acties ---------- */
@@ -1903,7 +1906,7 @@
       if (!drag.started) {
         if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
         if (drag.geblokt) { toast(drag.geblokt, true); drag = null; return; }
-        if (!ctx.canEdit) { toast('Je hebt geen rechten om de planning te wijzigen.', true); drag = null; return; }
+        if (!ctx.canEdit) { toast(geenRecht(), true); drag = null; return; }
         const k = data.klussen.find(x => x.id === drag.id), st = k ? klusStatus(k) : '';
         if ((drag.type === 'resize' || drag.type === 'blok') && (st === 'voorbij' || (st === 'bezig' && drag.type === 'blok' && drag.from === '_none'))) { toast(st === 'voorbij' ? 'Deze klus is voorbij en kan niet meer verschuiven.' : 'Deze klus is al begonnen; de starttijd ligt vast.', true); drag = null; return; }
         beginSleep();
