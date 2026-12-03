@@ -45,7 +45,7 @@ test('eigen tijd per medewerker wordt herkend', () => {
 
 test('vulling telt mensen en materieel uit de behoefte', () => {
   const [k] = m.maakKlussen([order]);
-  assert.deepEqual(plain(m.vulling(k)), { nodig: 2, open: 0, nodigMat: 1, openMat: 0 });
+  assert.deepEqual(plain(m.vulling(k)), { nodig: 2, open: 0, nodigMat: 1, openMat: 0, extra: 0, extraMat: 0, gepland: 2, geplandMat: 1 });
   const k2 = m.maakKlussen([order]).find(x => x.id === 'k2');
   assert.equal(m.vulling(k2).open, 1);
 });
