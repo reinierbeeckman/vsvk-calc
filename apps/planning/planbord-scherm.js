@@ -908,7 +908,6 @@
         </div><div class="pacties">
           <button type="button" class="memoknop" disabled title="Memo's zijn nog niet beschikbaar">📝 Memo <b>0</b></button>
           ${ocKnopHTML(d)}
-          <button class="btn vaknop" disabled title="Automatisch invullen is nog niet beschikbaar">⚡ Vul aan</button>
         </div></div>
       </div>
       ${ui.fout ? `<p class="foutmelding" role="alert">${esc(ui.fout)}</p>` : ''}
