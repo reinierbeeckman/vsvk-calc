@@ -452,3 +452,35 @@
 #werkopdrachten-panel .wopslaan .wfoot2 .wvorige{order:-2}
 #werkopdrachten-panel .wopslaan .wfoot2 .danger{order:-1;margin-right:0}
 #werkopdrachten-panel .wopslaan .wfoot2 .wspacer{order:0;flex:1}
+/* ---------- tab Wanneer: datums op één regel, de dag als tijdlijn ---------- */
+#werkopdrachten-panel .wdatum{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding-bottom:12px;border-bottom:1px solid var(--line-soft)}
+#werkopdrachten-panel .wdatum .f{display:grid;gap:4px}
+#werkopdrachten-panel .wdatum input[type=date]{width:150px}
+#werkopdrachten-panel .wdatum .wdagen{padding-bottom:7px}
+#werkopdrachten-panel .wdatum .wsp{flex:1}
+#werkopdrachten-panel .wdatum .wschuif{padding-bottom:4px}
+#werkopdrachten-panel .wtijdlijn{display:grid;gap:6px;margin-top:6px}
+#werkopdrachten-panel .wbalk,#werkopdrachten-panel .wticks{display:grid;grid-template-columns:var(--wtl)}
+#werkopdrachten-panel .wbalk{height:38px;border:1px solid var(--line)}
+#werkopdrachten-panel .wbalk>div{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;min-width:0;overflow:hidden;white-space:nowrap}
+#werkopdrachten-panel .wbalk .reis{background:repeating-linear-gradient(135deg,var(--beige-light) 0 6px,var(--surface) 6px 12px);color:var(--muted)}
+#werkopdrachten-panel .wbalk .werk{background:var(--signal-soft);border-left:3px solid var(--signal);border-right:3px solid var(--signal);position:relative}
+#werkopdrachten-panel .wbalk .werk span{position:relative;z-index:1}
+#werkopdrachten-panel .wbalk .werk i{position:absolute;left:58%;top:0;bottom:0;background:rgba(0,0,0,.07);font:600 10px var(--f-body);font-style:normal;display:grid;place-items:center;color:var(--muted)}
+#werkopdrachten-panel .wticks>div{display:flex;justify-content:space-between;gap:8px;padding:0 6px;min-width:0}
+#werkopdrachten-panel .wticks>div:first-child,#werkopdrachten-panel .wticks>div:last-child{justify-content:center}
+#werkopdrachten-panel .wticks .tk{display:grid;gap:3px;justify-items:center;font-weight:400}
+#werkopdrachten-panel .wticks .tk small{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);white-space:nowrap}
+#werkopdrachten-panel .wticks .tk b{font:600 15px var(--f-mono);padding-top:6px}
+#werkopdrachten-panel .wticks .tijdbox{width:110px}
+#werkopdrachten-panel .wticks #w_werkuren{width:84px;text-align:center}
+#werkopdrachten-panel .wonder{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 18px;margin-top:6px;padding-top:12px;border-top:1px solid var(--line-soft)}
+#werkopdrachten-panel .wreis{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+#werkopdrachten-panel .wreis label{display:inline-flex;align-items:center;gap:8px;font:600 11px var(--f-body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#werkopdrachten-panel .wreis input{width:70px}
+#werkopdrachten-panel .wuren{display:flex;align-items:baseline;gap:8px}
+#werkopdrachten-panel .wuren>span{font:600 11px var(--f-body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#werkopdrachten-panel .wuren b{font:600 24px var(--f-mono);font-variant-numeric:tabular-nums}
+#werkopdrachten-panel .wuren small{color:var(--muted);font-size:12.5px}
+@media (max-width:760px){#werkopdrachten-panel .wticks>div:nth-child(2){flex-wrap:wrap;justify-content:center}#werkopdrachten-panel .wdatum .wsp{display:none}}
+#werkopdrachten-panel .wreis input{font-size:14px;text-align:center}
