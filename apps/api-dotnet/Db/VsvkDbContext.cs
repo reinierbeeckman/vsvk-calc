@@ -219,6 +219,7 @@ public sealed class VsvkDbContext : DbContext
     materials.Property(item => item.Id).HasColumnName("id");
     materials.Property(item => item.WerkopdrachtId).HasColumnName("werkopdracht_id");
     materials.Property(item => item.Aantal).HasColumnName("aantal").HasPrecision(12, 2);
+    materials.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
     materials.Property(item => item.ArtikelId).HasColumnName("artikel_id");
     materials.Property(item => item.Omschrijving).HasColumnName("omschrijving").HasMaxLength(500);
     materials.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(50);
@@ -303,6 +304,7 @@ public sealed class VsvkDbContext : DbContext
     materialAssignment.Property(item => item.Datum).HasColumnName("datum").HasColumnType("date");
     materialAssignment.Property(item => item.MaterieelId).HasColumnName("materieel_id");
     materialAssignment.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    materialAssignment.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
     materialAssignment.HasOne(item => item.Medewerker).WithMany()
       .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.SetNull);
     materialAssignment.HasIndex(item => new { item.KlusId, item.Datum, item.MaterieelId }).IsUnique();

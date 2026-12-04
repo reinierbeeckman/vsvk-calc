@@ -43,7 +43,7 @@ public sealed class PlanningBoardRepository(
               .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId)).ToList(),
             job.Datum, job.ReisHeen, job.ReisTerug,
             job.MaterieelInzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
-              .OrderBy(assignment => assignment.Datum)
+              .OrderBy(assignment => assignment.Datum).ThenBy(assignment => assignment.Sorteervolgorde)
               .Select(assignment => new PlanningBoardMaterialAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MaterieelId,
                 assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken,
@@ -62,7 +62,7 @@ public sealed class PlanningBoardRepository(
         order.Klussen.Where(job => job.Sorteervolgorde == 0).SelectMany(job => job.Behoeften)
           .Where(need => need.Soort == "materieel")
           .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId)).ToList(),
-        order.Materialen.Select(item => new PlanningWorkMaterialWriteDto(
+        order.Materialen.OrderBy(item => item.Sorteervolgorde).Select(item => new PlanningWorkMaterialWriteDto(
           item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid)).ToList()))
       .ToListAsync(cancellationToken);
     return items.Select(WithStatus).ToList();
@@ -537,11 +537,11 @@ public sealed class PlanningBoardRepository(
           };
         job.Inzetten.Add(assignment);
       }
-      foreach (var materialRequest in jobRequest.MaterieelInzetten ?? [])
+      foreach (var (materialRequest, volgorde) in (jobRequest.MaterieelInzetten ?? []).Select((item, index) => (item, index)))
         job.MaterieelInzetten.Add(new MaterieelInzet
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = materialRequest.Datum,
-          MaterieelId = materialRequest.MaterieelId, MedewerkerId = materialRequest.MedewerkerId
+          MaterieelId = materialRequest.MaterieelId, MedewerkerId = materialRequest.MedewerkerId, Sorteervolgorde = volgorde
         });
 
       order.Klussen.Add(job);
@@ -613,10 +613,10 @@ public sealed class PlanningBoardRepository(
       order.Ordernummers.Add(number);
     foreach (var date in request.VrijeDagen ?? [])
       order.VrijeDagen.Add(new WerkopdrachtVrijeDag { WerkopdrachtId = order.Id, Datum = date });
-    foreach (var material in request.Materialen ?? [])
+    foreach (var (material, volgorde) in (request.Materialen ?? []).Select((item, index) => (item, index)))
       order.Materialen.Add(new WerkopdrachtMateriaal
       {
-        Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Aantal = material.Aantal,
+        Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Aantal = material.Aantal, Sorteervolgorde = volgorde,
         ArtikelId = material.ArtikelId, Omschrijving = material.Omschrijving, Eenheid = material.Eenheid
       });
   }

@@ -100,6 +100,8 @@ public sealed class WerkopdrachtMateriaal
   public Artikel? Artikel { get; set; }
   public string? Omschrijving { get; set; }
   public string? Eenheid { get; set; }
+  /// <summary>Volgorde waarin het materiaal is toegevoegd.</summary>
+  public int Sorteervolgorde { get; set; }
 }
 
 public sealed class KlusBehoefte
@@ -193,6 +195,8 @@ public sealed class MaterieelInzet
   /// <summary>Medewerker die dit materieelstuk bedient of meeneemt op deze klus.</summary>
   public Guid? MedewerkerId { get; set; }
   public UserInformation? Medewerker { get; set; }
+  /// <summary>Volgorde waarin het materieel op de klus is gezet (slepen = onderaan erbij).</summary>
+  public int Sorteervolgorde { get; set; }
 }
 
 public sealed class KlusMateriaal

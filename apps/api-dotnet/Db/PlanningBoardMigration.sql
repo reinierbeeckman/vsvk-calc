@@ -772,3 +772,7 @@ create table if not exists planbord_memos (
 );
 create index if not exists ix_planbord_memos_datum on planbord_memos(datum);
 create index if not exists ix_planbord_memos_open on planbord_memos(klaar, datum);
+
+-- Volgorde van materieel op een klus en materiaal op een werkopdracht: wat erbij gesleept wordt komt onderaan.
+alter table klus_materieelinzet add column if not exists sorteervolgorde integer not null default 0;
+alter table werkopdracht_materialen add column if not exists sorteervolgorde integer not null default 0;

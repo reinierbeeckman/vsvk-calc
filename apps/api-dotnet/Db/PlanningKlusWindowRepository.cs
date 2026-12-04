@@ -272,11 +272,11 @@ public sealed class PlanningKlusWindowRepository(
     }
 
     context.MaterieelInzetten.RemoveRange(job.MaterieelInzetten);
-    foreach (var material in request.Materieel)
+    foreach (var (material, volgorde) in request.Materieel.Select((item, index) => (item, index)))
       job.MaterieelInzetten.Add(new MaterieelInzet
       {
         Id = Guid.NewGuid(), KlusId = job.Id, Datum = request.Datum,
-        MaterieelId = material.MaterieelId, MedewerkerId = material.MedewerkerId
+        MaterieelId = material.MaterieelId, MedewerkerId = material.MedewerkerId, Sorteervolgorde = volgorde
       });
 
     var materialIds = request.Materialen.Where(item => item.Id.HasValue)
