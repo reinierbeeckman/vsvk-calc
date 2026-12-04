@@ -189,11 +189,13 @@
     });
     k.inhuur.forEach(x => { const r = mres.find(r => r.ids.length < aantal(r.line) && (!r.line.rol || gelijk(r.line.rol, x.rol))) || mres.find(r => r.ids.length < aantal(r.line)); if (r) r.ids.push('ext:' + x.id); });
     const usedT = new Set(), tres = mats.map(line => ({ line, ids: [], afw: [] }));
+    // stukken waar al een medewerker aan hangt eerst toewijzen: wat nog los staat (meestal het laatst gesleepte) wordt de overcapaciteit
+    const matVolg = k.materieel.filter(y => y.mw).concat(k.materieel.filter(y => !y.mw));
     tres.slice().sort((a, b) => (b.line.materieelId ? 2 : 0) + (b.line.materieelCategorieId || b.line.rol ? 1 : 0) - (a.line.materieelId ? 2 : 0) - (a.line.materieelCategorieId || a.line.rol ? 1 : 0)).forEach(x => {
-      for (const y of k.materieel) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; if (matPast(y.id, x.line)) { x.ids.push(y.id); usedT.add(y.id); } }
+      for (const y of matVolg) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; if (matPast(y.id, x.line)) { x.ids.push(y.id); usedT.add(y.id); } }
     });
     tres.forEach(x => {
-      for (const y of k.materieel) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; x.ids.push(y.id); x.afw.push(y.id); usedT.add(y.id); }
+      for (const y of matVolg) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; x.ids.push(y.id); x.afw.push(y.id); usedT.add(y.id); }
     });
     const nodig = mres.reduce((s, x) => s + aantal(x.line), 0), nodigMat = tres.reduce((s, x) => s + aantal(x.line), 0);
     const open = mres.reduce((s, x) => s + Math.max(0, aantal(x.line) - x.ids.length), 0), openMat = tres.reduce((s, x) => s + Math.max(0, aantal(x.line) - x.ids.length), 0);
