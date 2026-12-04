@@ -871,7 +871,9 @@
       return `<div class="grow"><div class="rh"><b>${esc(artNaam(r))}</b><small><span class="num">${fmtN(tot)} ${esc(artEh(r))}</span> totaal</small></div>
         <div class="track mat art" style="--lanes:${L.n}">${nowL}${r.ks.map(({ k, n }) => `<div class="blok matb artb" data-open="${esc(k.id)}" data-drag="artblok" data-id="${esc(k.id)}" data-t="${esc(r.x.artikelId || '')}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * MLN())}" title="${esc(fmtN(n) + ' ' + artEh(r) + ' ' + artNaam(r) + ' · ' + k.klant)}"><b class="num">${fmtN(n)} ${esc(artEh(r))}</b> <span>${esc(k.klant)}</span></div>`).join('')}</div></div>`;
     }).join('');
-    const ovzKl = st.slice().sort((a, b) => (a._vervolg ? -1 : 0) - (b._vervolg ? -1 : 0) || a.start - b.start || a.klant.localeCompare(b.klant, 'nl'));
+    // klussen die bij Te plannen staan niet ook nog bij Opdrachten vandaag tonen
+    const losSet = new Set(los.map(k => k.id));
+    const ovzKl = st.filter(k => !losSet.has(k.id)).sort((a, b) => (a._vervolg ? -1 : 0) - (b._vervolg ? -1 : 0) || a.start - b.start || a.klant.localeCompare(b.klant, 'nl'));
     const ovzRows = dicht.ovz ? '' : ovzKl.map(k => {
       const kk = k._base || k, v = vulling(kk), mwN = kk.medewerkers.length + kk.inhuur.length, mtN = kk.materieel.length;
       const mNod = v.nodig || mwN, tNod = v.nodigMat || mtN, okM = mwN === mNod, okT = mtN === tNod, opt = isOptie(kk);
@@ -883,7 +885,7 @@
         <div class="grid ${ui.nacht ? 'pbnacht' : ''}" style="--uren:${PBN()};--mid:${24 - PBA()}">
           <div class="grow hdr"><div class="rh"><div class="toon" role="group" aria-label="Welke rijen tonen">${[['alle', 'Alle'], ['bezet', 'Ingepland'], ['vrij', 'Beschikbaar']].map(([k, l]) => `<button type="button" data-act="pbtoon" data-v="${k}" aria-pressed="${toon === k}">${l}</button>`).join('')}</div></div><div class="hours">${hours}</div></div>
           ${toonSect('ovz') ? `          ${sectKop('ovz', 'Opdrachten vandaag', ovzKl.length)}
-          ${dicht.ovz ? '' : (ovzRows || '<div class="empty">Nog geen opdrachten op deze dag. Maak een werkopdracht of sleep een klant naar het bord.</div>')}` : ''}
+          ${dicht.ovz ? '' : (ovzRows || `<div class="empty">${los.length ? 'Alle opdrachten van deze dag staan nog bij Te plannen.' : 'Nog geen opdrachten op deze dag. Maak een werkopdracht of sleep een klant naar het bord.'}</div>`)}` : ''}
           ${toonSect('los') ? `          ${sectKop('los', 'Te plannen', los.length, null, los.length ? 'teb' : '')}
           ${dicht.los ? '' : (losRow || `<div class="grow"><div class="rh"><b class="okt">Alles is gepland</b><small><span>Sleep een klant hierheen voor een nieuwe opdracht</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:1">${nowL}</div></div>`)}` : ''}
           ${toonSect('mw') ? `          ${sectKop('mw', 'Medewerkers', mwsZ.length, mws.length)}
@@ -1187,7 +1189,7 @@
   const klusOp = (order, d, behalve) => (order.klussen || []).some(j => j.id !== behalve && (j.datum || j.startDatum) === d);
   function skMorgenHTML(k) {
     if (!ctx.canEdit) return '';
-    if (!ui.snelOvz) return '<div class="skmorgen"><span class="hint">Doorplannen naar een andere dag: klik de opdracht in de rij <b>Opdrachten vandaag</b>.</span></div>';
+    if (!ui.snelOvz) return '<div class="skmorgen"><span class="hint">Doorplannen naar een andere dag: klik de opdracht in de rij <b>Opdrachten vandaag</b> of <b>Te plannen</b>.</span></div>';
     const m = morgenDatum(k), al = klusOp(k.order, m, k.id);
     let ma = m; while (isWeekend(ma)) ma = addDays(ma, 1);
     return `<div class="skmorgen">${al ? `<span class="hint" style="margin-right:4px">Deze opdracht staat ${esc(datumKort(m))} al gepland</span>`
@@ -1256,7 +1258,7 @@
   function openSnel(id, el) {
     const k = data.klussen.find(x => x.id === id); const sk = ctx.container.querySelector('#snelkaart'); if (!k || !sk) return;
     if (ui.snel !== id) ui.skAnder = false;
-    if (el) { const tr = el.closest && el.closest('.track'); ui.snelOvz = !!(tr && tr.dataset.mw === '_ovz'); } else if (ui.snel !== id) ui.snelOvz = false;
+    if (el) { const tr = el.closest && el.closest('.track'); ui.snelOvz = !!(tr && (tr.dataset.mw === '_ovz' || tr.dataset.mw === '_none')); } else if (ui.snel !== id) ui.snelOvz = false;
     verbergHover(); if (ui.snel !== id) ui.pick = null; ui.snel = id; ui.sel = id; ui.snelWerk = k.werkId; ui.snelDatum = k.datum;
     { const tr = el && el.closest && el.closest('.track'); const mw = tr && tr.dataset.mw; ui.snelMw = mw && mw !== '_none' && mw !== '_ovz' ? mw : (ui.snelMw || null); }
     sk.innerHTML = snelHTML(k); sk.hidden = false;
