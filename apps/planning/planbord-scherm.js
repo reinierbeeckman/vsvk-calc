@@ -132,6 +132,13 @@
   const conflictStukken = d => [...dagStukken(d), ...data.klussen
     .filter(k => k.datum === addDays(d, -1) && k.start + k.duur <= 24 + 1e-9 && Object.values(k.tijden).some(t => t.start + t.duur > 24 + 1e-9))
     .map(k => ({ ...k, start: k.start - 24, _vervolg: true, _base: k }))];
+  // hoofdklus op het bord: van de vroegste begintijd tot de laatste eindtijd van de medewerkers (de klustijd zelf blijft in _hoofd)
+  const kHoofd = k => {
+    if (k._vervolg) return k;
+    let a = k.start, e = k.start + k.duur;
+    for (const m of k.medewerkers) { const o = (k.tijden || {})[m]; if (o) { a = Math.min(a, o.start); e = Math.max(e, o.start + o.duur); } }
+    return a < k.start - 1e-9 || e > k.start + k.duur + 1e-9 ? { ...k, start: a, duur: e - a, _hoofd: { start: k.start, eind: k.start + k.duur } } : k;
+  };
   const kVoor = (k, m) => { const o = (k.tijden || {})[m]; if (!o) return k; const sh = k._vervolg ? -24 : 0; return { ...k, start: o.start + sh, duur: o.duur, _eigen: true }; };
   const overlap = (a, b) => a.start < b.start + b.duur - 1e-9 && b.start < a.start + a.duur - 1e-9;
   const overlapOpDag = (a, b) => Math.max(a.start, b.start, 0) < Math.min(a.start + a.duur, b.start + b.duur, 24) - 1e-9;
@@ -759,14 +766,20 @@
     const matBad = k.materieel.some(x => matPair.has(x.id));
     const kst = klusStatus(k._base || k), opt = isOptie(k), wOpt = optieVerlopen(k);
     // duur op locatie: zwart = gelijk aan de klus, oranje = eigen tijd van deze medewerker
-    const opLoc = k.duur - k.rh - k.rt, eigenTxt = k._eigen ? 'Eigen tijd ' + mwNaam(mwId) + ': ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (klus ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ')' : 'Op locatie ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt);
+    const opLoc = k._hoofd ? k.eindLoc - k.aanwezig : k.duur - k.rh - k.rt, eigenTxt = k._hoofd ? 'Klus op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ' · medewerkers ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (gearceerd = buiten de klustijd)' : k._eigen ? 'Eigen tijd ' + mwNaam(mwId) + ': ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (klus ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ')' : 'Op locatie ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt);
     const tags = `<span class="duur ${k._eigen ? 'afw' : ''}" title="${esc(eigenTxt)}">${uren(opLoc)} u</span>` + (dienstK(k) === 'nacht' ? '<span class="dn" title="Nachtdienst">☾</span>' : '') +
       (v.nodig ? `<span class="${v.open || v.extra ? 'need' : 'needok'}" title="${v.extra ? 'Meer mensen dan gevraagd' : 'Mensen gepland / nodig'}">P ${v.gepland}/${v.nodig}</span>` : '') +
       (v.nodigMat ? `<span class="${v.openMat || v.extraMat ? 'need' : 'needok'}" title="${v.extraMat ? 'Meer materieel dan gevraagd' : 'Materieel gepland / nodig'}">M ${v.geplandMat}/${v.nodigMat}</span>` : '');
     const geldig = (cMw && mwId !== '_none' && k.medewerkers.includes(mwId)) || matBad;
     return `<div class="blok ${kst !== 'gepland' ? kst : ''} ${opt ? 'optie' : ''} ${opt && wOpt ? 'optieoud' : ''} ${k._vervolg ? 'vervolg' : ''} ${geldig ? 'conflict' : ''} ${ui.sel === k.id ? 'sel' : ''}" data-drag="blok" data-id="${esc(k.id)}" data-mw="${esc(mwId)}" style="--kc:${esc(k.kleur)};left:${s0 * HW() + 1}px;width:${w * HW() - 3}px;top:${4 + lane * LN()}px" title="${esc((k.order.nummer ? k.order.nummer + ' · ' : '') + k.klant + ' — ' + k.titel + (collegas.length ? ' · met ' + collegas.map(mwNaam).join(', ') : '') + ' · vertrek ' + tijdD(k.start) + ', op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ', terug ' + tijdD(k.start + k.duur))}">
       <b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
-      <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}${rzHTML(k, mwId)}</div>`;
+      <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}${arceerHTML(k, s0, w)}${rzHTML(k, mwId)}</div>`;
+  }
+  // arcering: het deel van het blok dat buiten de oorspronkelijke klustijd valt
+  function arceerHTML(k, s0, w) {
+    const b = k._hoofd || (k._eigen ? { start: k.aanwezig - k.rh, eind: k.eindLoc + k.rt } : null); if (!b) return '';
+    const eindB = s0 + w, l = Math.min(eindB, b.start) - s0, r = eindB - Math.max(s0, b.eind);
+    return (l > 1e-9 ? `<i class="arc" style="left:-5px;width:${l * HW() + 5}px" title="Buiten de klustijd"></i>` : '') + (r > 1e-9 ? `<i class="arc" style="right:0;width:${r * HW()}px" title="Buiten de klustijd"></i>` : '');
   }
   // sleepranden: in de rij van een medewerker de eigen begin-/eindtijd, in Opdrachten vandaag / Te plannen de hele klus
   function rzHTML(k, mwId) {
@@ -874,7 +887,7 @@
     const actief = new Set(mws.map(m => m.id));
     const los = st.filter(k => { if (k._vervolg) return false; const v = vulling(k); return !k.medewerkers.some(m => actief.has(m)) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; });
     let losRow = '';
-    if (los.length) { const L = lanes(los); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en bevestig de overcapaciteit' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(k, '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
+    if (los.length) { const L = lanes(los.map(kHoofd)); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en bevestig de overcapaciteit' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(kHoofd(k), '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
     const matRows = dicht.mat ? '' : matsZ.map(t => {
       const mine = st.filter(k => k.materieel.some(x => x.id === t.id)), L = lanes(mine), stand = matStand(t, d);
       return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small>${matCat(t) ? `<span class="rhcat">${esc(matCat(t))}</span> · ` : ''}<span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
@@ -900,7 +913,7 @@
       const kk = k._base || k, v = vulling(kk), mwN = kk.medewerkers.length + kk.inhuur.length, mtN = kk.materieel.length;
       const mNod = v.nodig || mwN, tNod = v.nodigMat || mtN, okM = mwN === mNod, okT = mtN === tNod, opt = isOptie(kk);
       return `<div class="grow ovz ${opt ? 'ovzoptie' : ''}"><div class="rh klik" data-open="${esc(k.id)}" title="${esc([opt ? optieTekst(kk) : '', kk.order.nummer, kk.klant, kopVan(kk), kk.medewerkers.map(mwNaam).join(', ')].filter(Boolean).join(' · '))}"><b>${kk.order.nummer ? `<span class="wonr">${esc(kk.order.nummer)}</span> ` : ''}${esc(kk.klant)}</b><small><span class="${okM ? 'ok' : 'mis'}">${mwN}/${mNod} mensen</span>${tNod || mtN ? ` · <span class="${okT ? 'ok' : 'mis'}">${mtN}/${tNod} materieel</span>` : ''}${k._vervolg ? ' · vervolg nacht' : ''}</small></div>
-        <div class="track ovzt" data-mw="_ovz" style="--lanes:1">${nowL}${blokHTML(k, '_none', 0, false, matC.has(k.id), matPair)}</div></div>`;
+        <div class="track ovzt" data-mw="_ovz" style="--lanes:1">${nowL}${blokHTML(kHoofd(k), '_none', 0, false, matC.has(k.id), matPair)}</div></div>`;
     }).join('');
     const sectKop = (key, label, n, totaal, cls) => `<div class="sectrij" style="display:flex;align-items:stretch;width:calc(var(--namew) + var(--hw) * var(--uren,24))"><button type="button" class="sect sectknop ${cls || ''}" style="flex:1;width:auto" data-act="pbdicht" data-k="${key}" aria-expanded="${!dicht[key]}"><span class="st"><i class="pijl">${dicht[key] ? '▸' : '▾'}</i>${label}<em>${n}${totaal != null && totaal !== n ? ' van ' + totaal : ''}</em></span></button><button type="button" class="btn ghost sm sectmax" style="position:sticky;right:0;flex:none;border-radius:0;border-width:0 0 1px 1px;background:var(--surface-2)" data-act="pbmax" data-k="${key}" aria-pressed="${ui.max === key}" title="${ui.max === key ? 'Terug naar alle onderdelen' : label + ' maximaliseren: alleen dit onderdeel, zo groot mogelijk'}" aria-label="${ui.max === key ? 'Herstellen' : label + ' maximaliseren'}">${ui.max === key ? '⤡ Herstellen' : '⤢'}</button></div>`;
     return { ks, ingezet, mws, nConf, openTot, nWb, totUren, isToday, html: `<div class="gridscroll ${ui.max ? 'gridmax' : ''}" id="gridscroll" ${ui.max ? 'style="max-height:calc(100vh - 150px)"' : ''}>
@@ -1682,7 +1695,7 @@
       drag.k = data.klussen.find(x => x.id === drag.id); if (!drag.k) return;
       drag.per = drag.from && !['_none', '_ovz'].includes(drag.from) ? drag.from : null;
       const kv = drag.per ? kVoor(drag.k, drag.per) : drag.k;
-      drag.ns = kv.start; drag.ne = kv.start + kv.duur; drag.s0 = Math.max(PBA(), kv.start); drag.r0 = drag.el.getBoundingClientRect(); drag.min = drag.k.rh + drag.k.rt + .25;
+      drag.ns = kv.start; drag.ne = kv.start + kv.duur; drag.s0 = (parseFloat(drag.el.style.left) - 1) / HW(); drag.r0 = drag.el.getBoundingClientRect(); drag.el.classList.add('rzbezig'); drag.min = drag.k.rh + drag.k.rt + .25;
       return;
     }
     let g;

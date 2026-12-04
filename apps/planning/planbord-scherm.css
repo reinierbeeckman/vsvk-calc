@@ -771,3 +771,7 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .blok .rz.rzl::after{left:2px;right:auto}
 #planbord-scherm .blok .tags span.duur{color:var(--vsvk-zwart);border-color:var(--vsvk-zwart)}
 #planbord-scherm .blok .tags span.duur.afw{background:var(--signal);border-color:var(--signal);color:var(--vsvk-wit)}
+#planbord-scherm .blok .arc{position:absolute;top:0;bottom:0;pointer-events:none;z-index:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--signal) 38%,transparent) 0 3px,transparent 3px 8px)}
+#planbord-scherm .blok.rzbezig .arc{display:none}
+#planbord-scherm .blok > b,#planbord-scherm .blok > small{position:relative;z-index:1}
+#planbord-scherm .blok .tags{z-index:1}
