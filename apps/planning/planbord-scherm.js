@@ -331,6 +331,8 @@
     if (!u) return { cls: 'st-besch', txt: 'Beschikbaar', u: 0 };
     return { cls: 'st-gepland', txt: 'Gepland: ' + ks.map(k => kVoor(k, m.id)).sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', '), u };
   }
+  /* categorie van een materieelstuk (bijv. Graafmachine), voor de tekst 'Graafmachine · Beschikbaar' */
+  const matCat = t => ((data.types || []).find(x => x.id === t.categorieId) || {}).naam || t.type || '';
   function matStand(t, d) {
     const used = dagKlussen(d).filter(k => k.materieel.some(x => x.id === t.id)), af = afwOp(t.id, d)[0];
     if (af) return { cls: 'st-afw', txt: 'Niet beschikbaar · ' + af.type };
@@ -782,7 +784,7 @@
       const afd = id => afwOp(id, d).length ? 1 : 0;
       items = data.mat.filter(t => match([t.naam, t.type, (data.matInfo.get(t.id) || {}).kenteken].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(t => {
         const used = ks.filter(k => k.materieel.some(x => x.id === t.id)), st = matStand(t, d), af = afwOp(t.id, d)[0], ks2 = keurSig(t, d);
-        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(t.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${esc(st.txt)}</small></div>`;
+        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(t.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${matCat(t) ? `<span class="rhcat">${esc(matCat(t))}</span> · ` : ''}${esc(st.txt)}</small></div>`;
       }).join('');
     }
     const lbl = {
@@ -833,7 +835,7 @@
     if (los.length) { const L = lanes(los); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en kies waarvoor de extra inzet is' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(k, '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
     const matRows = dicht.mat ? '' : matsZ.map(t => {
       const mine = st.filter(k => k.materieel.some(x => x.id === t.id)), L = lanes(mine), stand = matStand(t, d);
-      return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small><span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
+      return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small>${matCat(t) ? `<span class="rhcat">${esc(matCat(t))}</span> · ` : ''}<span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
         <div class="track mat" style="--lanes:${L.n}">${nowL}${afwBands(t.id, d)}${mine.map(k => `<div class="blok matb ${matPair.has(t.id) ? 'conflict' : ''}" data-open="${esc(k.id)}" data-drag="matblok" data-id="${esc(k.id)}" data-t="${esc(t.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * MLN())}" title="${esc(k.klant + ' · ' + tijdD(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur))}"><b>${esc(k.klant)}</b></div>`).join('')}</div></div>`;
     }).join('');
     const ihItems = []; st.forEach(k => k.inhuur.forEach(x => ihItems.push({ k, x })));
