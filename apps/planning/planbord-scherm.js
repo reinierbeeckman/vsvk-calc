@@ -775,9 +775,9 @@
       <b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
       <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}${arceerHTML(k, s0, w)}${rzHTML(k, mwId)}</div>`;
   }
-  // arcering: het deel van het blok dat buiten de oorspronkelijke klustijd valt
+  // arcering (alleen hoofdklus): het deel van het blok dat buiten de oorspronkelijke klustijd valt
   function arceerHTML(k, s0, w) {
-    const b = k._hoofd || (k._eigen ? { start: k.aanwezig - k.rh, eind: k.eindLoc + k.rt } : null); if (!b) return '';
+    const b = k._hoofd; if (!b) return ''; // alleen op de hoofdklus, niet in de rij van de medewerker
     const eindB = s0 + w, l = Math.min(eindB, b.start) - s0, r = eindB - Math.max(s0, b.eind);
     return (l > 1e-9 ? `<i class="arc" style="left:-5px;width:${l * HW() + 5}px" title="Buiten de klustijd"></i>` : '') + (r > 1e-9 ? `<i class="arc" style="right:0;width:${r * HW()}px" title="Buiten de klustijd"></i>` : '');
   }
