@@ -555,7 +555,7 @@
           (job.materieelInzetten = job.materieelInzetten || []).push({ datum: job.datum || k.datum, materieelId: resId, medewerkerId: null });
       }
       return '';
-    }, (soort === 'mens' ? mwNaam(resId) + ' telt nu als ' + waarde : matNaam(resId) + ' telt nu als ' + typeNaam) + ' · behoefte opgehoogd.');
+    }, 'Overcapaciteit bevestigd: ' + (soort === 'mens' ? mwNaam(resId) + (waarde ? ' (' + waarde + ')' : '') : matNaam(resId) + (typeNaam ? ' (' + typeNaam + ')' : '')) + ' · behoefte opgehoogd.');
   }
   /* werkvoorraad inplannen: datum = de dag op het bord, starttijd = waar losgelaten, duur = geschatte uren (anders 8) */
   function planVoorraad(id, h) {
@@ -832,7 +832,7 @@
     const actief = new Set(mws.map(m => m.id));
     const los = st.filter(k => { if (k._vervolg) return false; const v = vulling(k); return !k.medewerkers.some(m => actief.has(m)) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; });
     let losRow = '';
-    if (los.length) { const L = lanes(los); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en kies waarvoor de extra inzet is' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(k, '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
+    if (los.length) { const L = lanes(los); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en bevestig de overcapaciteit' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(k, '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
     const matRows = dicht.mat ? '' : matsZ.map(t => {
       const mine = st.filter(k => k.materieel.some(x => x.id === t.id)), L = lanes(mine), stand = matStand(t, d);
       return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small>${matCat(t) ? `<span class="rhcat">${esc(matCat(t))}</span> · ` : ''}<span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
@@ -1149,9 +1149,9 @@
     // lege plekken als vakjes waar je naartoe kunt slepen (per behoefte nog open)
     const plekMens = kan ? v.mensen.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<span class="skleeg mens" title="Sleep een medewerker hierheen">+ ${esc(lijnNaam(x.line))}</span>`)).join('') : '';
     const plekMat = kan ? v.materieel.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<div class="skrow"><span class="skmat"><b class="leegnaam">${esc(matLijnNaam(x.line))}</b></span><span class="skleeg mat" title="Sleep materieel hierheen">+ sleep materieel hierheen</span></div>`)).join('') : '';
-    const kies = (soort, i) => (ui.skExtra && ui.skExtra.k === k.id && ui.skExtra[soort + i]) || '';
-    const extraMens = kan && v.extra ? `<h4 class="skover">Meer mensen dan gevraagd (${v.gepland}/${v.nodig})</h4>` + v.extraIds.map((m, i) => `<div class="skextra"><span class="skwie2">${esc(mwNaam(m))}</span><select data-skextrafn="mens${i}" aria-label="Functie voor ${esc(mwNaam(m))}"><option value="">— kies functie (Arbeid) —</option>${(data.arbeid || []).map(f => `<option ${f === kies('mens', i) ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select><span class="skleeg mens ${kies('mens', i) ? '' : 'wacht'}" data-skextra="mens" data-i="${i}">${kies('mens', i) ? '+ sleep ' + esc(mwNaam(m).split(' ')[0]) + ' hierheen' : 'kies eerst een functie'}</span></div>`).join('') : '';
-    const extraMat = kan && v.extraMat ? `<h4 class="skover">Meer materieel dan gevraagd (${v.geplandMat}/${v.nodigMat})</h4>` + v.extraMatIds.map((t, i) => `<div class="skextra"><span class="skwie2">${esc(matNaam(t))}</span><select data-skextrafn="mat${i}" aria-label="Soort voor ${esc(matNaam(t))}"><option value="">— kies soort materieel —</option>${(data.types || []).map(x => `<option value="${esc(x.id)}" ${x.id === kies('mat', i) ? 'selected' : ''}>${esc(x.naam)}</option>`).join('')}</select><span class="skleeg mat ${kies('mat', i) ? '' : 'wacht'}" data-skextra="mat" data-i="${i}">${kies('mat', i) ? '+ sleep het materieel hierheen' : 'kies eerst een soort'}</span></div>`).join('') : '';
+    // overcapaciteit: wie/wat er te veel op staat, bevestig je door precies die persoon of dat stuk op het rode vak te slepen
+    const extraMens = kan && v.extra ? `<h4 class="skover">Meer mensen dan gevraagd (${v.gepland}/${v.nodig})</h4>` + v.extraIds.map(m => `<span class="skleeg mens skbev" data-skextra="mens" data-xid="${esc(m)}">sleep ${esc(mwNaam(m))} om overcapaciteit te bevestigen</span>`).join('') : '';
+    const extraMat = kan && v.extraMat ? `<h4 class="skover">Meer materieel dan gevraagd (${v.geplandMat}/${v.nodigMat})</h4>` + v.extraMatIds.map(t => `<span class="skleeg mat skbev" data-skextra="mat" data-xid="${esc(t)}">sleep ${esc(matNaam(t))} om overcapaciteit te bevestigen</span>`).join('') : '';
     return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
         ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open || v.extra ? 'mis' : 'ok'}">P ${v.gepland}/${v.nodig}</span><span class="${v.openMat || v.extraMat ? 'mis' : 'ok'}">M ${v.geplandMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
@@ -1656,12 +1656,13 @@
       const k = data.klussen.find(x => x.id === ui.snel); if (!k) return dropTip(e, '');
       sk.classList.add('droptarget');
       const ex = t.closest('[data-skextra]');
-      if (ex && (ex.dataset.skextra === 'mens') === (drag.type === 'mw')) {
-        const waarde = (ui.skExtra && ui.skExtra.k === k.id && ui.skExtra[ex.dataset.skextra + ex.dataset.i]) || '';
-        if (!waarde) { drag.target = null; return dropTip(e, ex.dataset.skextra === 'mens' ? 'kies eerst de functie in de keuzelijst' : 'kies eerst de soort materieel', false); }
+      if (ex) {
+        const mens = ex.dataset.skextra === 'mens', xid = ex.dataset.xid, naam = mens ? mwNaam(xid) : matNaam(xid);
+        if (drag.id !== xid || (drag.type === 'mw') !== mens) { drag.target = null; return dropTip(e, 'sleep ' + naam + ' om de overcapaciteit te bevestigen', false); }
+        // de behoefte gaat omhoog voor de eigen functie van de medewerker of de categorie van het materieel
+        const waarde = mens ? ((data.alleMw.find(m => m.id === xid) || {}).functie || null) : ((data.alleMat.find(t => t.id === xid) || {}).categorieId || null);
         ex.classList.add('over'); drag.target = { kind: 'skextra', id: k.id, soort: ex.dataset.skextra, waarde };
-        const label = ex.dataset.skextra === 'mens' ? waarde : ((data.types.find(x => x.id === waarde) || {}).naam || 'materieel');
-        return dropTip(e, wat + ' telt als ' + label, ctx.canEdit && klusStatus(k) !== 'voorbij');
+        return dropTip(e, 'overcapaciteit bevestigen: ' + naam + (mens && waarde ? ' als ' + waarde : ''), ctx.canEdit && klusStatus(k) !== 'voorbij');
       }
       const zone = drag.type === 'mw' ? t.closest('[data-skzone]') : null;
       if (zone) {
@@ -1907,7 +1908,6 @@
     container.addEventListener('input', e => { if (e.target && e.target.id === 'poolq') { ui.q = e.target.value; const p = container.querySelector('.pool'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = poolHTML(); const l = tmp.querySelector('.pool-list'), o = container.querySelector('.pool-list'); if (l && o) o.replaceWith(l); } } });
     container.addEventListener('change', e => {
       const t = e.target; if (!t || !t.dataset) return;
-      if (t.dataset.skextrafn) { if (!ui.skExtra || ui.skExtra.k !== ui.snel) ui.skExtra = { k: ui.snel }; ui.skExtra[t.dataset.skextrafn] = t.value; const k = data.klussen.find(x => x.id === ui.snel), sk = ctx.container.querySelector('#snelkaart'); if (k && sk) sk.innerHTML = snelHTML(k); return; }
       if (t.dataset.mpaf) { const klaar = t.checked; memoWijzig(t.dataset.mpaf, m => ctx.request('/api/planning/planbord/memos/' + encodeURIComponent(m.id) + '/klaar', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': m.eTag }, body: JSON.stringify({ klaar }) })); return; }
       if (t.dataset.pbvest) { ui.vest = t.value; ui.sel = null; ui.snel = null; pasVestigingToe(); render(); laadMemos().then(render); return; }
       const dr = ui.drawer;
@@ -2055,7 +2055,7 @@
    * de regels (open plekken, dubbel geboekt, afwezig, certificaten, keuring, bediener, werkbonnen) zijn dezelfde
    * als op het planbord, zodat Overzicht en Planbord hetzelfde tellen. */
   const TGROEP = [['fout', 'Eerst oplossen', 'danger', 'Dubbel geboekt of afwezig: dit klopt nu niet.'], ['open', 'Nog plannen', 'warn', 'Er ontbreken mensen of materieel.'],
-    ['over', 'Overcapaciteit', 'warn', 'Meer mensen of materieel ingepland dan gevraagd: kies in de klus waarvoor.'],
+    ['over', 'Overcapaciteit', 'warn', 'Meer mensen of materieel ingepland dan gevraagd: bevestig dit in de klus.'],
     ['check', 'Controleren', 'k5', 'Certificaten, keuringen en koppelingen.'], ['wb', 'Afronden: werkbonnen', 'k2', 'Alles staat, alleen de werkbonnen nog.'],
     ['vr', 'Werkvoorraad · inplannen als er ruimte is', 'k7', 'Opvulwerk voor klanten zonder vaste datum.'], ['info', 'Ter info', 'k8', 'Gegevens om aan te vullen.']];
   async function overzicht({ request, van, tot }) {
@@ -2096,7 +2096,7 @@
       // open plekken
       const v = vulling(k);
       if (v.open || v.openMat) out.push({ ...base, groep: 'open', tekst: `${v.open + v.openMat} plek${v.open + v.openMat > 1 ? 'ken' : ''} open`, sub: nogNodig(v).join(', '), acties: [['Invullen', 'klus', 'primary']] });
-      if (v.extra || v.extraMat) out.push({ ...base, groep: 'over', tekst: [v.extra ? `${v.extra} ${v.extra === 1 ? 'mens' : 'mensen'} meer dan gevraagd (${v.gepland}/${v.nodig})` : '', v.extraMat ? `${v.extraMat} materieel meer dan gevraagd (${v.geplandMat}/${v.nodigMat})` : ''].filter(Boolean).join(' · '), sub: 'kies in de klus voor welke functie of welk materieel', acties: [['Klus openen', 'klus', 'primary']] });
+      if (v.extra || v.extraMat) out.push({ ...base, groep: 'over', tekst: [v.extra ? `${v.extra} ${v.extra === 1 ? 'mens' : 'mensen'} meer dan gevraagd (${v.gepland}/${v.nodig})` : '', v.extraMat ? `${v.extraMat} materieel meer dan gevraagd (${v.geplandMat}/${v.nodigMat})` : ''].filter(Boolean).join(' · '), sub: 'open de klus en bevestig de overcapaciteit', acties: [['Klus openen', 'klus', 'primary']] });
       if (!(v.open || v.openMat) && !k.medewerkers.length && !k.inhuur.length && !v.nodig) out.push({ ...base, groep: 'open', tekst: 'Nog niemand ingepland', sub: 'losse klus zonder medewerker', acties: [['Openen', 'klus', 'primary']] });
       // certificaten en keuringen
       for (const m of k.medewerkers) {

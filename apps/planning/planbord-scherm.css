@@ -763,3 +763,5 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .skextra .skleeg.wacht{border-color:var(--line);color:var(--muted);background:var(--surface-2)}
 #planbord-scherm #snelkaart .skleeg.over{border-color:var(--ok);background:var(--ok-soft,#dff1e6);color:var(--ok)}
 #planbord-scherm .rhcat{color:var(--muted);font-weight:600}
+#planbord-scherm #snelkaart .skleeg.skbev{display:flex;margin-bottom:6px;white-space:normal;min-height:28px}
+#planbord-scherm #snelkaart .skleeg.skbev{display:flex;margin-bottom:6px;white-space:normal;min-height:28px}
