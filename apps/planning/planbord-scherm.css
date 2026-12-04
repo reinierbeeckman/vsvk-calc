@@ -765,3 +765,9 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .rhcat{color:var(--muted);font-weight:600}
 #planbord-scherm #snelkaart .skleeg.skbev{display:flex;margin-bottom:6px;white-space:normal;min-height:28px}
 #planbord-scherm #snelkaart .skleeg.skbev{display:flex;margin-bottom:6px;white-space:normal;min-height:28px}
+
+/* sleeprand links (begintijd) en duur per klus/medewerker */
+#planbord-scherm .blok .rz.rzl{left:0;right:auto}
+#planbord-scherm .blok .rz.rzl::after{left:2px;right:auto}
+#planbord-scherm .blok .tags span.duur{color:var(--vsvk-zwart);border-color:var(--vsvk-zwart)}
+#planbord-scherm .blok .tags span.duur.afw{background:var(--signal);border-color:var(--signal);color:var(--vsvk-wit)}

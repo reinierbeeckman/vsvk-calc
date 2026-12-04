@@ -640,6 +640,20 @@
       return '';
     }, k.klant + ': op locatie ' + tijd(aanw % 24) + '–' + tijdD(eind) + '.');
   }
+  /* eigen begin-/eindtijd van één medewerker op de klus (blok zonder reistijd = tijd op locatie); gelijk aan de klus = weer de kluswaarde */
+  function zetMwTijden(k, mwId, start, eind0) {
+    const aanw = start + k.rh, eind = eind0 - k.rt;
+    if (eind <= aanw + 1e-9) return toast('De medewerker moet minstens een kwartier op locatie zijn.', true);
+    if (eind - aanw >= 24) return toast('Een inzet kan niet langer dan 24 uur duren.', true);
+    const gelijk = Math.abs(aanw - k.aanwezig) < .01 && Math.abs(eind - k.eindLoc) < .01;
+    return wijzig(k.werkId, order => {
+      const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      const inz = (job.inzetten || []).find(i => i.medewerkerId === mwId && (!i.datum || i.datum === k.datum));
+      if (!inz) return mwNaam(mwId) + ' staat niet meer op deze klus.';
+      inz.startTijd = gelijk ? job.startTijd : apiTijd(aanw); inz.eindTijd = gelijk ? job.eindTijd : apiTijd(eind);
+      return '';
+    }, mwNaam(mwId) + ': ' + (gelijk ? 'weer gelijk aan de klus' : 'op locatie ' + tijd(((aanw % 24) + 24) % 24) + '–' + tijdD(eind)) + '.');
+  }
   function bevestigOptie(k) {
     return wijzig(k.werkId, order => { order.isOptie = false; order.optieTot = null; order.optieReden = null; return ''; }, k.order.nummer + ' is definitief.');
   }
@@ -744,13 +758,21 @@
     const mine = []; const collegas = k.medewerkers.filter(m => m !== mwId);
     const matBad = k.materieel.some(x => matPair.has(x.id));
     const kst = klusStatus(k._base || k), opt = isOptie(k), wOpt = optieVerlopen(k);
-    const tags = (k._eigen ? `<span class="eigen" title="Eigen tijd voor ${esc(mwNaam(mwId))}">⏱</span>` : '') + (dienstK(k) === 'nacht' ? '<span class="dn" title="Nachtdienst">☾</span>' : '') +
+    // duur op locatie: zwart = gelijk aan de klus, oranje = eigen tijd van deze medewerker
+    const opLoc = k.duur - k.rh - k.rt, eigenTxt = k._eigen ? 'Eigen tijd ' + mwNaam(mwId) + ': ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (klus ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ')' : 'Op locatie ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt);
+    const tags = `<span class="duur ${k._eigen ? 'afw' : ''}" title="${esc(eigenTxt)}">${uren(opLoc)} u</span>` + (dienstK(k) === 'nacht' ? '<span class="dn" title="Nachtdienst">☾</span>' : '') +
       (v.nodig ? `<span class="${v.open || v.extra ? 'need' : 'needok'}" title="${v.extra ? 'Meer mensen dan gevraagd' : 'Mensen gepland / nodig'}">P ${v.gepland}/${v.nodig}</span>` : '') +
       (v.nodigMat ? `<span class="${v.openMat || v.extraMat ? 'need' : 'needok'}" title="${v.extraMat ? 'Meer materieel dan gevraagd' : 'Materieel gepland / nodig'}">M ${v.geplandMat}/${v.nodigMat}</span>` : '');
     const geldig = (cMw && mwId !== '_none' && k.medewerkers.includes(mwId)) || matBad;
     return `<div class="blok ${kst !== 'gepland' ? kst : ''} ${opt ? 'optie' : ''} ${opt && wOpt ? 'optieoud' : ''} ${k._vervolg ? 'vervolg' : ''} ${geldig ? 'conflict' : ''} ${ui.sel === k.id ? 'sel' : ''}" data-drag="blok" data-id="${esc(k.id)}" data-mw="${esc(mwId)}" style="--kc:${esc(k.kleur)};left:${s0 * HW() + 1}px;width:${w * HW() - 3}px;top:${4 + lane * LN()}px" title="${esc((k.order.nummer ? k.order.nummer + ' · ' : '') + k.klant + ' — ' + k.titel + (collegas.length ? ' · met ' + collegas.map(mwNaam).join(', ') : '') + ' · vertrek ' + tijdD(k.start) + ', op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ', terug ' + tijdD(k.start + k.duur))}">
       <b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
-      <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}<div class="rz" data-resize="1" data-id="${esc(k.id)}" title="Sleep om de duur te wijzigen"></div></div>`;
+      <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}${rzHTML(k, mwId)}</div>`;
+  }
+  // sleepranden: in de rij van een medewerker de eigen begin-/eindtijd, in Opdrachten vandaag / Te plannen de hele klus
+  function rzHTML(k, mwId) {
+    if (k._vervolg) return '';
+    const per = mwId && !['_none', '_ovz'].includes(mwId), wie = per ? ' van ' + mwNaam(mwId) : ' van de klus';
+    return `<div class="rz rzl" data-resize="l" data-id="${esc(k.id)}" title="Sleep om de begintijd${esc(wie)} te wijzigen"></div><div class="rz" data-resize="r" data-id="${esc(k.id)}" title="Sleep om de eindtijd${esc(wie)} te wijzigen"></div>`;
   }
   const blokPos = (k, t, top) => `left:${Math.max(PBA(), k.start) * HW() + 1}px;width:${Math.max(.5, Math.min(PBE(), k.start + k.duur) - Math.max(PBA(), k.start)) * HW() - 3}px;top:${top}px`;
 
@@ -1656,7 +1678,13 @@
   }
   function beginSleep() {
     drag.started = true; document.body.classList.add('dragging'); verbergHover();
-    if (drag.type === 'resize') { drag.k = data.klussen.find(x => x.id === drag.id); return; }
+    if (drag.type === 'resize') {
+      drag.k = data.klussen.find(x => x.id === drag.id); if (!drag.k) return;
+      drag.per = drag.from && !['_none', '_ovz'].includes(drag.from) ? drag.from : null;
+      const kv = drag.per ? kVoor(drag.k, drag.per) : drag.k;
+      drag.ns = kv.start; drag.ne = kv.start + kv.duur; drag.s0 = Math.max(PBA(), kv.start); drag.r0 = drag.el.getBoundingClientRect(); drag.min = drag.k.rh + drag.k.rt + .25;
+      return;
+    }
     let g;
     if (['blok', 'matblok', 'artblok'].includes(drag.type)) { g = drag.el.cloneNode(true); g.style.position = 'fixed'; g.style.left = ''; g.style.top = ''; g.style.width = drag.el.offsetWidth + 'px'; g.classList.add('dragghost'); drag.el.classList.add('dim'); drag.k = data.klussen.find(x => x.id === drag.id); }
     else { g = document.createElement('div'); g.className = 'dragghost chipg'; g.textContent = ghostTekst(drag); }
@@ -1665,8 +1693,13 @@
   }
   function beweeg(e) {
     if (drag.type === 'resize') {
-      const k = drag.k, r = drag.el.getBoundingClientRect(), dur = Math.max(.5, Math.min(PBE() - k.start, snap((e.clientX - r.left) / HW())));
-      drag.newDur = dur; drag.el.style.width = (dur * HW() - 3) + 'px'; return;
+      if (!drag.k) return;
+      const h = snap(drag.s0 + (e.clientX - drag.r0.left) / HW());
+      if (drag.rz === 'l') drag.ns = Math.max(PBA(), Math.min(drag.ne - drag.min, h)); else drag.ne = Math.min(PBE(), Math.max(drag.ns + drag.min, h));
+      drag.gewijzigd = true;
+      drag.el.style.left = (Math.max(PBA(), drag.ns) * HW() + 1) + 'px'; drag.el.style.width = ((drag.ne - Math.max(PBA(), drag.ns)) * HW() - 3) + 'px';
+      const k = drag.k, wie = drag.per ? mwNaam(drag.per) : k.klant;
+      return dropTip(e, wie + ': op locatie ' + tijdD(drag.ns + k.rh) + '–' + tijdD(drag.ne - k.rt) + ' (' + uren(drag.ne - drag.ns - k.rh - k.rt) + ' u)', true);
     }
     const g = drag.ghost;
     if (drag.type === 'blok') { g.style.left = (e.clientX - drag.grabX) + 'px'; g.style.top = (e.clientY - 14) + 'px'; } else { g.style.left = (e.clientX + 12) + 'px'; g.style.top = (e.clientY + 8) + 'px'; }
@@ -1746,7 +1779,7 @@
     if (d.ghost) d.ghost.remove(); if (d.el) d.el.classList.remove('dim');
     if (commit && ctx.canEdit) {
       const k = d.k;
-      if (d.type === 'resize' && d.newDur != null && k) { zetTijden(k, k.start, Math.max(d.newDur, k.rh + k.rt + .25)); return; }
+      if (d.type === 'resize') { if (k && d.gewijzigd) { if (d.per) zetMwTijden(k, d.per, d.ns, d.ne); else zetTijden(k, d.ns, d.ne - d.ns); } else render(); return; }
       const t = d.target; if (!t) return;
       if (t.kind === 'pool') { if (d.type === 'blok') haalMens(k, d.from); else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
       if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type, d.id); return; }
@@ -1998,11 +2031,14 @@
     });
     container.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
-      const rz = e.target.closest('[data-resize]'), el = rz || e.target.closest('[data-drag]');
+      let rz = e.target.closest('[data-resize]'); const el0 = e.target.closest('[data-drag]');
+      // de gekleurde linkerrand van een blok hoort bij de begintijd-greep
+      if (!rz && el0 && el0.matches('.blok[data-drag="blok"]') && e.clientX - el0.getBoundingClientRect().left <= 5) rz = el0.querySelector('[data-resize="l"]');
+      const el = rz || el0;
       if (!el || !container.contains(el)) return;
       if (el.dataset.drag === 'ploeg' && e.target.closest('input,select,button')) return;
       const blokEl = el.closest('.blok');
-      drag = { type: rz ? 'resize' : el.dataset.drag, id: el.dataset.id, t: el.dataset.t, from: blokEl ? blokEl.dataset.mw : null, el: blokEl || el, x0: e.clientX, y0: e.clientY, started: false };
+      drag = { type: rz ? 'resize' : el.dataset.drag, rz: rz ? rz.dataset.resize : null, id: el.dataset.id, t: el.dataset.t, from: blokEl ? blokEl.dataset.mw : null, el: blokEl || el, x0: e.clientX, y0: e.clientY, started: false };
       if (blokEl) { const r = blokEl.getBoundingClientRect(); drag.grabX = e.clientX - r.left; }
       if (!['klant', 'mw', 'mat', 'art'].includes(drag.type)) e.preventDefault();
       if ((drag.type === 'mw' || drag.type === 'mat') && afwOp(drag.id, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(drag.id, el.dataset.d || ui.datum);
