@@ -1,0 +1,117 @@
+name: Build acceptatie (feature/planning-schermen-klant)
+
+# Bouwt bij elke push naar de feature-branch automatisch de images voor acceptatie.
+# Handmatig starten kan ook (Actions > Build acceptatie > Run workflow).
+on:
+  push:
+    branches:
+      - feature/planning-schermen-klant
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: acc-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  API_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-calc-api
+  BFF_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-calc-bff
+  KEYCLOAK_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-keycloak
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api-dotnet/Dockerfile
+          push: true
+          tags: |
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.API_IMAGE }}:acc
+          cache-from: type=gha,scope=acc-api
+          cache-to: type=gha,mode=max,scope=acc-api
+
+      - name: Build & push BFF image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/bff/Dockerfile
+          push: true
+          tags: |
+            ${{ env.BFF_IMAGE }}:${{ github.sha }}
+            ${{ env.BFF_IMAGE }}:acc
+          cache-from: type=gha,scope=acc-bff
+          cache-to: type=gha,mode=max,scope=acc-bff
+
+      - name: Build & push Keycloak theme image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/keycloak
+          file: deploy/keycloak/Dockerfile
+          push: true
+          tags: |
+            ${{ env.KEYCLOAK_IMAGE }}:${{ github.sha }}
+            ${{ env.KEYCLOAK_IMAGE }}:acc
+          cache-from: type=gha,scope=acc-keycloak
+          cache-to: type=gha,mode=max,scope=acc-keycloak
+
+  # Automatisch uitrollen kan alleen vanaf een runner die de acceptatieserver bereikt (VPN).
+  # Registreer die eenmalig als self-hosted runner met label "acc" en zet de repository-variabele
+  # ACC_DEPLOY op "true". Zonder die variabele wordt deze job overgeslagen.
+  deploy:
+    if: ${{ vars.ACC_DEPLOY == 'true' }}
+    needs: build
+    runs-on: [self-hosted, acc]
+    environment: acc
+    steps:
+      - name: Acceptatie bijwerken
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
+        run: |
+          set -eu
+          cd "$DEPLOY_DIR"
+
+          compose() {
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml "$@"
+          }
+
+          if [ ! -w .env ] || [ "$(grep -c '^IMAGE_TAG=' .env || true)" -ne 1 ]; then
+            echo "De .env moet schrijfbaar zijn en precies één IMAGE_TAG-regel bevatten." >&2
+            exit 1
+          fi
+
+          unset GITHUB_REPOSITORY_OWNER
+          export IMAGE_TAG="$SHA"
+
+          echo "Release: $SHA"
+          compose --profile migrate pull api bff keycloak migrate
+          compose stop bff api
+          compose --profile migrate run --rm --no-deps migrate
+
+          sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$SHA/" .env
+          unset IMAGE_TAG
+
+          compose up -d --no-build
+          compose ps

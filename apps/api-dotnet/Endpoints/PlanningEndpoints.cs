@@ -38,7 +38,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = supplier.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(supplier);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bekijk)))
       .WithSummary("Leveranciergegevens ophalen")
       .Produces<PlanningSupplierDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -46,7 +46,7 @@ public static class PlanningEndpoints
       PlanningRepository repository, IHostEnvironment environment, IConfiguration configuration,
       CancellationToken cancellationToken) =>
     {
-      if (!CanWriteInDevelopment(context.User, environment, configuration)) return Results.Forbid();
+      if (!CanWrite(context.User, "l.leveranciers", environment, configuration)) return Results.Forbid();
       if (!ValidSupplier(request))
         return Results.BadRequest("Controleer de leveranciersgegevens.");
       try
@@ -60,7 +60,7 @@ public static class PlanningEndpoints
       {
         return Results.Conflict("Dit crediteurnummer bestaat al.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bewerk)))
       .WithSummary("Leverancier toevoegen voor ontwikkeling")
       .Produces<PlanningSupplierDetailDto>(201).Produces(400).Produces(401).Produces(403).Produces(409);
 
@@ -68,7 +68,7 @@ public static class PlanningEndpoints
       PlanningRepository repository, IHostEnvironment environment, IConfiguration configuration,
       CancellationToken cancellationToken) =>
     {
-      if (!CanWriteInDevelopment(context.User, environment, configuration)) return Results.Forbid();
+      if (!CanWrite(context.User, "l.leveranciers", environment, configuration)) return Results.Forbid();
       if (id <= 0 || !ValidSupplier(request)) return Results.BadRequest();
       var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
@@ -87,7 +87,7 @@ public static class PlanningEndpoints
       {
         return Results.BadRequest("Dit crediteurnummer bestaat al.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bewerk)))
       .WithSummary("Leverancier opslaan met If-Match")
       .Produces<PlanningSupplierDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -99,15 +99,14 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = customer.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(customer);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bekijk)))
       .WithSummary("Klant met contactpersonen ophalen")
       .Produces<PlanningCustomerDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
     group.MapPost("/klanten", async (CreatePlanningCustomerRequest request, HttpContext context, IPlanningCustomerService service, IHostEnvironment environment, IConfiguration configuration, CancellationToken cancellationToken) =>
     {
-      if (!environment.IsDevelopment() || !configuration.GetValue<bool>("DevelopmentAccess:Enabled") ||
-          context.User.Identity?.IsAuthenticated != true || !VsvkRoles.IsApplicationUser(context.User) ||
-          !context.User.IsInRole(VsvkRoles.Development)) return Results.Forbid();
+      if (context.User.Identity?.IsAuthenticated != true ||
+          !CanWrite(context.User, "l.klanten", environment, configuration)) return Results.Forbid();
       if (string.IsNullOrWhiteSpace(request.Debiteurnummer) || request.Debiteurnummer.Trim().Length > 50 ||
           request.Debiteurnummer.Any(char.IsControl) || string.IsNullOrWhiteSpace(request.Bedrijfsnaam) ||
           request.Bedrijfsnaam.Trim().Length > 255 || request.Bedrijfsnaam.Any(char.IsControl))
@@ -123,15 +122,14 @@ public static class PlanningEndpoints
       {
         return Results.Conflict("Dit debiteurnummer bestaat al.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bewerk)))
       .WithSummary("Klant toevoegen voor ontwikkeling")
       .Produces<PlanningCustomerDetailDto>(201).Produces(400).Produces(401).Produces(403).Produces(409);
 
     group.MapPut("/klanten/{id:int}", async (int id, PlanningCustomerDetailDto request, HttpContext context, IPlanningCustomerService service, IHostEnvironment environment, IConfiguration configuration, CancellationToken cancellationToken) =>
     {
-      if (!environment.IsDevelopment() || !configuration.GetValue<bool>("DevelopmentAccess:Enabled") ||
-          context.User.Identity?.IsAuthenticated != true || !VsvkRoles.IsApplicationUser(context.User) ||
-          !context.User.IsInRole(VsvkRoles.Development)) return Results.Forbid();
+      if (context.User.Identity?.IsAuthenticated != true ||
+          !CanWrite(context.User, "l.klanten", environment, configuration)) return Results.Forbid();
       if (id <= 0 || request.Id != id) return Results.BadRequest();
       var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
@@ -156,7 +154,7 @@ public static class PlanningEndpoints
       {
         return Results.BadRequest("Debiteurnummer bestaat al of er zijn meerdere standaardbestellers.");
       }
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bewerk)))
       .WithSummary("Klant en contactpersonen opslaan met If-Match")
       .Produces<PlanningCustomerDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -173,7 +171,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = price.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(price);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.tarieven", PlanningNiveau.Bekijk)))
       .WithSummary("Standaardtariefprijs ophalen")
       .Produces<PlanningStandardPriceDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -190,7 +188,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = price.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(price);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.tarieven", PlanningNiveau.Bewerk)))
       .WithSummary("Standaardtariefprijs opslaan met If-Match")
       .Produces<PlanningStandardPriceDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -202,7 +200,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = rates.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(rates);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bekijk)))
       .WithSummary("Afwijkende klanttarieven ophalen")
       .Produces<PlanningCustomerRatesDto>(200).Produces(400).Produces(401).Produces(403).Produces(404);
 
@@ -223,7 +221,7 @@ public static class PlanningEndpoints
       context.Response.Headers.ETag = saved.Rates.ETag;
       context.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(saved.Rates);
-    }).RequireAuthorization(policy => policy.RequireRole(VsvkRoles.Directie))
+    }).RequireAuthorization(policy => policy.RequireAssertion(context => VsvkRoles.HasPlanningRecht(context.User, "l.klanten", PlanningNiveau.Bewerk)))
       .WithSummary("Afwijkende klanttarieven opslaan met If-Match")
       .Produces<PlanningCustomerRatesDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
@@ -245,6 +243,8 @@ public static class PlanningEndpoints
     group.MapPut("/medewerkers/{id:guid}/actief", async (Guid id, PlanningActiveRequest request, HttpContext context, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(context.User)) return Results.Forbid();
+      if (PlanningRechten.IsGeladen(context.User) &&
+          PlanningRechten.Niveau(context.User, "l.medewerkers") != PlanningNiveau.Bewerk) return Results.Forbid();
       var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
       if (request.Actief is null) return Results.BadRequest("Actief is verplicht.");
@@ -268,10 +268,9 @@ public static class PlanningEndpoints
   private static string? Branch(ClaimsPrincipal user) =>
     VsvkRoles.HasOrganizationWideAccess(user) ? null : VsvkRoles.GetVestiging(user);
 
-  private static bool CanWriteInDevelopment(ClaimsPrincipal user, IHostEnvironment environment, IConfiguration configuration) =>
-    environment.IsDevelopment() && configuration.GetValue<bool>("DevelopmentAccess:Enabled") &&
-    user.Identity?.IsAuthenticated == true && VsvkRoles.IsApplicationUser(user) &&
-    user.IsInRole(VsvkRoles.Development);
+  private static bool CanWrite(ClaimsPrincipal user, string onderdeel, IHostEnvironment environment, IConfiguration configuration) =>
+    user.Identity?.IsAuthenticated == true && VsvkRoles.CanEditPlanningRecords(user, onderdeel,
+      environment.IsDevelopment() && configuration.GetValue<bool>("DevelopmentAccess:Enabled"));
 
   private static bool ValidSupplier(PlanningSupplierWriteDto supplier)
   {

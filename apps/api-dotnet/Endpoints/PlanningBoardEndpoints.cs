@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Vsvk.Api.Db;
@@ -47,6 +47,211 @@ public static class PlanningBoardEndpoints
     }).WithSummary("Werkopdrachten voor de planbordperiode ophalen")
       .Produces<List<PlanningBoardWorkOrderDto>>(200).Produces(400).Produces(401).Produces(403);
 
+    group.MapGet("/planbord/werkvoorraad", async (ClaimsPrincipal user, VsvkDbContext db, PlanningBoardRepository repository,
+      HttpContext http, CancellationToken cancellationToken) =>
+    {
+      Guid? branchId = null;
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null) return Results.Forbid();
+      }
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(await repository.WerkvoorraadAsync(branchId, cancellationToken));
+    }).WithSummary("Werkvoorraad (opdrachten zonder datum) met behoefte, voor de lade Voorraad")
+      .Produces<List<PlanningStockOrderDto>>(200).Produces(401).Produces(403);
+
+    group.MapGet("/overzicht/signalen", async (
+      DateOnly van, DateOnly tot, ClaimsPrincipal user, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
+    {
+      if (tot < van || tot.DayNumber - van.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
+      Guid? branchId = null;
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branch = VsvkRoles.GetVestiging(user);
+        if (string.IsNullOrWhiteSpace(branch)) return Results.Forbid();
+        branchId = Guid.TryParse(branch, out var parsed) ? parsed
+          : await db.Vestigingen.AsNoTracking().Where(item => item.Naam == branch).Select(item => item.Id).SingleOrDefaultAsync(cancellationToken);
+        if (branchId == Guid.Empty) return Results.Forbid();
+      }
+      var orders = db.Werkopdrachten.AsNoTracking().Where(order => !order.Geannuleerd && (branchId == null || order.VestigingId == branchId));
+      var stock = await orders.Where(order => order.Voorraad)
+        .OrderBy(order => order.UiterlijkKlaar == null).ThenBy(order => order.UiterlijkKlaar).ThenBy(order => order.Nummer)
+        .Select(order => new PlanningOverviewStockDto(order.Id, order.Nummer, order.Klant.Bedrijfsnaam,
+          order.KorteWerkomschrijving ?? order.Omschrijving, order.UiterlijkKlaar, order.GeschatteUren, order.Prioriteit))
+        .ToListAsync(cancellationToken);
+      var info = await orders.Where(order => !order.Voorraad && order.StartDatum <= tot && order.EindDatum >= van)
+        .Select(order => new
+        {
+          order.Id, order.Nummer, Klant = order.Klant.Bedrijfsnaam, order.KlantId,
+          Kop = order.KorteWerkomschrijving ?? order.Omschrijving, order.StartDatum,
+          GeenBesteller = order.BestellerId == null && (order.BestellerNaam == null || order.BestellerNaam == ""),
+          AdresOnvolledig = order.Klant.Straat == null || order.Klant.Straat == "" || order.Klant.Postcode == null
+            || order.Klant.Postcode == "" || order.Klant.Plaats == null || order.Klant.Plaats == ""
+        })
+        .Where(item => item.GeenBesteller || item.AdresOnvolledig)
+        .OrderBy(item => item.StartDatum).ThenBy(item => item.Nummer)
+        .ToListAsync(cancellationToken);
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(new PlanningOverviewSignalsDto(stock, info.Select(item => new PlanningOverviewInfoDto(
+        item.Id, item.Nummer, item.Klant, item.KlantId, item.Kop, item.StartDatum, item.GeenBesteller, item.AdresOnvolledig)).ToList()));
+    }).WithSummary("Werkvoorraad en ontbrekende gegevens voor het overzicht")
+      .Produces<PlanningOverviewSignalsDto>(200).Produces(400).Produces(401).Produces(403);
+
+    group.MapGet("/planbord/beschikbaarheid", async (
+      DateOnly from, DateOnly to, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
+    {
+      if (to < from || to.DayNumber - from.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
+      var absences = await db.Afwezigheden.AsNoTracking()
+        .Where(item => item.Van <= to && item.Tot >= from && (item.MedewerkerId != null || item.MaterieelId != null))
+        .OrderBy(item => item.Van)
+        .Select(item => new PlanningBoardAbsenceDto(item.Id, item.MaterieelId != null ? "mat" : "mw",
+          item.MaterieelId ?? item.MedewerkerId!.Value, item.Type, item.Van, item.Tot, item.HeleDag,
+          item.StartUur, item.EindUur, item.Opmerking))
+        .ToListAsync(cancellationToken);
+      var equipment = await db.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
+        .Select(item => new PlanningBoardEquipmentInfoDto(item.Id, item.Kenteken, item.Serienummer, item.Merk,
+          item.KeuringGeldigTot, item.Standplaats == null ? null : item.Standplaats.Naam))
+        .ToListAsync(cancellationToken);
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(new PlanningBoardAvailabilityDto(absences, equipment));
+    }).WithSummary("Afwezigheid en materieelgegevens voor het planbord")
+      .Produces<PlanningBoardAvailabilityDto>(200).Produces(400).Produces(401).Produces(403);
+
+    group.MapGet("/planbord/klussen/{id:guid}/venster", async (
+      Guid id, ClaimsPrincipal user, HttpContext http, VsvkDbContext db,
+      PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
+    {
+      var window = await repository.GetAsync(id, VsvkRoles.CanEditWorkOrders(user), cancellationToken);
+      if (window is null) return Results.NotFound();
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null || window.Werkopdracht.VestigingId != branchId) return Results.Forbid();
+      }
+      SetHeaders(http, window.ETag);
+      return Results.Ok(window);
+    }).WithSummary("Klusvenster met planning, behoeften en waarschuwingen ophalen")
+      .Produces<PlanningKlusWindowDto>(200).Produces(401).Produces(403).Produces(404);
+
+    group.MapPost("/planbord/klussen/{id:guid}/venster/herbereken", async (
+      Guid id, PlanningKlusWindowDraftDto draft, ClaimsPrincipal user, VsvkDbContext db,
+      PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (draft.Datum <= DateOnly.MinValue || draft.Datum >= DateOnly.MaxValue ||
+          draft.ReisHeenMinuten is < 0 or > 600 || draft.ReisTerugMinuten is < 0 or > 600 ||
+          draft.Medewerkers is null || draft.Materieel is null ||
+          draft.Medewerkers.Any(item => item is null ||
+            item.MedewerkerId.HasValue == item.InhuurmedewerkerId.HasValue) ||
+          draft.Materieel.Any(item => item is null || item.MaterieelId == Guid.Empty))
+        return Results.BadRequest("Controleer datum, tijden, reistijd en inzet.");
+      var window = await repository.GetAsync(id, VsvkRoles.CanEditWorkOrders(user), cancellationToken);
+      if (window is null) return Results.NotFound();
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null || window.Werkopdracht.VestigingId != branchId) return Results.Forbid();
+      }
+      var warnings = await repository.RecalculateAsync(id, draft, cancellationToken);
+      return warnings is null ? Results.NotFound() : Results.Ok(warnings);
+    }).WithSummary("Waarschuwingen voor een niet-opgeslagen klusconcept berekenen")
+      .Produces<List<PlanningKlusWindowWarningDto>>(200).Produces(400).Produces(401).Produces(403).Produces(404);
+
+    group.MapPut("/planbord/klussen/{id:guid}", async (
+      Guid id, PlanningKlusWindowWriteDto request, ClaimsPrincipal user, HttpContext http,
+      VsvkDbContext db, PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
+    {
+      var precondition = IfMatchParser.Parse(
+        http.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      if (!ValidKlusWindowWrite(request))
+        return Results.BadRequest("Controleer datum, tijden, materiaal, inhuur en inzet.");
+      var current = await repository.GetAsync(id, true, cancellationToken);
+      if (current is null) return Results.NotFound();
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null || current.Werkopdracht.VestigingId != branchId) return Results.Forbid();
+      }
+      if (current.Version != precondition.Version)
+        return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      if (current.Status == "voorbij")
+        return Results.Conflict("Deze klus is voorbij en kan niet meer worden gewijzigd.");
+      if (current.Status == "bezig" &&
+          (request.Datum != current.DatumOpLocatie ||
+           request.StartOpLocatie != current.Klus.StartTijd ||
+           request.ReisHeenMinuten != (int)(current.Klus.ReisHeen?.TotalMinutes ?? 0)))
+        return Results.Conflict("De datum, starttijd en reistijd heen liggen vast omdat de klus al is begonnen.");
+      if (request.Tarief is { } rate &&
+          rate.StandaardTariefId.HasValue == rate.KlantTariefId.HasValue)
+        return Results.BadRequest("Kies precies één tarief.");
+      if (request.Materieel.Any(item => item.MedewerkerId.HasValue &&
+          !request.Medewerkers.Any(person => person.MedewerkerId == item.MedewerkerId)))
+        return Results.UnprocessableEntity("Een bediener moet op deze klus staan.");
+      var peopleNeeded = current.Klus.Behoeften?.Where(item => item.Soort == "mens").Sum(item => item.Aantal)
+        ?? current.Klus.BenodigdeMedewerkers;
+      var currentlyAssigned = current.Klus.Inzetten.Count(item =>
+        item.MedewerkerId.HasValue || item.InhuurmedewerkerId.HasValue);
+      if (currentlyAssigned >= peopleNeeded && request.Medewerkers.Count > currentlyAssigned)
+        return Results.Conflict($"Deze klus is vol ({currentlyAssigned}/{peopleNeeded} mensen). Pas het aantal mensen aan in {current.Werkopdracht.Nummer}.");
+      var end = request.EindOpLocatie ?? current.Klus.EindTijd ?? new TimeOnly(16, 0);
+      var start = request.StartOpLocatie ?? current.Klus.StartTijd ?? new TimeOnly(7, 0);
+      var endDate = request.Datum.AddDays(end <= start ? 1 : 0);
+      var endLocal = endDate.ToDateTime(end);
+      var zone = TimeZoneInfo.FindSystemTimeZoneById(
+        OperatingSystem.IsWindows() ? "W. Europe Standard Time" : "Europe/Amsterdam");
+      var endInstant = new DateTimeOffset(endLocal, zone.GetUtcOffset(endLocal));
+      if (current.Status == "bezig" && endInstant <= TeamScheduleRules.NetherlandsNow)
+        return Results.Conflict("De eindtijd kan niet in het verleden liggen.");
+      var departureMinutes = start.Hour * 60 + start.Minute - request.ReisHeenMinuten;
+      var departureDate = request.Datum.AddDays(departureMinutes < 0 ? -1 : 0);
+      var departureTime = TimeOnly.MinValue.AddMinutes((departureMinutes % 1440 + 1440) % 1440);
+      var departureLocal = departureDate.ToDateTime(departureTime);
+      var departureInstant = new DateTimeOffset(departureLocal, zone.GetUtcOffset(departureLocal));
+      if (current.Status == "gepland" && departureInstant <= TeamScheduleRules.NetherlandsNow)
+        return Results.Conflict($"Plannen in het verleden kan niet. Kies een tijd na {TeamScheduleRules.NetherlandsNow:HH:mm}.");
+
+      var result = await repository.SaveAsync(id, precondition.Version!.Value, request, cancellationToken);
+      if (result.Status == PlanningBoardSaveStatus.NotFound) return Results.NotFound();
+      if (result.Status == PlanningBoardSaveStatus.Conflict)
+        return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      if (result.Status == PlanningBoardSaveStatus.Invalid)
+        return Results.BadRequest("Een gekozen referentie bestaat niet meer of de klus is gewijzigd.");
+      SetHeaders(http, result.Window!.ETag);
+      return Results.Ok(result.Window);
+    }).RequireAuthorization("planning-bord-muteer")
+      .WithSummary("Eén klus atomair opslaan met If-Match, zonder andere klussen te vervangen")
+      .Produces<PlanningKlusWindowDto>(200).Produces(400).Produces(401).Produces(403)
+      .Produces(404).Produces(409).Produces(412).Produces(428).Produces(422);
+
+    group.MapDelete("/planbord/klussen/{id:guid}", async (
+      Guid id, ClaimsPrincipal user, HttpContext http, VsvkDbContext db,
+      PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
+    {
+      var precondition = IfMatchParser.Parse(
+        http.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      var current = await repository.GetAsync(id, true, cancellationToken);
+      if (current is null) return Results.NotFound();
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null || current.Werkopdracht.VestigingId != branchId) return Results.Forbid();
+      }
+      if (current.Status != "gepland")
+        return Results.Conflict("Alleen een geplande klus kan worden verwijderd.");
+
+      var result = await repository.DeleteAsync(id, precondition.Version!.Value, cancellationToken);
+      if (result.Status == PlanningBoardSaveStatus.NotFound) return Results.NotFound();
+      if (result.Status == PlanningBoardSaveStatus.Conflict)
+        return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      SetHeaders(http, StrongEtag.Format(result.Version!.Value));
+      return Results.Ok(result);
+    }).RequireAuthorization("planning-bord-muteer")
+      .WithSummary("Klus verwijderen met If-Match, met behoud van werkbonhistorie")
+      .Produces<PlanningKlusWindowDeleteResult>(200).Produces(400).Produces(401).Produces(403)
+      .Produces(404).Produces(412).Produces(428);
+
     group.MapGet("/planbord/referenties", async (
       PlanningBoardRepository repository, CancellationToken cancellationToken) =>
       Results.Ok(await repository.GetReferencesAsync(cancellationToken)))
@@ -65,14 +270,22 @@ public static class PlanningBoardEndpoints
         .Select(slip => new PlanningWorkSlipListDto(
           slip.Id, slip.Nummer, slip.Status, slip.GewijzigdNaUitgifte,
           slip.Inzet.Datum, slip.Inzet.StartTijd, slip.Inzet.EindTijd,
-          slip.Inzet.Medewerker != null
-            ? slip.Inzet.Medewerker.DisplayName ?? "Onbekende medewerker"
-            : slip.Inzet.Inhuurmedewerker != null
-              ? slip.Inzet.Inhuurmedewerker.Naam : "Onbekende medewerker",
-          slip.Inzet.Medewerker != null
-            ? slip.Inzet.Medewerker.JobTitle ?? ""
-            : slip.Inzet.Inhuurmedewerker != null
-              ? slip.Inzet.Inhuurmedewerker.Functie ?? "" : "",
+          slip.Medewerker != null
+            ? slip.Medewerker.DisplayName ?? "Onbekende medewerker"
+            : slip.Inhuurmedewerker != null
+              ? slip.Inhuurmedewerker.Naam
+              : slip.Inzet.Medewerker != null
+                ? slip.Inzet.Medewerker.DisplayName ?? "Onbekende medewerker"
+                : slip.Inzet.Inhuurmedewerker != null
+                  ? slip.Inzet.Inhuurmedewerker.Naam : "Onbekende medewerker",
+          slip.Medewerker != null
+            ? slip.Medewerker.JobTitle ?? ""
+            : slip.Inhuurmedewerker != null
+              ? slip.Inhuurmedewerker.Functie ?? ""
+              : slip.Inzet.Medewerker != null
+                ? slip.Inzet.Medewerker.JobTitle ?? ""
+                : slip.Inzet.Inhuurmedewerker != null
+                  ? slip.Inzet.Inhuurmedewerker.Functie ?? "" : "",
           slip.Inzet.Klus.WerkopdrachtId, slip.Inzet.Klus.Werkopdracht.Nummer,
           slip.Inzet.Klus.Werkopdracht.Klant.Bedrijfsnaam,
           slip.Inzet.Klus.Werkopdracht.KorteWerkomschrijving
@@ -84,32 +297,9 @@ public static class PlanningBoardEndpoints
       .Produces<List<PlanningWorkSlipListDto>>(200).Produces(401).Produces(403);
 
     group.MapGet("/werkopdrachten/form-referenties", async (
-      VsvkDbContext db, CancellationToken cancellationToken) =>
-    {
-      var customers = await db.Klanten.AsNoTracking().Where(item => item.Aan).OrderBy(item => item.Bedrijfsnaam)
-        .Select(item => new PlanningCustomerReferenceDto(
-          item.Id, item.Bedrijfsnaam, item.Debiteurnummer, item.Straat, item.Postcode, item.Plaats,
-          item.TelefoonAlgemeen, item.EmailAlgemeen,
-          item.Contactpersonen.OrderByDescending(contact => contact.IsStandaardBesteller)
-            .ThenBy(contact => contact.Naam).Select(contact => new PlanningBoardLookupContactDto(
-              contact.Id, contact.Naam, contact.Telefoon, contact.Email, contact.IsStandaardBesteller)).ToList(),
-          new List<PlanningBoardWorkOrderDto>() )).ToListAsync(cancellationToken);
-      var branches = await db.Vestigingen.AsNoTracking().OrderBy(item => item.Naam)
-        .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
-      var functions = await db.PlanningFuncties.AsNoTracking().Where(item => item.Aan)
-        .OrderBy(item => item.Naam).Select(item => item.Naam)
-        .ToListAsync(cancellationToken);
-      var equipment = await db.MaterieelGroepen.AsNoTracking().OrderBy(item => item.Omschrijving)
-        .Select(item => new PlanningMaterialLookupDto(item.Id, item.Omschrijving)).ToListAsync(cancellationToken);
-      var equipmentItems = await db.MaterieelItems.AsNoTracking().OrderBy(item => item.Omschrijving)
-        .Select(item => new PlanningEquipmentLookupDto(
-          item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId))
-        .ToListAsync(cancellationToken);
-      var articles = await db.Artikelen.AsNoTracking().Where(item => item.Actief)
-        .OrderBy(item => item.Naam).Select(item => new PlanningArticleLookupDto(
-          item.Id, item.Naam, item.Categorie.Naam, item.Eenheid.Naam)).ToListAsync(cancellationToken);
-      return Results.Ok(new PlanningWorkOrderFormReferencesDto(customers, branches, functions, equipment, equipmentItems, articles));
-    }).WithSummary("Referenties voor nieuw werkopdrachtformulier ophalen")
+      PlanningBoardRepository repository, CancellationToken cancellationToken) =>
+      Results.Ok(await repository.GetFormReferencesAsync(cancellationToken)))
+      .WithSummary("Referenties voor nieuw werkopdrachtformulier ophalen")
       .Produces<PlanningWorkOrderFormReferencesDto>(200).Produces(401).Produces(403);
 
     group.MapGet("/klanten/{id:int}/recente-werkopdrachten", async (
@@ -123,17 +313,26 @@ public static class PlanningBoardEndpoints
           item.Klussen.Select(job => job.BenodigdeMedewerkers).Max(),
           item.Klussen.SelectMany(job => job.Behoeften)
             .Where(need => need.Soort == "mens").Select(need => new PlanningJobNeedDto(
-              need.Aantal, need.Rol, need.Skill, null, false, null, "mens")).ToList(),
+              need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
           item.Klussen.SelectMany(job => job.Behoeften)
             .Where(need => need.Soort == "materieel").Select(need => new PlanningJobNeedDto(
-              need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel")).ToList()))
+              need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel",
+              need.MaterieelCategorieId)).ToList()))
         .ToListAsync(cancellationToken)))
       .WithSummary("Laatste vier werkopdrachten van klant voor snel starten ophalen")
       .Produces<List<PlanningRecentWorkOrderDto>>(200).Produces(401).Produces(403);
 
     group.MapPost("/werkopdrachten/drukte", async (
-      PlanningWorkOrderCapacityRequest request, VsvkDbContext db, CancellationToken cancellationToken) =>
+      PlanningWorkOrderCapacityRequest request, HttpContext context, VsvkDbContext db, CancellationToken cancellationToken) =>
     {
+      // Drukte per vestiging: de vestiging van de werkopdracht; wie niet organisatiebreed werkt altijd de eigen vestiging.
+      // Zonder vestiging (directie zonder keuze) telt alles.
+      var branch = request.VestigingId;
+      if (!VsvkRoles.HasOrganizationWideAccess(context.User))
+      {
+        branch = await ResolveBranchIdAsync(context.User, db, cancellationToken);
+        if (branch is null) return Results.Forbid();
+      }
       if (request.Tot < request.Van || request.Tot.DayNumber - request.Van.DayNumber > 366)
         return Results.BadRequest("Ongeldige capaciteitperiode.");
       var skipped = request.VrijeDagen.Select(DateOnly.Parse).ToHashSet();
@@ -144,7 +343,7 @@ public static class PlanningBoardEndpoints
       foreach (var grouped in (request.Mensen ?? []).GroupBy(item => item.Rol ?? "Elke functie"))
       {
         var available = await db.UserInformation.AsNoTracking()
-          .CountAsync(employee => employee.IsActive &&
+          .CountAsync(employee => employee.IsActive && (branch == null || employee.VestigingId == branch) &&
             (grouped.Key == "Elke functie" || employee.JobTitle == grouped.Key), cancellationToken);
         var requestedNow = grouped.Sum(item => item.Aantal);
         var worst = 0;
@@ -153,6 +352,7 @@ public static class PlanningBoardEndpoints
         {
           var requestedOther = await db.Klussen.AsNoTracking()
             .Where(job => job.Datum == day && job.Werkopdracht.Geannuleerd == false &&
+              (branch == null || job.Werkopdracht.VestigingId == branch) &&
               job.Behoeften.Any(need => grouped.Key == "Elke functie" || need.Rol == grouped.Key))
             .Select(job => job.Behoeften.Where(need => grouped.Key == "Elke functie" || need.Rol == grouped.Key)
               .Sum(need => need.Aantal)).SumAsync(cancellationToken);
@@ -163,17 +363,54 @@ public static class PlanningBoardEndpoints
           ? (available == 0 ? "Vol" : "Rustig") : worst >= available ? "Vol" : worst >= .7m * available ? "Druk" : "Rustig";
         peopleResults.Add(new(grouped.Key, worst, available, label, worstDay));
       }
+      // Materieel per categorie: per werkdag de vrije machines in de categorie (actief, keuring geldig, niet de hele
+      // dag afwezig) tegenover wat andere opdrachten die dag al vragen plus deze opdracht. De krapste dag telt.
       var materialResults = new List<PlanningCapacityItemDto>();
       foreach (var grouped in (request.Materieel ?? []).GroupBy(item => item.Type ?? "Materieel"))
       {
-        var groupId = grouped.Select(item => item.MaterieelGroepId).FirstOrDefault();
-        var available = groupId is { } id
-          ? await db.MaterieelItems.AsNoTracking().CountAsync(item => item.MaterieelGroepId == id, cancellationToken)
-          : 0;
-        var requested = grouped.Sum(item => item.Aantal);
-        materialResults.Add(new(grouped.Key, requested, available,
-          requested > available ? "Overvraagd" : available == 0 || requested >= available ? "Vol"
-            : requested >= .7m * available ? "Druk" : "Rustig", days.FirstOrDefault()));
+        var categoryId = grouped.Select(item => item.MaterieelCategorieId).FirstOrDefault(item => item.HasValue);
+        var requestedNow = grouped.Sum(item => item.Aantal);
+        if (categoryId is not { } category)
+        {
+          materialResults.Add(new(grouped.Key, requestedNow, 0, requestedNow > 0 ? "Overvraagd" : "Rustig", null));
+          continue;
+        }
+        var machines = await db.MaterieelItems.AsNoTracking()
+          .Where(item => item.IsActive && item.MaterieelCategorieId == category && (branch == null || item.StandplaatsId == branch))
+          .Select(item => new { item.Id, item.KeuringGeldigTot }).ToListAsync(cancellationToken);
+        var machineIds = machines.Select(item => item.Id).ToList();
+        var firstDay = days.Count > 0 ? days[0] : request.Van;
+        var lastDay = days.Count > 0 ? days[^1] : request.Tot;
+        var absences = await db.Afwezigheden.AsNoTracking()
+          .Where(item => item.Soort == "mat" && item.HeleDag && item.MaterieelId.HasValue &&
+            machineIds.Contains(item.MaterieelId.Value) && item.Van <= lastDay && item.Tot >= firstDay)
+          .Select(item => new { MaterieelId = item.MaterieelId!.Value, item.Van, item.Tot }).ToListAsync(cancellationToken);
+        var requestedByDay = await db.Klussen.AsNoTracking()
+          .Where(job => job.Datum >= firstDay && job.Datum <= lastDay && job.Werkopdracht.Geannuleerd == false &&
+            (branch == null || job.Werkopdracht.VestigingId == branch))
+          .SelectMany(job => job.Behoeften
+            .Where(need => need.Soort == "materieel" && need.MaterieelCategorieId == category)
+            .Select(need => new { job.Datum, need.Aantal }))
+          .GroupBy(item => item.Datum).Select(item => new { Datum = item.Key, Aantal = item.Sum(x => x.Aantal) })
+          .ToDictionaryAsync(item => item.Datum, item => item.Aantal, cancellationToken);
+        int? worstOver = null;
+        var worstRequested = requestedNow;
+        var worstAvailable = machines.Count;
+        DateOnly? worstDay = null;
+        foreach (var day in days)
+        {
+          var free = machines.Count(machine =>
+            (!machine.KeuringGeldigTot.HasValue || machine.KeuringGeldigTot.Value >= day) &&
+            !absences.Any(absence => absence.MaterieelId == machine.Id && absence.Van <= day && absence.Tot >= day));
+          var requested = (requestedByDay.TryGetValue(day, out var other) ? other : 0) + requestedNow;
+          if (worstOver is null || free - requested < worstOver)
+          {
+            worstOver = free - requested; worstRequested = requested; worstAvailable = free; worstDay = day;
+          }
+        }
+        var label = worstRequested > worstAvailable ? "Overvraagd" : worstRequested == 0 ? "Rustig"
+          : worstRequested >= worstAvailable ? "Vol" : worstRequested >= .7m * worstAvailable ? "Druk" : "Rustig";
+        materialResults.Add(new(grouped.Key, worstRequested, worstAvailable, label, days.Count > 1 ? worstDay : null));
       }
       return Results.Ok(new PlanningWorkOrderCapacityDto(peopleResults, materialResults,
         peopleResults.OrderByDescending(item => item.Beschikbaar == 0 ? double.MaxValue : (double)item.Gevraagd / item.Beschikbaar)
@@ -203,7 +440,7 @@ public static class PlanningBoardEndpoints
         if (branchId is null) return Results.Forbid();
         request = request with { VestigingId = branchId };
       }
-      if (!ValidWorkOrder(request, false)) return Results.BadRequest("Controleer de werkopdracht, klussen en inzet.");
+      if (WorkOrderProblem(request, false) is { } createProblem) return Results.BadRequest(createProblem);
       try
       {
         var result = await repository.CreateAsync(request, cancellationToken);
@@ -237,7 +474,7 @@ public static class PlanningBoardEndpoints
         if (!owned) return Results.Forbid();
         request = request with { VestigingId = branchId };
       }
-      if (!ValidWorkOrder(request, true)) return Results.BadRequest("Controleer de werkopdracht, klussen en inzet.");
+      if (WorkOrderProblem(request, true) is { } updateProblem) return Results.BadRequest(updateProblem);
       try
       {
         var result = await repository.SaveAsync(id, precondition.Version!.Value, request, cancellationToken);
@@ -313,7 +550,7 @@ public static class PlanningBoardEndpoints
       if (result.Status == PlanningBoardSaveStatus.Invalid) return Results.BadRequest("De leverancier bestaat niet.");
       SetHeaders(context, result.Subcontractor!.ETag);
       return Results.Created($"/api/planning/inhuurmedewerkers/{result.Subcontractor.Id}", result.Subcontractor);
-    }).RequireAuthorization("planning-bord-muteer")
+    }).RequireAuthorization("inhuur-muteer")
       .WithSummary("Inhuurmedewerker toevoegen")
       .Produces<PlanningSubcontractorListDto>(201).Produces(400).Produces(401).Produces(403);
 
@@ -331,7 +568,7 @@ public static class PlanningBoardEndpoints
       if (result.Status == PlanningBoardSaveStatus.Invalid) return Results.BadRequest("De leverancier bestaat niet.");
       SetHeaders(context, result.Subcontractor!.ETag);
       return Results.Ok(result.Subcontractor);
-    }).RequireAuthorization("planning-bord-muteer")
+    }).RequireAuthorization("inhuur-muteer")
       .WithSummary("Inhuurmedewerker opslaan met If-Match")
       .Produces<PlanningSubcontractorListDto>(200).Produces(400).Produces(401).Produces(403)
       .Produces(404).Produces(412).Produces(428);
@@ -339,51 +576,63 @@ public static class PlanningBoardEndpoints
     return app;
   }
 
-  private static bool ValidWorkOrder(PlanningBoardWorkOrderWriteDto request, bool requireNumber)
+  /// <summary>
+  /// Controle van een werkopdracht met klussen en inzet; geeft de reden terug (null = in orde).
+  /// De invoerregels van het werkopdrachtformulier (werkadres, minstens één behoefte, intern projectnummer bij aangenomen werk)
+  /// gelden bij aanmaken. Bij wijzigen blokkeren ze niet: planbord en werkbonnen sturen de hele werkopdracht mee bij een
+  /// statuswijziging (bijv. bon binnen melden) en een oudere werkopdracht zonder werkadres mag dat niet tegenhouden.
+  /// </summary>
+  private static string? WorkOrderProblem(PlanningBoardWorkOrderWriteDto request, bool isUpdate)
   {
-    if ((requireNumber && (string.IsNullOrWhiteSpace(request.Nummer) || request.Nummer.Length > 50)) ||
-        (!requireNumber && request.Nummer?.Length > 50) ||
-        (request.KlantId <= 0 && string.IsNullOrWhiteSpace(request.NieuweKlant?.Bedrijfsnaam)) ||
-        string.IsNullOrWhiteSpace(request.Omschrijving) ||
-        request.Omschrijving.Length > 500 || request.EindDatum < request.StartDatum ||
-        !IsColor(request.Kleur))
-      return false;
-    if (request.Soort == "aangenomen" && string.IsNullOrWhiteSpace(request.InternProjectnummer)) return false;
-    var richCreate = request.KorteWerkomschrijving is not null || request.Behoeften is not null ||
-      request.Materialen is not null || request.NieuweKlant is not null;
-    if (request.NieuweKlant is { } customer &&
-        (customer.Bedrijfsnaam?.Trim().Length is < 1 or > 255)) return false;
-    if (string.IsNullOrWhiteSpace(request.KorteWerkomschrijving ?? request.Omschrijving)) return false;
-    if (richCreate && string.IsNullOrWhiteSpace(request.Werkadres) && string.IsNullOrWhiteSpace(request.GpsLocatie)) return false;
-    if (!request.Werkvoorraad && request.EindDatum < request.StartDatum) return false;
-    if (richCreate && (request.Behoeften ?? []).Sum(item => item.Aantal) < 1) return false;
+    if (isUpdate && (string.IsNullOrWhiteSpace(request.Nummer) || request.Nummer.Length > 50)) return "Werkopdrachtnummer ontbreekt of is te lang.";
+    if (!isUpdate && request.Nummer?.Length > 50) return "Werkopdrachtnummer is te lang.";
+    if (request.KlantId <= 0 && string.IsNullOrWhiteSpace(request.NieuweKlant?.Bedrijfsnaam)) return "Kies een klant.";
+    if (string.IsNullOrWhiteSpace(request.KorteWerkomschrijving ?? request.Omschrijving) || string.IsNullOrWhiteSpace(request.Omschrijving))
+      return "Vul een omschrijving in.";
+    if (request.Omschrijving.Length > 500) return "De omschrijving is te lang (max. 500 tekens).";
+    if (request.EindDatum < request.StartDatum) return "De einddatum ligt voor de startdatum.";
+    if (!IsColor(request.Kleur)) return "Ongeldige kleur.";
+    if (request.NieuweKlant is { } customer && (customer.Bedrijfsnaam?.Trim().Length is < 1 or > 255)) return "Ongeldige naam voor de nieuwe klant.";
+    if (!isUpdate)
+    {
+      if (request.Soort == "aangenomen" && string.IsNullOrWhiteSpace(request.InternProjectnummer)) return "Aangenomen werk heeft een intern projectnummer nodig.";
+      var richCreate = request.KorteWerkomschrijving is not null || request.Behoeften is not null ||
+        request.Materialen is not null || request.NieuweKlant is not null;
+      if (richCreate && string.IsNullOrWhiteSpace(request.Werkadres) && string.IsNullOrWhiteSpace(request.GpsLocatie)) return "Vul een werkadres of gps-locatie in.";
+      if (richCreate && (request.Behoeften ?? []).Sum(item => item.Aantal) < 1) return "Geef minstens één benodigde medewerker op.";
+    }
     foreach (var job in request.Klussen ?? [])
     {
-      if (string.IsNullOrWhiteSpace(job.Omschrijving) || job.Omschrijving.Length > 500 ||
-          job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum ||
-          job.EindDatum < job.StartDatum || job.BenodigdeMedewerkers is <= 0 or > 100 ||
-          job.Inzetten is not { Count: <= 1000 })
-        return false;
+      var klus = string.IsNullOrWhiteSpace(job.Omschrijving) ? "Een klus" : $"Klus '{job.Omschrijving}'";
+      if (string.IsNullOrWhiteSpace(job.Omschrijving)) return "Een klus heeft geen omschrijving.";
+      if (job.Omschrijving.Length > 500) return $"{klus}: omschrijving is te lang.";
+      // Bij wijzigen mag een klus buiten de periode liggen: na "terug naar werkvoorraad" en opnieuw inplannen blijven
+      // eerdere klussen met inzet/werkbonnen als historie bestaan, terwijl de werkopdracht een nieuwe periode heeft.
+      if (!isUpdate && (job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum))
+        return $"{klus} ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}) valt buiten de periode van de werkopdracht ({request.StartDatum:dd-MM}–{request.EindDatum:dd-MM}).";
+      if (job.EindDatum < job.StartDatum) return $"{klus}: einddatum ligt voor de startdatum.";
+      if (job.BenodigdeMedewerkers is <= 0 or > 100) return $"{klus}: aantal benodigde medewerkers moet tussen 1 en 100 liggen.";
+      if (job.Inzetten is not { Count: <= 1000 }) return $"{klus}: te veel inzetten.";
       foreach (var assignment in job.Inzetten)
       {
-        if (assignment.Datum < job.StartDatum || assignment.Datum > job.EindDatum ||
-            assignment.MedewerkerId.HasValue == assignment.InhuurmedewerkerId.HasValue ||
-            (assignment.StartTijd is not null && assignment.EindTijd is not null &&
-             assignment.EindTijd <= assignment.StartTijd))
-          return false;
+        if (assignment.Datum < job.StartDatum || assignment.Datum > job.EindDatum)
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} valt buiten de klusperiode ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}).";
+        if (assignment.MedewerkerId.HasValue == assignment.InhuurmedewerkerId.HasValue)
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} heeft geen (of twee) medewerkers.";
+        if (assignment.StartTijd is not null && assignment.EindTijd is not null && assignment.EindTijd <= assignment.StartTijd)
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} eindigt voor de begintijd.";
         if (assignment.Werkbon is { } slip &&
-            (string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 ||
-             slip.Status is null || !SlipStatuses.Contains(slip.Status)))
-          return false;
+            (string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 || slip.Status is null || !SlipStatuses.Contains(slip.Status)))
+          return $"{klus}: werkbon {slip.Nummer} heeft een ongeldig nummer of status.";
       }
       foreach (var requirement in job.Behoeften ?? [])
         if (requirement.Aantal <= 0 || (requirement.Rol?.Length ?? 0) > 200 || (requirement.Skill?.Length ?? 0) > 200 ||
             requirement.Soort is not ("mens" or "materieel"))
-          return false;
+          return $"{klus}: een behoefte is ongeldig.";
     }
-    return (request.Klussen ?? []).SelectMany(job => job.Inzetten ?? [])
-      .GroupBy(item => (item.Datum, item.MedewerkerId, item.InhuurmedewerkerId))
-      .All(group => group.Count() == 1);
+    var dubbel = (request.Klussen ?? []).SelectMany(job => job.Inzetten ?? [])
+      .GroupBy(item => (item.Datum, item.MedewerkerId, item.InhuurmedewerkerId)).FirstOrDefault(group => group.Count() > 1);
+    return dubbel is null ? null : $"Dezelfde medewerker staat op {dubbel.Key.Datum:dd-MM} twee keer ingepland binnen deze werkopdracht.";
   }
 
   private static bool ValidSubcontractor(PlanningSubcontractorWriteDto request) =>
@@ -392,6 +641,59 @@ public static class PlanningBoardEndpoints
     (request.Telefoon is null || request.Telefoon.Length <= 50) &&
     (request.Email is null || request.Email.Length <= 255) &&
     (string.IsNullOrWhiteSpace(request.Email) || new EmailAddressAttribute().IsValid(request.Email));
+
+  private static bool ValidKlusWindowWrite(PlanningKlusWindowWriteDto request)
+  {
+    if (request.Datum <= DateOnly.MinValue || request.Datum >= DateOnly.MaxValue ||
+        request.KlantId <= 0 || request.ReisHeenMinuten is < 0 or > 600 ||
+        request.ReisTerugMinuten is < 0 or > 600 || request.PauzeMinuten is < 0 or > 720 ||
+        request.Kleur is not null && !IsColor(request.Kleur) ||
+        (request.KorteWerkomschrijving?.Length ?? 0) > 500 ||
+        (request.WerkInhoud?.Length ?? 0) > 5000 || (request.Instructies?.Length ?? 0) > 5000 ||
+        (request.Werkadres?.Length ?? 0) > 500 || (request.WerkPostcode?.Length ?? 0) > 20 ||
+        (request.WerkPlaats?.Length ?? 0) > 100 || (request.GpsLocatie?.Length ?? 0) > 500 ||
+        (request.ContactLocatieNaam?.Length ?? 0) > 255 ||
+        (request.ContactLocatieTelefoon?.Length ?? 0) > 50 ||
+        request.Medewerkers is null || request.Materieel is null ||
+        request.Materialen is null || request.InhuurRegels is null || request.Ordernummers is null)
+      return false;
+    if (request.Medewerkers.Count > 100 || request.Materieel.Count > 100 ||
+        request.Materialen.Count > 200 || request.InhuurRegels.Count > 200 ||
+        request.Ordernummers.Count > 50)
+      return false;
+    if (request.Medewerkers.Any(item =>
+          item.MedewerkerId.HasValue == item.InhuurmedewerkerId.HasValue ||
+          item.StartTijd.HasValue != item.EindTijd.HasValue ||
+          item.StartTijd is { } personStart && item.EindTijd <= personStart) ||
+        request.Medewerkers.Where(item => item.MedewerkerId.HasValue)
+          .GroupBy(item => item.MedewerkerId).Any(group => group.Count() > 1) ||
+        request.Medewerkers.Where(item => item.InhuurmedewerkerId.HasValue)
+          .GroupBy(item => item.InhuurmedewerkerId).Any(group => group.Count() > 1))
+      return false;
+    if (request.Materieel.Any(item => item.MaterieelId == Guid.Empty) ||
+        request.Materieel.GroupBy(item => item.MaterieelId).Any(group => group.Count() > 1) ||
+        request.Materialen.Any(item => item.Aantal <= 0 || item.Aantal > 1000000 ||
+          item.ArtikelId is null && string.IsNullOrWhiteSpace(item.Omschrijving) ||
+          (item.Omschrijving?.Length ?? 0) > 500 || (item.Eenheid?.Length ?? 0) > 50))
+      return false;
+    foreach (var hire in request.InhuurRegels)
+    {
+      var validStatus = hire.Soort switch
+      {
+        "personeel" => hire.Status is "aangevraagd" or "bevestigd" or "aanwezig",
+        "materieel" => hire.Status is "aangevraagd" or "bevestigd" or "geleverd" or "retour",
+        "materiaal" => hire.Status is "besteld" or "geleverd",
+        _ => false
+      };
+      if (!validStatus || string.IsNullOrWhiteSpace(hire.Contractnummer) ||
+          hire.Contractnummer.Length > 100 || (hire.Functie?.Length ?? 0) > 200 ||
+          (hire.Naam?.Length ?? 0) > 255 || (hire.Telefoon?.Length ?? 0) > 50 ||
+          (hire.Bedrag is < 0 or > 10000000) || (hire.Aantal is <= 0 or > 1000000) ||
+          (hire.Eenheid?.Length ?? 0) > 50)
+        return false;
+    }
+    return true;
+  }
 
   private static bool IsColor(string? value) =>
     value is { Length: 7 } && value[0] == '#' &&

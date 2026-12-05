@@ -1,4 +1,4 @@
-using Vsvk.Api.Http;
+﻿using Vsvk.Api.Http;
 
 namespace Vsvk.Api.DTOs;
 
@@ -22,14 +22,23 @@ public sealed record PlanningBoardJobDto(
   int BenodigdeMedewerkers, TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentDto> Inzetten, List<PlanningJobNeedDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null);
+  List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null,
+  List<PlanningKlusArticleDto>? Materialen = null,
+  List<PlanningKlusExternalWriteDto>? InhuurRegels = null,
+  PlanningKlusRateDto? Tarief = null);
+
+public sealed record PlanningKlusArticleDto(
+  Guid Id, decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
+
+public sealed record PlanningKlusRateDto(
+  int? StandaardTariefId, int? KlantTariefId, string Naam, decimal Bedrag, string Eenheid);
 
 public sealed record PlanningBoardMaterialAssignmentDto(
-  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel);
+  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null);
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,
-  Guid? MaterieelGroepId = null, string Soort = "mens");
+  Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null);
 
 public sealed record PlanningBoardWorkOrderDto(
   Guid Id, string Nummer, int KlantId, string Klant, string Omschrijving,
@@ -74,9 +83,9 @@ public sealed record PlanningBoardJobWriteDto(
   TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentWriteDto>? Inzetten, List<PlanningJobNeedWriteDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null);
+  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null);
 
-public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId);
+public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null);
 
 public sealed record PlanningBoardWorkOrderWriteDto(
   string? Nummer, int KlantId, string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum,
@@ -101,8 +110,9 @@ public sealed record PlanningBoardWorkOrderWriteDto(
 public sealed record PlanningServiceWriteDto(string Naam, TimeOnly Start, TimeOnly Eind);
 
 public sealed record PlanningJobNeedWriteDto(int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null,
-  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens");
-public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type, bool LosseVerhuur = false);
+  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null);
+public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type,
+  bool LosseVerhuur = false, Guid? MaterieelCategorieId = null);
 public sealed record PlanningWorkMaterialWriteDto(decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
 public sealed record PlanningInlineCustomerWriteDto(
   string? Bedrijfsnaam, string? Straat, string? Postcode, string? Plaats, string? Telefoon, string? Email);
@@ -114,7 +124,7 @@ public sealed record PlanningWorkOrderCapacityDto(
   int MaterieelGevraagd, int MaterieelBeschikbaar);
 public sealed record PlanningWorkOrderCapacityRequest(
   DateOnly Van, DateOnly Tot, List<string> VrijeDagen, List<PlanningJobNeedWriteDto>? Mensen,
-  List<PlanningMaterialNeedWriteDto>? Materieel);
+  List<PlanningMaterialNeedWriteDto>? Materieel, Guid? VestigingId = null);
 
 public sealed record PlanningCapacityItemDto(
   string Naam, int Gevraagd, int Beschikbaar, string Label, DateOnly? DruksteDag);
@@ -126,7 +136,7 @@ public sealed record PlanningWorkOrderFormReferencesDto(
   List<PlanningMaterialLookupDto> MaterieelTypes, List<PlanningEquipmentLookupDto> Materieel,
   List<PlanningArticleLookupDto> Artikelen);
 public sealed record PlanningMaterialLookupDto(Guid Id, string Naam);
-public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId);
+public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null, string? Kenteken = null);
 public sealed record PlanningArticleLookupDto(Guid Id, string Naam, string Categorie, string Eenheid);
 
 public sealed record PlanningCustomerReferenceDto(
@@ -175,3 +185,32 @@ public sealed record TimelineTotalDto(int Werkopdrachten);
 public sealed record TimelineViewModel(
   TimelinePeriodDto Periode, List<TimelineDayDto> Dagen,
   List<TimelineGroupDto> Groepen, TimelineTotalDto Totaal);
+
+/// <summary>Afwezigheid op het planbord: de rij van de medewerker of het materieel wordt over die uren uitgeblokt.</summary>
+public sealed record PlanningBoardAbsenceDto(
+  Guid Id, string Soort, Guid Wie, string Type, DateOnly Van, DateOnly Tot, bool Hele,
+  decimal? Start, decimal? Eind, string? Opmerking);
+
+/// <summary>Gegevens van een materieelstuk voor de hoverkaart op het planbord.</summary>
+public sealed record PlanningBoardEquipmentInfoDto(
+  Guid Id, string? Kenteken, string? Serienummer, string? Merk, DateOnly? KeuringTot, string? Standplaats);
+
+public sealed record PlanningBoardAvailabilityDto(
+  List<PlanningBoardAbsenceDto> Afwezigheden, List<PlanningBoardEquipmentInfoDto> Materieel);
+
+/// <summary>Werkvoorraad: opvulwerk zonder vaste datum, voor het overzicht.</summary>
+public sealed record PlanningOverviewStockDto(
+  Guid Id, string Nummer, string Klant, string Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit);
+
+/// <summary>Ontbrekende gegevens bij een werkopdracht in de periode (besteller, klantadres).</summary>
+public sealed record PlanningOverviewInfoDto(
+  Guid WerkopdrachtId, string Nummer, string Klant, int KlantId, string Kop, DateOnly StartDatum,
+  bool GeenBesteller, bool AdresOnvolledig);
+
+public sealed record PlanningOverviewSignalsDto(
+  List<PlanningOverviewStockDto> Werkvoorraad, List<PlanningOverviewInfoDto> Info);
+
+/// <summary>Werkvoorraad-opdracht (nog geen datum) voor de lade Voorraad op het planbord, met de behoefte.</summary>
+public sealed record PlanningStockOrderDto(
+  Guid Id, string Nummer, string Klant, string? Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit,
+  Guid? VestigingId, string? Werkadres, string? WerkPlaats, TimeOnly? StartOpLocatie, string Kleur, List<PlanningJobNeedDto> Behoeften);

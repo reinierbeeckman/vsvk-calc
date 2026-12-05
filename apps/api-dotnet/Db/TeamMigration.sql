@@ -1,0 +1,95 @@
+alter table materieel
+  add column if not exists keuring_geldig_tot date,
+  add column if not exists is_active boolean not null default true;
+
+alter table werkbonnen
+  add column if not exists vervallen_op timestamptz,
+  add column if not exists vervalreden text,
+  add column if not exists medewerker_id uuid references user_information(keycloak_sub) on delete set null,
+  add column if not exists inhuurmedewerker_id uuid references inhuurmedewerkers(id) on delete set null;
+
+update werkbonnen slip
+set medewerker_id = assignment.medewerker_id,
+    inhuurmedewerker_id = assignment.inhuurmedewerker_id
+from inzet assignment
+where slip.inzet_id = assignment.id
+  and slip.medewerker_id is null and slip.inhuurmedewerker_id is null;
+
+alter table inzet drop constraint if exists ck_inzet_resource;
+alter table inzet add constraint ck_inzet_resource check (
+  (medewerker_id is not null and inhuurmedewerker_id is null) or
+  (medewerker_id is null and inhuurmedewerker_id is not null) or
+  (medewerker_id is null and inhuurmedewerker_id is null)
+);
+
+create table if not exists afwezigheden (
+  id uuid primary key default gen_random_uuid(),
+  soort varchar(3) not null,
+  medewerker_id uuid references user_information(keycloak_sub) on delete cascade,
+  materieel_id uuid references materieel(id) on delete cascade,
+  type varchar(30) not null,
+  van date not null,
+  tot date not null,
+  hele_dag boolean not null default true,
+  start_uur numeric(4,2),
+  eind_uur numeric(4,2),
+  opmerking text,
+  version bigint not null default 1,
+  gemeld_op timestamptz not null default now(),
+  gemeld_door text not null,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text not null,
+  constraint ck_afwezigheden_soort check (soort in ('mw', 'mat')),
+  constraint ck_afwezigheden_resource check (
+    (soort = 'mw' and medewerker_id is not null and materieel_id is null) or
+    (soort = 'mat' and medewerker_id is null and materieel_id is not null)
+  ),
+  constraint ck_afwezigheden_type check (
+    (soort = 'mw' and type in ('Verlof', 'Ziek', 'Cursus', 'Bijzonder verlof', 'Vrije dag / ATV')) or
+    (soort = 'mat' and type in ('Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring'))
+  ),
+  constraint ck_afwezigheden_dates check (tot >= van),
+  constraint ck_afwezigheden_hours check (
+    (hele_dag and start_uur is null and eind_uur is null) or
+    (not hele_dag and start_uur is not null and eind_uur is not null
+      and start_uur >= 0 and start_uur < 24 and eind_uur >= 0 and eind_uur <= 24
+      and mod(start_uur * 2, 1) = 0 and mod(eind_uur * 2, 1) = 0)
+  ),
+  constraint ck_afwezigheden_version check (version > 0)
+);
+
+create index if not exists ix_afwezigheden_resource_period
+  on afwezigheden (medewerker_id, materieel_id, van, tot);
+create index if not exists ix_afwezigheden_period
+  on afwezigheden (van, tot);
+
+create table if not exists team_instellingen (
+  id smallint primary key default 1 check (id = 1),
+  signaal_dagen integer not null default 60,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text not null default 'system',
+  constraint ck_team_signaal_dagen check (signaal_dagen between 7 and 365),
+  constraint ck_team_instellingen_version check (version > 0)
+);
+
+insert into team_instellingen (id) values (1) on conflict (id) do nothing;
+
+create table if not exists team_audit_events (
+  id uuid primary key default gen_random_uuid(),
+  entity_type varchar(30) not null,
+  entity_id uuid not null,
+  operation varchar(30) not null,
+  actor text not null,
+  occurred_at timestamptz not null default now(),
+  old_version bigint,
+  new_version bigint,
+  old_state text,
+  new_state text,
+  constraint ck_team_audit_entity_type check (
+    entity_type in ('afwezigheid', 'certificaat', 'materieel', 'vervanging')
+  )
+);
+
+create index if not exists ix_team_audit_events_entity
+  on team_audit_events (entity_type, entity_id, occurred_at desc);

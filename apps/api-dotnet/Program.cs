@@ -32,7 +32,21 @@ builder.Services.AddScoped<InstellingenRepository>();
 builder.Services.AddScoped<VestigingRepository>();
 builder.Services.AddScoped<ArtikelRepository>();
 builder.Services.AddScoped<PlanningRepository>();
+builder.Services.AddScoped<TeamRepository>();
+builder.Services.AddSingleton<PlanningRechtenRepository>();
+builder.Services.AddSingleton<PlanningRechtenCache>();
+builder.Services.AddSingleton<VestigingCache>();
+builder.Services.AddSingleton<PlanningInstellingenRepository>();
+builder.Services.AddSingleton<WerkbonRegistratieRepository>();
+builder.Services.AddSingleton<WerkbonInkoopRepository>();
+builder.Services.AddSingleton<VerkoopRepository>();
+builder.Services.AddSingleton<ProformaRepository>();
+builder.Services.AddSingleton<OrdernummerRepository>();
+builder.Services.AddSingleton<PlanbordMemoRepository>();
+builder.Services.AddSingleton<SelfbillRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
+builder.Services.AddScoped<PlanningKlusWindowRepository>();
+builder.Services.AddScoped<PlanningCrewRepository>();
 builder.Services.AddScoped<PlanningWorkOrderNumberAllocator>();
 builder.Services.AddScoped<PlanningTimelineService>();
 builder.Services.AddScoped<IPlanningEmployeeDevelopmentRepository>(services => services.GetRequiredService<PlanningRepository>());
@@ -51,7 +65,10 @@ builder.Services.Configure<FormOptions>(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
-builder.Services.AddTransient<IClaimsTransformation, KeycloakRealmRoleClaimsTransformation>();
+builder.Services.AddTransient<IClaimsTransformation>(services => new KeycloakRealmRoleClaimsTransformation(
+  services.GetRequiredService<IHostEnvironment>(), services.GetRequiredService<IConfiguration>(),
+  services.GetRequiredService<PlanningRechtenCache>(), services.GetService<ILogger<KeycloakRealmRoleClaimsTransformation>>(),
+  services.GetRequiredService<VestigingCache>()));
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
 var jwtAuthority = jwtSection["Authority"] ?? throw new InvalidOperationException("Missing Jwt:Authority");
@@ -90,9 +107,17 @@ builder.Services.AddAuthorization(options =>
 {
   options.AddPolicy(VsvkRoles.Default, policy => policy.RequireAssertion(context => VsvkRoles.IsApplicationUser(context.User)));
   options.AddPolicy("directie", policy => policy.RequireRole(VsvkRoles.Directie));
+  // Artikelcatalogus is gedeeld: directie (Calculatie) of Bewerken op Lijsten › Artikelen in de planning.
+  options.AddPolicy("artikelen-muteer", policy => policy.RequireAssertion(context =>
+    context.User.IsInRole(VsvkRoles.Directie) ||
+    (PlanningRechten.IsGeladen(context.User) && VsvkRoles.HasPlanningRecht(context.User, "l.artikelen", PlanningNiveau.Bewerk))));
   options.AddPolicy("planning-lijsten", policy => policy.RequireAssertion(context => VsvkRoles.CanManagePlanning(context.User)));
   options.AddPolicy("planning-bord-muteer", policy => policy.RequireAuthenticatedUser()
     .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User)));
+  // Inhuurmedewerkers: vanuit het planbord (werkopdrachten wijzigen) of vanuit Lijsten › Leveranciers (bewerken).
+  options.AddPolicy("inhuur-muteer", policy => policy.RequireAuthenticatedUser()
+    .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User) ||
+      (PlanningRechten.IsGeladen(context.User) && VsvkRoles.HasPlanningRecht(context.User, "l.leveranciers", PlanningNiveau.Bewerk))));
 });
 
 var app = builder.Build();
@@ -109,6 +134,20 @@ if (args.Contains("--migrate-planning-board"))
 {
   var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
   await migrator.MigratePlanningBoardAsync(app.Lifetime.ApplicationStopping);
+  return;
+}
+
+if (args.Contains("--migrate-team"))
+{
+  var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
+  await migrator.MigrateTeamAsync(app.Lifetime.ApplicationStopping);
+  return;
+}
+
+if (args.Contains("--migrate-planning-rechten"))
+{
+  var migrator = app.Services.GetRequiredService<DatabaseMigrator>();
+  await migrator.MigratePlanningRechtenAsync(app.Lifetime.ApplicationStopping);
   return;
 }
 
@@ -350,7 +389,15 @@ app.MapPlanningEndpoints();
 app.MapPlanningEmployeeDevelopmentEndpoints();
 app.MapPlanningMaterieelMutationEndpoints();
 app.MapPlanningBoardEndpoints();
+app.MapPlanningCrewEndpoints();
 app.MapPlanningTariffDetailEndpoints();
+app.MapTeamEndpoints();
+app.MapPlanningRechtenEndpoints();
+app.MapWerkbonRegistratieEndpoints();
+app.MapVerkoopEndpoints();
+app.MapFacturatieEndpoints();
+app.MapOrdernummerEndpoints();
+app.MapPlanbordMemoEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)

@@ -17,6 +17,7 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<UserSkill> Skills => Set<UserSkill>();
   public DbSet<Materieel> MaterieelItems => Set<Materieel>();
   public DbSet<MaterieelGroep> MaterieelGroepen => Set<MaterieelGroep>();
+  public DbSet<MaterieelCategorie> MaterieelCategorieen => Set<MaterieelCategorie>();
   public DbSet<Klant> Klanten => Set<Klant>();
   public DbSet<KlantContactpersoon> KlantContactpersonen => Set<KlantContactpersoon>();
   public DbSet<Leverancier> Leveranciers => Set<Leverancier>();
@@ -26,6 +27,9 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<Werkopdracht> Werkopdrachten => Set<Werkopdracht>();
   public DbSet<Klus> Klussen => Set<Klus>();
   public DbSet<KlusBehoefte> KlusBehoeften => Set<KlusBehoefte>();
+  public DbSet<KlusMateriaal> KlusMaterialen => Set<KlusMateriaal>();
+  public DbSet<KlusInhuurRegel> KlusInhuurRegels => Set<KlusInhuurRegel>();
+  public DbSet<KlusTarief> KlusTarieven => Set<KlusTarief>();
   public DbSet<WerkopdrachtOrdernummer> WerkopdrachtOrdernummers => Set<WerkopdrachtOrdernummer>();
   public DbSet<WerkopdrachtVrijeDag> WerkopdrachtVrijeDagen => Set<WerkopdrachtVrijeDag>();
   public DbSet<WerkopdrachtMateriaal> WerkopdrachtMaterialen => Set<WerkopdrachtMateriaal>();
@@ -33,6 +37,12 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<Inzet> Inzetten => Set<Inzet>();
   public DbSet<MaterieelInzet> MaterieelInzetten => Set<MaterieelInzet>();
   public DbSet<Werkbon> Werkbonnen => Set<Werkbon>();
+  public DbSet<Ploeg> Ploegen => Set<Ploeg>();
+  public DbSet<PloegLid> PloegLeden => Set<PloegLid>();
+  public DbSet<PloegMaterieel> PloegMaterieelItems => Set<PloegMaterieel>();
+  public DbSet<Afwezigheid> Afwezigheden => Set<Afwezigheid>();
+  public DbSet<TeamInstelling> TeamInstellingen => Set<TeamInstelling>();
+  public DbSet<TeamAuditEvent> TeamAuditEvents => Set<TeamAuditEvent>();
 
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
@@ -99,6 +109,7 @@ public sealed class VsvkDbContext : DbContext
     job.Property(item => item.ReisTerug).HasColumnName("reis_terug");
     job.Property(item => item.PauzeMinuten).HasColumnName("pauze_minuten");
     job.Property(item => item.DienstNaam).HasColumnName("dienst_naam");
+    job.Property(item => item.Verwijderd).HasColumnName("verwijderd");
     job.HasIndex(item => new { item.WerkopdrachtId, item.Sorteervolgorde });
     job.HasOne(item => item.Werkopdracht).WithMany(item => item.Klussen).HasForeignKey(item => item.WerkopdrachtId).OnDelete(DeleteBehavior.Cascade);
 
@@ -119,6 +130,70 @@ public sealed class VsvkDbContext : DbContext
       .HasForeignKey(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);
     jobNeed.HasOne(item => item.Materieel).WithMany().HasForeignKey(item => item.MaterieelId).OnDelete(DeleteBehavior.Restrict);
     jobNeed.HasOne(item => item.MaterieelGroep).WithMany().HasForeignKey(item => item.MaterieelGroepId).OnDelete(DeleteBehavior.Restrict);
+    jobNeed.Property(item => item.MaterieelCategorieId).HasColumnName("materieelcategorie_id");
+    jobNeed.HasOne(item => item.MaterieelCategorie).WithMany().HasForeignKey(item => item.MaterieelCategorieId).OnDelete(DeleteBehavior.Restrict);
+
+    var jobMaterials = modelBuilder.Entity<KlusMateriaal>();
+    jobMaterials.ToTable("klus_materialen");
+    jobMaterials.HasKey(item => item.Id);
+    jobMaterials.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    jobMaterials.Property(item => item.KlusId).HasColumnName("klus_id");
+    jobMaterials.Property(item => item.ArtikelId).HasColumnName("artikel_id");
+    jobMaterials.Property(item => item.Aantal).HasColumnName("aantal").HasPrecision(12, 2);
+    jobMaterials.Property(item => item.Omschrijving).HasColumnName("omschrijving").HasMaxLength(500);
+    jobMaterials.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(50);
+    jobMaterials.HasOne(item => item.Klus).WithMany(item => item.Materialen)
+      .HasForeignKey(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);
+    jobMaterials.HasOne(item => item.Artikel).WithMany().HasForeignKey(item => item.ArtikelId)
+      .OnDelete(DeleteBehavior.Restrict);
+
+    var jobHire = modelBuilder.Entity<KlusInhuurRegel>();
+    jobHire.ToTable("klus_inhuurregels");
+    jobHire.HasKey(item => item.Id);
+    jobHire.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    jobHire.Property(item => item.KlusId).HasColumnName("klus_id");
+    jobHire.Property(item => item.Soort).HasColumnName("soort").HasMaxLength(20);
+    jobHire.Property(item => item.Status).HasColumnName("status").HasMaxLength(20);
+    jobHire.Property(item => item.Functie).HasColumnName("functie").HasMaxLength(200);
+    jobHire.Property(item => item.Naam).HasColumnName("naam").HasMaxLength(255);
+    jobHire.Property(item => item.Telefoon).HasColumnName("telefoon").HasMaxLength(50);
+    jobHire.Property(item => item.LeverancierId).HasColumnName("leverancier_id");
+    jobHire.Property(item => item.Contractnummer).HasColumnName("contractnummer").HasMaxLength(100);
+    jobHire.Property(item => item.Bedrag).HasColumnName("bedrag").HasPrecision(12, 2);
+    jobHire.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(50);
+    jobHire.Property(item => item.Aantal).HasColumnName("aantal").HasPrecision(12, 2);
+    jobHire.Property(item => item.MaterieelGroepId).HasColumnName("materieelgroep_id");
+    jobHire.Property(item => item.MaterieelId).HasColumnName("materieel_id");
+    jobHire.Property(item => item.BedienerId).HasColumnName("bediener_id");
+    jobHire.Property(item => item.ArtikelId).HasColumnName("artikel_id");
+    jobHire.HasOne(item => item.Klus).WithMany(item => item.InhuurRegels)
+      .HasForeignKey(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);
+    jobHire.HasOne(item => item.Leverancier).WithMany().HasForeignKey(item => item.LeverancierId)
+      .OnDelete(DeleteBehavior.Restrict);
+    jobHire.HasOne(item => item.MaterieelGroep).WithMany().HasForeignKey(item => item.MaterieelGroepId)
+      .OnDelete(DeleteBehavior.Restrict);
+    jobHire.HasOne(item => item.Materieel).WithMany().HasForeignKey(item => item.MaterieelId)
+      .OnDelete(DeleteBehavior.Restrict);
+    jobHire.HasOne(item => item.Bediener).WithMany().HasForeignKey(item => item.BedienerId)
+      .OnDelete(DeleteBehavior.Restrict);
+    jobHire.HasOne(item => item.Artikel).WithMany().HasForeignKey(item => item.ArtikelId)
+      .OnDelete(DeleteBehavior.Restrict);
+
+    var jobRate = modelBuilder.Entity<KlusTarief>();
+    jobRate.ToTable("klus_tarieven");
+    jobRate.HasKey(item => item.KlusId);
+    jobRate.Property(item => item.KlusId).HasColumnName("klus_id");
+    jobRate.Property(item => item.StandaardTariefId).HasColumnName("standaard_tarief_id");
+    jobRate.Property(item => item.KlantTariefId).HasColumnName("klant_tarief_id");
+    jobRate.Property(item => item.Naam).HasColumnName("naam").HasMaxLength(255);
+    jobRate.Property(item => item.Bedrag).HasColumnName("bedrag").HasPrecision(12, 2);
+    jobRate.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(50);
+    jobRate.HasOne(item => item.Klus).WithOne(item => item.Tarief)
+      .HasForeignKey<KlusTarief>(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);
+    jobRate.HasOne(item => item.StandaardTarief).WithMany()
+      .HasForeignKey(item => item.StandaardTariefId).OnDelete(DeleteBehavior.Restrict);
+    jobRate.HasOne(item => item.KlantTarief).WithMany()
+      .HasForeignKey(item => item.KlantTariefId).OnDelete(DeleteBehavior.Restrict);
 
     var orderNumber = modelBuilder.Entity<WerkopdrachtOrdernummer>();
     orderNumber.ToTable("werkopdracht_ordernummers");
@@ -144,6 +219,7 @@ public sealed class VsvkDbContext : DbContext
     materials.Property(item => item.Id).HasColumnName("id");
     materials.Property(item => item.WerkopdrachtId).HasColumnName("werkopdracht_id");
     materials.Property(item => item.Aantal).HasColumnName("aantal").HasPrecision(12, 2);
+    materials.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
     materials.Property(item => item.ArtikelId).HasColumnName("artikel_id");
     materials.Property(item => item.Omschrijving).HasColumnName("omschrijving").HasMaxLength(500);
     materials.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(50);
@@ -165,6 +241,43 @@ public sealed class VsvkDbContext : DbContext
     subcontractor.HasIndex(item => new { item.LeverancierId, item.Naam });
     subcontractor.HasOne(item => item.Leverancier).WithMany().HasForeignKey(item => item.LeverancierId).OnDelete(DeleteBehavior.Restrict);
 
+    var crew = modelBuilder.Entity<Ploeg>();
+    crew.ToTable("ploegen");
+    crew.HasKey(item => item.Id);
+    crew.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    crew.Property(item => item.Naam).HasColumnName("naam").HasMaxLength(200).IsRequired();
+    crew.Property(item => item.VestigingId).HasColumnName("vestiging_id");
+    crew.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
+    crew.HasIndex(item => new { item.VestigingId, item.Naam });
+    crew.HasOne(item => item.Vestiging).WithMany().HasForeignKey(item => item.VestigingId).OnDelete(DeleteBehavior.Restrict);
+
+    var crewMember = modelBuilder.Entity<PloegLid>();
+    crewMember.ToTable("ploeg_leden");
+    crewMember.HasKey(item => new { item.PloegId, item.MedewerkerId });
+    crewMember.Property(item => item.PloegId).HasColumnName("ploeg_id");
+    crewMember.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    crewMember.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
+    crewMember.HasIndex(item => item.MedewerkerId);
+    crewMember.HasOne(item => item.Ploeg).WithMany(item => item.Leden)
+      .HasForeignKey(item => item.PloegId).OnDelete(DeleteBehavior.Cascade);
+    crewMember.HasOne(item => item.Medewerker).WithMany()
+      .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.Cascade);
+
+    var crewEquipment = modelBuilder.Entity<PloegMaterieel>();
+    crewEquipment.ToTable("ploeg_materieel");
+    crewEquipment.HasKey(item => new { item.PloegId, item.MaterieelId });
+    crewEquipment.Property(item => item.PloegId).HasColumnName("ploeg_id");
+    crewEquipment.Property(item => item.MaterieelId).HasColumnName("materieel_id");
+    crewEquipment.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    crewEquipment.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
+    crewEquipment.HasIndex(item => item.MaterieelId);
+    crewEquipment.HasOne(item => item.Ploeg).WithMany(item => item.Materieel)
+      .HasForeignKey(item => item.PloegId).OnDelete(DeleteBehavior.Cascade);
+    crewEquipment.HasOne(item => item.Materieel).WithMany()
+      .HasForeignKey(item => item.MaterieelId).OnDelete(DeleteBehavior.Cascade);
+    crewEquipment.HasOne(item => item.Medewerker).WithMany()
+      .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.SetNull);
+
     var assignment = modelBuilder.Entity<Inzet>();
     assignment.ToTable("inzet");
     assignment.HasKey(item => item.Id);
@@ -175,6 +288,7 @@ public sealed class VsvkDbContext : DbContext
     assignment.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
     assignment.Property(item => item.StartTijd).HasColumnName("start_tijd");
     assignment.Property(item => item.EindTijd).HasColumnName("eind_tijd");
+    assignment.Property(item => item.Actief).HasColumnName("actief");
     assignment.HasIndex(item => new { item.KlusId, item.Datum });
     assignment.HasIndex(item => new { item.MedewerkerId, item.Datum });
     assignment.HasIndex(item => new { item.InhuurmedewerkerId, item.Datum });
@@ -189,6 +303,10 @@ public sealed class VsvkDbContext : DbContext
     materialAssignment.Property(item => item.KlusId).HasColumnName("klus_id");
     materialAssignment.Property(item => item.Datum).HasColumnName("datum").HasColumnType("date");
     materialAssignment.Property(item => item.MaterieelId).HasColumnName("materieel_id");
+    materialAssignment.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    materialAssignment.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
+    materialAssignment.HasOne(item => item.Medewerker).WithMany()
+      .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.SetNull);
     materialAssignment.HasIndex(item => new { item.KlusId, item.Datum, item.MaterieelId }).IsUnique();
     materialAssignment.HasOne(item => item.Klus).WithMany(item => item.MaterieelInzetten)
       .HasForeignKey(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);
@@ -200,15 +318,23 @@ public sealed class VsvkDbContext : DbContext
     workSlip.HasKey(item => item.Id);
     workSlip.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
     workSlip.Property(item => item.InzetId).HasColumnName("inzet_id");
+    workSlip.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    workSlip.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
     workSlip.Property(item => item.Nummer).HasColumnName("nummer").HasMaxLength(50).IsRequired();
     workSlip.Property(item => item.OudNummer).HasColumnName("oud_nummer").HasMaxLength(50);
     workSlip.Property(item => item.Status).HasColumnName("status").HasMaxLength(30).IsRequired();
     workSlip.Property(item => item.GewijzigdNaUitgifte).HasColumnName("gewijzigd_na_uitgifte");
     workSlip.Property(item => item.UitgereiktOp).HasColumnName("uitgereikt_op");
     workSlip.Property(item => item.BinnenOp).HasColumnName("binnen_op");
+    workSlip.Property(item => item.VervallenOp).HasColumnName("vervallen_op");
+    workSlip.Property(item => item.Vervalreden).HasColumnName("vervalreden");
     workSlip.HasIndex(item => item.Nummer).IsUnique();
     workSlip.HasIndex(item => item.InzetId).IsUnique();
     workSlip.HasOne(item => item.Inzet).WithOne(item => item.Werkbon).HasForeignKey<Werkbon>(item => item.InzetId).OnDelete(DeleteBehavior.Cascade);
+    workSlip.HasOne(item => item.Medewerker).WithMany().HasForeignKey(item => item.MedewerkerId)
+      .OnDelete(DeleteBehavior.SetNull);
+    workSlip.HasOne(item => item.Inhuurmedewerker).WithMany().HasForeignKey(item => item.InhuurmedewerkerId)
+      .OnDelete(DeleteBehavior.SetNull);
 
     var leverancier = modelBuilder.Entity<Leverancier>();
     leverancier.ToTable("leveranciers");
@@ -440,6 +566,58 @@ public sealed class VsvkDbContext : DbContext
     userInformationSkill.HasIndex(skill => skill.SkillId)
       .HasDatabaseName("ix_user_skills_skill_id");
 
+    var absence = modelBuilder.Entity<Afwezigheid>();
+    absence.ToTable("afwezigheden");
+    absence.HasKey(item => item.Id);
+    absence.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    absence.Property(item => item.Soort).HasColumnName("soort").HasMaxLength(3).IsRequired();
+    absence.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    absence.Property(item => item.MaterieelId).HasColumnName("materieel_id");
+    absence.Property(item => item.Type).HasColumnName("type").HasMaxLength(30).IsRequired();
+    absence.Property(item => item.Van).HasColumnName("van").HasColumnType("date");
+    absence.Property(item => item.Tot).HasColumnName("tot").HasColumnType("date");
+    absence.Property(item => item.HeleDag).HasColumnName("hele_dag");
+    absence.Property(item => item.StartUur).HasColumnName("start_uur").HasPrecision(4, 2);
+    absence.Property(item => item.EindUur).HasColumnName("eind_uur").HasPrecision(4, 2);
+    absence.Property(item => item.Opmerking).HasColumnName("opmerking");
+    absence.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
+    absence.Property(item => item.GemeldOp).HasColumnName("gemeld_op");
+    absence.Property(item => item.GemeldDoor).HasColumnName("gemeld_door");
+    absence.Property(item => item.GewijzigdOp).HasColumnName("gewijzigd_op");
+    absence.Property(item => item.GewijzigdDoor).HasColumnName("gewijzigd_door");
+    absence.HasIndex(item => new { item.MedewerkerId, item.MaterieelId, item.Van, item.Tot })
+      .HasDatabaseName("ix_afwezigheden_resource_period");
+    absence.HasIndex(item => new { item.Van, item.Tot }).HasDatabaseName("ix_afwezigheden_period");
+    absence.HasOne(item => item.Medewerker).WithMany().HasForeignKey(item => item.MedewerkerId)
+      .OnDelete(DeleteBehavior.Cascade);
+    absence.HasOne(item => item.Materieel).WithMany().HasForeignKey(item => item.MaterieelId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    var teamSettings = modelBuilder.Entity<TeamInstelling>();
+    teamSettings.ToTable("team_instellingen");
+    teamSettings.HasKey(item => item.Id);
+    teamSettings.Property(item => item.Id).HasColumnName("id");
+    teamSettings.Property(item => item.SignaalDagen).HasColumnName("signaal_dagen");
+    teamSettings.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
+    teamSettings.Property(item => item.GewijzigdOp).HasColumnName("gewijzigd_op");
+    teamSettings.Property(item => item.GewijzigdDoor).HasColumnName("gewijzigd_door");
+
+    var teamAuditEvent = modelBuilder.Entity<TeamAuditEvent>();
+    teamAuditEvent.ToTable("team_audit_events");
+    teamAuditEvent.HasKey(item => item.Id);
+    teamAuditEvent.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    teamAuditEvent.Property(item => item.EntityType).HasColumnName("entity_type").HasMaxLength(30);
+    teamAuditEvent.Property(item => item.EntityId).HasColumnName("entity_id");
+    teamAuditEvent.Property(item => item.Operation).HasColumnName("operation").HasMaxLength(30);
+    teamAuditEvent.Property(item => item.Actor).HasColumnName("actor");
+    teamAuditEvent.Property(item => item.OccurredAt).HasColumnName("occurred_at");
+    teamAuditEvent.Property(item => item.OldVersion).HasColumnName("old_version");
+    teamAuditEvent.Property(item => item.NewVersion).HasColumnName("new_version");
+    teamAuditEvent.Property(item => item.OldState).HasColumnName("old_state");
+    teamAuditEvent.Property(item => item.NewState).HasColumnName("new_state");
+    teamAuditEvent.HasIndex(item => new { item.EntityType, item.EntityId, item.OccurredAt })
+      .HasDatabaseName("ix_team_audit_events_entity");
+
     var materieelGroep = modelBuilder.Entity<MaterieelGroep>();
     materieelGroep.ToTable("materieelgroep", table => table.HasCheckConstraint(
       "ck_materieelgroep_omschrijving_not_empty",
@@ -460,6 +638,8 @@ public sealed class VsvkDbContext : DbContext
     materieel.Property(item => item.Zoeknaam).HasColumnName("zoeknaam");
     materieel.Property(item => item.Serienummer).HasColumnName("serienummer");
     materieel.Property(item => item.MaterieelGroepId).HasColumnName("materieelgroep_id");
+    materieel.Property(item => item.KeuringGeldigTot).HasColumnName("keuring_geldig_tot").HasColumnType("date");
+    materieel.Property(item => item.IsActive).HasColumnName("is_active");
     materieel.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
     materieel.HasIndex(item => item.StandplaatsId);
     materieel.HasIndex(item => item.MaterieelGroepId);
@@ -471,5 +651,18 @@ public sealed class VsvkDbContext : DbContext
       .WithMany(group => group.MaterieelItems)
       .HasForeignKey(item => item.MaterieelGroepId)
       .OnDelete(DeleteBehavior.Restrict);
+    materieel.Property(item => item.MaterieelCategorieId).HasColumnName("materieelcategorie_id");
+    materieel.HasIndex(item => item.MaterieelCategorieId);
+    materieel.HasOne(item => item.MaterieelCategorie)
+      .WithMany()
+      .HasForeignKey(item => item.MaterieelCategorieId)
+      .OnDelete(DeleteBehavior.SetNull);
+
+    var materieelCategorie = modelBuilder.Entity<MaterieelCategorie>();
+    materieelCategorie.ToTable("materieelcategorie");
+    materieelCategorie.HasKey(item => item.Id);
+    materieelCategorie.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    materieelCategorie.Property(item => item.Naam).HasColumnName("naam").HasMaxLength(100).IsRequired();
+    materieelCategorie.Property(item => item.Volgorde).HasColumnName("volgorde");
   }
 }

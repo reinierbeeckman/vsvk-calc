@@ -64,10 +64,14 @@ public sealed class Klus
   public TimeSpan? ReisHeen { get; set; }
   public TimeSpan? ReisTerug { get; set; }
   public int PauzeMinuten { get; set; } = 30;
+  public bool Verwijderd { get; set; }
   public string? DienstNaam { get; set; }
   public ICollection<KlusBehoefte> Behoeften { get; set; } = new List<KlusBehoefte>();
   public ICollection<Inzet> Inzetten { get; set; } = new List<Inzet>();
   public ICollection<MaterieelInzet> MaterieelInzetten { get; set; } = new List<MaterieelInzet>();
+  public ICollection<KlusMateriaal> Materialen { get; set; } = new List<KlusMateriaal>();
+  public ICollection<KlusInhuurRegel> InhuurRegels { get; set; } = new List<KlusInhuurRegel>();
+  public KlusTarief? Tarief { get; set; }
 }
 
 public sealed class WerkopdrachtOrdernummer
@@ -96,6 +100,8 @@ public sealed class WerkopdrachtMateriaal
   public Artikel? Artikel { get; set; }
   public string? Omschrijving { get; set; }
   public string? Eenheid { get; set; }
+  /// <summary>Volgorde waarin het materiaal is toegevoegd.</summary>
+  public int Sorteervolgorde { get; set; }
 }
 
 public sealed class KlusBehoefte
@@ -111,6 +117,8 @@ public sealed class KlusBehoefte
   public Materieel? Materieel { get; set; }
   public Guid? MaterieelGroepId { get; set; }
   public MaterieelGroep? MaterieelGroep { get; set; }
+  public Guid? MaterieelCategorieId { get; set; }
+  public MaterieelCategorie? MaterieelCategorie { get; set; }
   public bool LosseVerhuur { get; set; }
 }
 
@@ -127,6 +135,39 @@ public sealed class Inhuurmedewerker
   public long Version { get; set; } = 1;
 }
 
+/// <summary>Vaste ploeg: mensen en materieel die vaak samen werken en in één keer op een klus komen.</summary>
+public sealed class Ploeg
+{
+  public Guid Id { get; set; }
+  public string Naam { get; set; } = "";
+  public Guid? VestigingId { get; set; }
+  public Vestiging? Vestiging { get; set; }
+  public long Version { get; set; } = 1;
+  public ICollection<PloegLid> Leden { get; set; } = new List<PloegLid>();
+  public ICollection<PloegMaterieel> Materieel { get; set; } = new List<PloegMaterieel>();
+}
+
+public sealed class PloegLid
+{
+  public Guid PloegId { get; set; }
+  public Ploeg Ploeg { get; set; } = null!;
+  public Guid MedewerkerId { get; set; }
+  public UserInformation Medewerker { get; set; } = null!;
+  public int Sorteervolgorde { get; set; }
+}
+
+public sealed class PloegMaterieel
+{
+  public Guid PloegId { get; set; }
+  public Ploeg Ploeg { get; set; } = null!;
+  public Guid MaterieelId { get; set; }
+  public Materieel Materieel { get; set; } = null!;
+  /// <summary>Ploeglid dat dit materieelstuk standaard bedient.</summary>
+  public Guid? MedewerkerId { get; set; }
+  public UserInformation? Medewerker { get; set; }
+  public int Sorteervolgorde { get; set; }
+}
+
 public sealed class Inzet
 {
   public Guid Id { get; set; }
@@ -139,6 +180,7 @@ public sealed class Inzet
   public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public TimeOnly? StartTijd { get; set; }
   public TimeOnly? EindTijd { get; set; }
+  public bool Actief { get; set; } = true;
   public Werkbon? Werkbon { get; set; }
 }
 
@@ -150,6 +192,62 @@ public sealed class MaterieelInzet
   public DateOnly Datum { get; set; }
   public Guid MaterieelId { get; set; }
   public Materieel Materieel { get; set; } = null!;
+  /// <summary>Medewerker die dit materieelstuk bedient of meeneemt op deze klus.</summary>
+  public Guid? MedewerkerId { get; set; }
+  public UserInformation? Medewerker { get; set; }
+  /// <summary>Volgorde waarin het materieel op de klus is gezet (slepen = onderaan erbij).</summary>
+  public int Sorteervolgorde { get; set; }
+}
+
+public sealed class KlusMateriaal
+{
+  public Guid Id { get; set; }
+  public Guid KlusId { get; set; }
+  public Klus Klus { get; set; } = null!;
+  public Guid? ArtikelId { get; set; }
+  public Artikel? Artikel { get; set; }
+  public decimal Aantal { get; set; }
+  public string? Omschrijving { get; set; }
+  public string? Eenheid { get; set; }
+}
+
+public sealed class KlusInhuurRegel
+{
+  public Guid Id { get; set; }
+  public Guid KlusId { get; set; }
+  public Klus Klus { get; set; } = null!;
+  public string Soort { get; set; } = "";
+  public string Status { get; set; } = "";
+  public string? Functie { get; set; }
+  public string? Naam { get; set; }
+  public string? Telefoon { get; set; }
+  public int? LeverancierId { get; set; }
+  public Leverancier? Leverancier { get; set; }
+  public string? Contractnummer { get; set; }
+  public decimal? Bedrag { get; set; }
+  public string? Eenheid { get; set; }
+  public decimal? Aantal { get; set; }
+  public Guid? MaterieelGroepId { get; set; }
+  public MaterieelGroep? MaterieelGroep { get; set; }
+  public Guid? MaterieelId { get; set; }
+  public Materieel? Materieel { get; set; }
+  public Guid? BedienerId { get; set; }
+  public UserInformation? Bediener { get; set; }
+  public Guid? ArtikelId { get; set; }
+  public Artikel? Artikel { get; set; }
+}
+
+public sealed class KlusTarief
+{
+  public Guid KlusId { get; set; }
+  public Klus Klus { get; set; } = null!;
+  public int? StandaardTariefId { get; set; }
+  public PlanningStandaardTarief? StandaardTarief { get; set; }
+  public int? KlantTariefId { get; set; }
+  public PlanningKlantTarief? KlantTarief { get; set; }
+  public string Naam { get; set; } = "";
+  public decimal Bedrag { get; set; }
+  public string Eenheid { get; set; } = "";
 }
 
 public sealed class Werkbon
@@ -157,10 +255,31 @@ public sealed class Werkbon
   public Guid Id { get; set; }
   public Guid InzetId { get; set; }
   public Inzet Inzet { get; set; } = null!;
+  public Guid? MedewerkerId { get; set; }
+  public UserInformation? Medewerker { get; set; }
+  public Guid? InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public string Nummer { get; set; } = "";
   public string? OudNummer { get; set; }
   public string Status { get; set; } = "niet_geprint";
   public bool GewijzigdNaUitgifte { get; set; }
   public DateTimeOffset? UitgereiktOp { get; set; }
   public DateTimeOffset? BinnenOp { get; set; }
+  public DateTimeOffset? VervallenOp { get; set; }
+  public string? Vervalreden { get; set; }
+}
+
+/// <summary>Rij uit werkopdracht_behoeften (behoefte van een werkvoorraad-opdracht), gelezen met SqlQuery.</summary>
+public sealed class VoorraadBehoefte
+{
+  public Guid WerkopdrachtId { get; set; }
+  public string Soort { get; set; } = "mens";
+  public int Aantal { get; set; }
+  public string? Rol { get; set; }
+  public string? Skill { get; set; }
+  public Guid? MaterieelId { get; set; }
+  public Guid? MaterieelGroepId { get; set; }
+  public Guid? MaterieelCategorieId { get; set; }
+  public bool LosseVerhuur { get; set; }
+  public int Sorteervolgorde { get; set; }
 }

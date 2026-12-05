@@ -1,0 +1,259 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const window = {};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/planbord-scherm.js'), 'utf8'), { window, document: {}, navigator: {}, console, Date, Math, JSON, Promise, setTimeout, clearTimeout });
+const m = window.VsvkPlanbord.model;
+const plain = value => JSON.parse(JSON.stringify(value)); // waarden uit de vm hebben een ander realm
+
+const order = {
+  id: 'w1', nummer: 'WO-26-0001', klantId: 1, klant: 'Gemeente', kleur: '#2f6fb5', korteWerkomschrijving: 'Herinrichting', isOptie: false,
+  klussen: [
+    {
+      id: 'k1', datum: '2026-12-01', startDatum: '2026-12-01', eindDatum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:30:00', reisHeen: '00:30:00', reisTerug: '00:45:00',
+      benodigdeMedewerkers: 2, behoeften: [{ aantal: 2, soort: 'mens' }, { aantal: 1, soort: 'materieel' }],
+      inzetten: [{ datum: '2026-12-01', medewerkerId: 'm1', startTijd: '07:00:00', eindTijd: '15:30:00', werkbon: { nummer: 'WB1' } },
+                 { datum: '2026-12-01', medewerkerId: 'm2', startTijd: '09:00:00', eindTijd: '15:30:00' }],
+      materieelInzetten: [{ datum: '2026-12-01', materieelId: 'x1', materieel: 'Minigraver', medewerkerId: 'm1' }]
+    },
+    { id: 'k2', datum: '2026-12-02', startTijd: '22:00:00', eindTijd: '06:00:00', benodigdeMedewerkers: 1, inzetten: [], materieelInzetten: [] }
+  ]
+};
+
+test('tijden: blok loopt van vertrek tot terug, inclusief reistijd', () => {
+  const [k] = m.maakKlussen([order]);
+  assert.equal(k.start, 6.5);
+  assert.equal(k.aanwezig, 7);
+  assert.equal(k.eindLoc, 15.5);
+  assert.equal(k.start + k.duur, 16.25);
+});
+
+test('nachtklus loopt door na middernacht', () => {
+  const k = m.maakKlussen([order]).find(x => x.id === 'k2');
+  assert.equal(k.eindLoc, 30);
+});
+
+test('eigen tijd per medewerker wordt herkend', () => {
+  const [k] = m.maakKlussen([order]);
+  assert.equal(plain(k.tijden).m2.start, 8.5);
+  assert.equal(plain(k.tijden).m1, undefined);
+});
+
+test('vulling telt mensen en materieel uit de behoefte', () => {
+  const [k] = m.maakKlussen([order]);
+  assert.deepEqual(plain(m.vulling(k)), { nodig: 2, open: 0, nodigMat: 1, openMat: 0, extra: 0, extraMat: 0, gepland: 2, geplandMat: 1 });
+  const k2 = m.maakKlussen([order]).find(x => x.id === 'k2');
+  assert.equal(m.vulling(k2).open, 1);
+});
+
+test('klusvenster rekent vertrek vóór middernacht op de vorige datum', () => {
+  assert.deepEqual(plain(m.vensterTijden({
+    datum: '2026-11-30', aanwezig: 0.5, reisHeen: 60, reisTerug: 30, werk: 8
+  })), {
+    datum: '2026-11-29', vertrek: 23.5, start: 23.5, duur: 9.5
+  });
+});
+
+test('bezetting vult een behoefte alleen met een passend resource en telt niemand dubbel', () => {
+  const result = m.bezettingPerBehoefte([
+    { soort: 'mens', aantal: 2, rol: 'Grondwerker', skill: 'VCA' },
+    { soort: 'materieel', aantal: 1, materieelGroepId: 'groep-a' }
+  ], [
+    { soort: 'mens', id: 'm1', functie: 'Grondwerker', skills: ['VCA'] },
+    { soort: 'mens', id: 'm2', functie: 'Kraanmachinist', skills: [] },
+    { soort: 'materieel', id: 'x1', materieelGroepId: 'groep-a' }
+  ]);
+  assert.deepEqual(plain(result.map(item => ({
+    soort: item.soort, gevuld: item.gevuld.map(resource => [resource.id, resource.pastNiet]),
+    open: item.open
+  }))), [
+    { soort: 'mens', gevuld: [['m1', false]], open: 1 },
+    { soort: 'materieel', gevuld: [['x1', false]], open: 0 }
+  ]);
+  assert.equal(result.flatMap(item => item.gevuld).filter(resource => resource.id === 'm2').length, 0);
+});
+
+test('vulling toont per regel wat er voor mensen en materieel nodig is', () => {
+  const oud = { mw: m.data.mw, mat: m.data.mat, types: m.data.types };
+  m.data.mw = [{ id: 'm1', naam: 'Jan', functie: 'Uitvoerder', skills: [] }, { id: 'm2', naam: 'Piet', functie: 'Grondwerker', skills: [{ naam: 'VCA', geldigTot: '2027-01-01' }] }];
+  m.data.mat = [{ id: 'x1', naam: 'Minigraver', categorieId: 'c-graaf', type: 'Graafmachine', code: '' }];
+  m.data.types = [{ id: 'c-graaf', naam: 'Graafmachine' }, { id: 'c-auto', naam: 'Voertuig' }];
+  try {
+    const job = {
+      id: 'k9', datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:00:00',
+      behoeften: [{ aantal: 1, rol: 'Uitvoerder', soort: 'mens' }, { aantal: 2, skill: 'VCA', soort: 'mens' },
+        { aantal: 1, rol: 'Graafmachine', materieelCategorieId: 'c-graaf', soort: 'materieel' }, { aantal: 1, materieelCategorieId: 'c-auto', soort: 'materieel' }],
+      inzetten: [{ medewerkerId: 'm2' }, { medewerkerId: 'm1' }], materieelInzetten: [{ materieelId: 'x1', materieel: 'Minigraver' }]
+    };
+    const [k] = m.maakKlussen([{ ...order, klussen: [job] }]);
+    const v = m.vulling(k);
+    assert.deepEqual(plain({ nodig: v.nodig, open: v.open, nodigMat: v.nodigMat, openMat: v.openMat }), { nodig: 3, open: 1, nodigMat: 2, openMat: 1 });
+    assert.deepEqual(plain(v.mensen.map(x => [m.lijnNaam(x.line), x.ids])), [['Uitvoerder', ['m1']], ['VCA', ['m2']]]);
+    assert.deepEqual(plain(v.materieel.map(x => [m.matLijnNaam(x.line), x.ids])), [['Graafmachine', ['x1']], ['Voertuig', []]]);
+    assert.deepEqual(plain(m.nogNodig(v)), ['1× VCA', '1× Voertuig']);
+  } finally { Object.assign(m.data, oud); }
+});
+
+test('lanes zetten overlappende klussen onder elkaar', () => {
+  const r = m.lanes([{ id: 'a', start: 7, duur: 4 }, { id: 'b', start: 8, duur: 2 }, { id: 'c', start: 12, duur: 1 }]);
+  assert.equal(r.n, 2);
+  assert.equal(r.map.get('a'), 0); assert.equal(r.map.get('b'), 1); assert.equal(r.map.get('c'), 0);
+});
+
+test('conflict: dezelfde medewerker op twee overlappende klussen', () => {
+  const dubbel = { ...order, klussen: [order.klussen[0], { ...order.klussen[0], id: 'k3', startTijd: '10:00:00', eindTijd: '12:00:00', inzetten: [{ datum: '2026-12-01', medewerkerId: 'm1', startTijd: '10:00:00', eindTijd: '12:00:00' }] }] };
+  m.data.klussen = m.maakKlussen([dubbel]);
+  const c = m.conflicten('2026-12-01');
+  assert.ok(c.mwC.has('k1') && c.mwC.has('k3'));
+});
+
+test('dagcheck toont open bezetting, conflicten en materieel zonder bediener voor de gekozen dag', () => {
+  const other = { ...order, id: 'w2', nummer: 'WO-2', klussen: [{
+    id: 'k3', datum: '2026-12-01', startTijd: '10:00:00', eindTijd: '12:00:00', benodigdeMedewerkers: 2,
+    inzetten: [{ datum: '2026-12-01', medewerkerId: 'm1' }],
+    materieelInzetten: [{ datum: '2026-12-01', materieelId: 'x1' }]
+  }] };
+  m.data.klussen = m.maakKlussen([order, other]);
+  const check = m.dagcheck('2026-12-01');
+  assert.equal(check.klussen, 2);
+  assert.deepEqual(plain(check.groepen.map(g => [g.key, g.items.length])), [
+    ['bezetting', 1], ['conflicten', 2], ['bediener', 1], ['werkbonnen', 3]
+  ]);
+  assert.equal(check.groepen[0].items[0].werkId, 'w2');
+  assert.equal(m.dagcheck('2026-12-03').klussen, 0);
+});
+
+test('dagcheck herkent nachtoverlap en controleert werkbonstatus zonder opties als definitief te behandelen', () => {
+  const other = { ...order, id: 'w2', isOptie: true, klussen: [{
+    id: 'k3', datum: '2026-12-03', startTijd: '02:00:00', eindTijd: '04:00:00', benodigdeMedewerkers: 1,
+    inzetten: [{ datum: '2026-12-03', medewerkerId: 'm1' }]
+  }] };
+  const night = { ...order, klussen: [{ ...order.klussen[1], inzetten: [{
+    datum: '2026-12-02', medewerkerId: 'm1', werkbon: { status: 'uitgereikt', gewijzigdNaUitgifte: true }
+  }] }] };
+  m.data.klussen = m.maakKlussen([night, other]);
+  const check = m.dagcheck('2026-12-03');
+  assert.equal(check.groepen.find(g => g.key === 'conflicten').items.length, 2);
+  assert.equal(check.groepen.find(g => g.key === 'werkbonnen').items.length, 0);
+  assert.equal(m.dagcheck('2026-12-02').groepen.find(g => g.key === 'werkbonnen').items.length, 1);
+});
+
+test('dagcheck ziet conflicten door afwijkende medewerkerstijden', () => {
+  const jobs = [
+    { id: 'a', datum: '2026-12-01', startTijd: '07:00', eindTijd: '10:00', inzetten: [{ medewerkerId: 'm1', startTijd: '07:00', eindTijd: '11:00' }] },
+    { id: 'b', datum: '2026-12-01', startTijd: '10:00', eindTijd: '12:00', inzetten: [{ medewerkerId: 'm1' }] }
+  ];
+  m.data.klussen = m.maakKlussen([{ ...order, klussen: jobs }]);
+  assert.equal(m.dagcheck('2026-12-01').groepen.find(g => g.key === 'conflicten').items.length, 2);
+});
+
+test('dagcheck neemt afwijkende nachttijden mee, maar geen overlap vóór de gekozen dag', () => {
+  const jobs = [
+    { id: 'a', datum: '2026-12-01', startTijd: '20:00', eindTijd: '23:00', inzetten: [{ medewerkerId: 'm1', startTijd: '20:00', eindTijd: '02:00' }] },
+    { id: 'b', datum: '2026-12-02', startTijd: '01:00', eindTijd: '03:00', inzetten: [{ medewerkerId: 'm1' }] },
+    { id: 'c', datum: '2026-12-01', startTijd: '21:00', eindTijd: '01:00', inzetten: [{ medewerkerId: 'm2', startTijd: '21:00', eindTijd: '23:00' }] },
+    { id: 'd', datum: '2026-12-01', startTijd: '22:00', eindTijd: '02:00', inzetten: [{ medewerkerId: 'm2', startTijd: '22:00', eindTijd: '23:30' }] }
+  ];
+  m.data.klussen = m.maakKlussen([{ ...order, klussen: jobs }]);
+  const conflicts = m.dagcheck('2026-12-02').groepen.find(g => g.key === 'conflicten').items;
+  assert.equal(conflicts.length, 2);
+});
+
+test('dagcheck is een venster zoals in het prototype en ontsmet gegevens', () => {
+  m.data.klussen = m.maakKlussen([{ ...order, klant: '<script>', klussen: [order.klussen[1]] }]);
+  m.data.afw = null; m.data.cert = null;
+  const html = m.dagcheckHTML('2026-12-02');
+  assert.match(html, /class="modal"/);
+  assert.match(html, /class="mbox wide ocmodal" role="dialog" aria-modal="true"/);
+  assert.match(html, /<h2>✓ Dagcheck<\/h2><div class="seg"/);
+  assert.match(html, /class="ocring"/);
+  assert.match(html, /Nog niet beschikbaar in de app/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /data-act="dagcheck-werk"/);
+  assert.match(html, /data-act="ocklus" data-id="k2"/);
+});
+
+test('dagcheck-stappen: volgorde van het prototype, afwezigheid en certificaten uit Team', () => {
+  m.data.klussen = m.maakKlussen([order]);
+  m.data.afw = [{ wie: 'Piet', type: 'Ziek', periode: '1 dec', klussen: [{ id: 'k1', datum: '2026-12-01', klant: 'Gemeente' }] }];
+  m.data.cert = [{ soort: 'mat', id: 'x1', wie: 'Minigraver', wat: 'Keuring', vervaldatum: '2026-11-30', status: 'verlopen' },
+                 { soort: 'mw', id: 'm9', wie: 'Niet ingepland', wat: 'VCA', vervaldatum: '2026-11-01', status: 'verlopen' }];
+  const st = plain(m.ocStappen('2026-12-01'));
+  assert.deepEqual(st.map(x => x.key), ['besch', 'bezet', 'cert', 'kop', 'adres', 'inhuur', 'wb', 'memo', 'uit']);
+  assert.equal(st[0].items[0].tekst, 'Piet is ziek (1 dec)');
+  assert.equal(st[2].items.length, 1);
+  assert.deepEqual(st.filter(x => x.nb).map(x => x.key), ['inhuur', 'memo']);
+  m.data.cert = null;
+  assert.equal(plain(m.ocStappen('2026-12-01'))[2].nb, true);
+  assert.equal(m.ocStand('2026-12-05'), null);
+  m.data.afw = null;
+});
+
+test('tijdnotatie voor de API', () => {
+  assert.equal(m.apiTijd(7.5), '07:30:00');
+  assert.equal(m.apiTijd(25), '01:00:00');
+  assert.equal(m.ts('1.02:00:00'), 26);
+  assert.equal(m.ts(null), null);
+});
+
+test('materieel onthoudt de medewerker die het bedient', () => {
+  const [k] = m.maakKlussen([order]);
+  assert.equal(k.materieel[0].mw, 'm1');
+  const zonder = m.maakKlussen([{ ...order, klussen: [{ ...order.klussen[0], materieelInzetten: [{ datum: '2026-12-01', materieelId: 'x1', materieel: 'Minigraver' }] }] }]);
+  assert.equal(zonder[0].materieel[0].mw, '');
+});
+
+test('ploeg op klus: nieuwe mensen en materieel, wie er al op staat en dubbele boekingen', () => {
+  const ploeg = { id: 'p1', naam: 'Ploeg Anna', leden: ['m1', 'm3', 'm4'], materieel: [{ materieelId: 'x1', medewerkerId: 'm1' }, { materieelId: 'x2', medewerkerId: 'm3' }] };
+  const andere = { ...order, id: 'w2', klussen: [{ id: 'k9', datum: '2026-12-01', startTijd: '12:00:00', eindTijd: '14:00:00', benodigdeMedewerkers: 1,
+    inzetten: [{ datum: '2026-12-01', medewerkerId: 'm3' }], materieelInzetten: [{ datum: '2026-12-01', materieelId: 'x2' }] }] };
+  const klussen = m.maakKlussen([order, andere]);
+  m.data.klussen = klussen;
+  const k1 = klussen.find(x => x.id === 'k1');
+  const v = plain(m.ploegVoorstel(ploeg, k1, klussen.filter(x => x.datum === '2026-12-01'), new Set(['m1', 'm2', 'm3'])));
+  assert.deepEqual(v.nieuw, ['m3']); // m4 is niet (meer) actief
+  assert.deepEqual(v.al, ['m1']);
+  assert.deepEqual(v.mats.map(x => x.materieelId), ['x2']); // x1 staat al op de klus
+  assert.equal(v.waar.length, 2); // m3 en x2 zijn al bezet op een overlappende klus
+});
+
+test('ploeg naar de API: alleen naam, leden en materieel met bediener', () => {
+  const body = plain(m.ploegBody({ id: 'p1', naam: 'Ploeg A', version: 3, eTag: '"3"', leden: ['m1'], materieel: [{ materieelId: 'x1' }] }));
+  assert.deepEqual(body, { naam: 'Ploeg A', leden: ['m1'], materieel: [{ materieelId: 'x1', medewerkerId: null }] });
+});
+
+test('overzicht: taken en signalen per groep zoals het prototype, uit de API-gegevens', async () => {
+  const D = '2030-03-05';
+  const job = (id, start, eind, inzetten, extra = {}) => ({ id, datum: D, startDatum: D, eindDatum: D, startTijd: start, eindTijd: eind, inzetten, materieelInzetten: [], ...extra });
+  const orders = [
+    { id: 'w1', nummer: 'WO-30-0001', klantId: 1, klant: 'Gemeente', isOptie: false, klussen: [job('k1', '07:00:00', '15:00:00',
+      [{ datum: D, medewerkerId: 'm1', medewerker: 'Jan', werkbon: { nummer: 'WB1', status: 'uitgereikt' } }, { datum: D, medewerkerId: 'm2', medewerker: 'Piet' }],
+      { behoeften: [{ aantal: 3, soort: 'mens' }] })] },
+    { id: 'w2', nummer: 'WO-30-0002', klantId: 2, klant: 'BAM', isOptie: false, klussen: [job('k2', '10:00:00', '12:00:00',
+      [{ datum: D, medewerkerId: 'm1', medewerker: 'Jan', werkbon: { nummer: 'WB2', status: 'uitgereikt', gewijzigdNaUitgifte: true } }])] }
+  ];
+  const antwoorden = {
+    '/api/planning/werkopdrachten/form-referenties': { klanten: [], materieelTypes: [], materieel: [], artikelen: [] },
+    '/api/planning/medewerkers': [{ id: 'm1', naam: 'Jan', actief: true, skills: [{ naam: 'VCA', geldigTot: '2030-01-01' }] }, { id: 'm2', naam: 'Piet', actief: true, skills: [] }],
+    '/api/planning/planbord/beschikbaarheid': { afwezigheden: [{ id: 'a1', soort: 'mw', wie: 'm2', type: 'Ziek', van: D, tot: D, hele: true }], materieel: [] },
+    '/api/planning/overzicht/signalen': { werkvoorraad: [{ id: 'w9', nummer: 'WO-30-0009', klant: 'Utrecht', kop: 'Maaien', prioriteit: 'normaal' }],
+      info: [{ werkopdrachtId: 'w2', nummer: 'WO-30-0002', klant: 'BAM', klantId: 2, kop: '', startDatum: D, geenBesteller: true, adresOnvolledig: false }] }
+  };
+  const vraag = [];
+  const request = async url => { vraag.push(url); return url.startsWith('/api/planning/planbord?') ? orders : antwoorden[url.split('?')[0]]; };
+  const res = await window.VsvkPlanbord.overzicht({ request, van: D, tot: D });
+  const per = g => plain(res.taken.filter(t => t.groep === g).map(t => t.tekst));
+  assert.deepEqual(per('fout'), ['Jan staat dubbel geboekt', 'Piet is afwezig (ziek)']);
+  assert.deepEqual(per('open'), ['1 plek open']);
+  assert.deepEqual(per('check'), ['Jan: VCA']);
+  assert.deepEqual(per('wb').sort(), ['1 werkbon nog maken', '1 werkbon verouderd'].sort());
+  assert.deepEqual(per('vr'), ['Maaien']);
+  assert.deepEqual(per('info'), ['Geen besteller ingevuld']);
+  assert.deepEqual(plain(res.dagen), [{ datum: D, klussen: 2, mensen: 2 }]);
+  assert.ok(vraag.some(u => u.startsWith('/api/planning/overzicht/signalen?van=' + D)));
+});
