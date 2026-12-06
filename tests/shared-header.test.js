@@ -9,7 +9,8 @@ const headerScript = fs.readFileSync(path.join(root, 'apps/shared/header.js'), '
 
 function renderHeader({ application, external = false, response, opslag = new Map() } = {}) {
   const classes = new Set();
-  const breed = { attributes: {}, events: {}, textContent: '', setAttribute(key, value) { this.attributes[key] = value; }, addEventListener(name, cb) { this.events[name] = cb; } };
+  const label = { textContent: '' };
+  const breed = { attributes: {}, events: {}, textContent: '', querySelector: () => label, get label() { return label; }, setAttribute(key, value) { this.attributes[key] = value; }, addEventListener(name, cb) { this.events[name] = cb; } };
   const name = {};
   const roles = {};
   const account = { hidden: true };
@@ -112,11 +113,11 @@ test('breedvullend: knop wisselt heen en weer, standaard uit, en onthoudt de keu
   view.breed.events.click();
   assert.equal(view.classes.has('vsvk-breed'), true);
   assert.equal(view.breed.attributes['aria-pressed'], 'true');
-  assert.match(view.breed.textContent, /Standaard breedte/);
+  assert.equal(view.breed.label.textContent, 'Standaard');
   assert.equal(opslag.get('vsvk-breed:jan'), '1');
   view.breed.events.click();
   assert.equal(view.classes.has('vsvk-breed'), false);
-  assert.match(view.breed.textContent, /Breedvullend/);
+  assert.equal(view.breed.label.textContent, 'Breed');
   view.breed.events.click();
 
   // zelfde gebruiker later: meteen breedvullend (ook vóór het inloggen bekend is)
