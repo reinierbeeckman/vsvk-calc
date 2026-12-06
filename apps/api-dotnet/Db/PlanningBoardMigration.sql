@@ -776,3 +776,13 @@ create index if not exists ix_planbord_memos_open on planbord_memos(klaar, datum
 -- Volgorde van materieel op een klus en materiaal op een werkopdracht: wat erbij gesleept wordt komt onderaan.
 alter table klus_materieelinzet add column if not exists sorteervolgorde integer not null default 0;
 alter table werkopdracht_materialen add column if not exists sorteervolgorde integer not null default 0;
+
+-- Functies (competenties) per inhuurmedewerker; functies.code is de korte code uit de inhuurlijst (A, B, C1, N2 …).
+alter table functies add column if not exists code varchar(20);
+create unique index if not exists uq_functies_code on functies(code);
+create table if not exists inhuurmedewerker_functies (
+  inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete cascade,
+  functie_id integer not null references functies(id) on delete restrict,
+  constraint inhuurmedewerker_functies_pkey primary key (inhuurmedewerker_id, functie_id)
+);
+create index if not exists ix_inhuurmedewerker_functies_functie on inhuurmedewerker_functies(functie_id);

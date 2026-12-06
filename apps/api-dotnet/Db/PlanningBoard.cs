@@ -168,6 +168,15 @@ public sealed class PloegMaterieel
   public int Sorteervolgorde { get; set; }
 }
 
+/// <summary>Functie (competentie) die een inhuurmedewerker mag uitvoeren.</summary>
+public sealed class InhuurmedewerkerFunctie
+{
+  public Guid InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker Inhuurmedewerker { get; set; } = null!;
+  public int FunctieId { get; set; }
+  public PlanningFunctie Functie { get; set; } = null!;
+}
+
 public sealed class Inzet
 {
   public Guid Id { get; set; }

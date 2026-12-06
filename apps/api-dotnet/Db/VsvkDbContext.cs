@@ -34,6 +34,7 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<WerkopdrachtVrijeDag> WerkopdrachtVrijeDagen => Set<WerkopdrachtVrijeDag>();
   public DbSet<WerkopdrachtMateriaal> WerkopdrachtMaterialen => Set<WerkopdrachtMateriaal>();
   public DbSet<Inhuurmedewerker> Inhuurmedewerkers => Set<Inhuurmedewerker>();
+  public DbSet<InhuurmedewerkerFunctie> InhuurmedewerkerFuncties => Set<InhuurmedewerkerFunctie>();
   public DbSet<Inzet> Inzetten => Set<Inzet>();
   public DbSet<MaterieelInzet> MaterieelInzetten => Set<MaterieelInzet>();
   public DbSet<Werkbon> Werkbonnen => Set<Werkbon>();
@@ -240,6 +241,17 @@ public sealed class VsvkDbContext : DbContext
     subcontractor.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
     subcontractor.HasIndex(item => new { item.LeverancierId, item.Naam });
     subcontractor.HasOne(item => item.Leverancier).WithMany().HasForeignKey(item => item.LeverancierId).OnDelete(DeleteBehavior.Restrict);
+
+    var subcontractorFunction = modelBuilder.Entity<InhuurmedewerkerFunctie>();
+    subcontractorFunction.ToTable("inhuurmedewerker_functies");
+    subcontractorFunction.HasKey(item => new { item.InhuurmedewerkerId, item.FunctieId });
+    subcontractorFunction.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
+    subcontractorFunction.Property(item => item.FunctieId).HasColumnName("functie_id");
+    subcontractorFunction.HasIndex(item => item.FunctieId);
+    subcontractorFunction.HasOne(item => item.Inhuurmedewerker).WithMany()
+      .HasForeignKey(item => item.InhuurmedewerkerId).OnDelete(DeleteBehavior.Cascade);
+    subcontractorFunction.HasOne(item => item.Functie).WithMany()
+      .HasForeignKey(item => item.FunctieId).OnDelete(DeleteBehavior.Restrict);
 
     var crew = modelBuilder.Entity<Ploeg>();
     crew.ToTable("ploegen");

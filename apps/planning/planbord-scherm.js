@@ -378,7 +378,8 @@
         ctx.request('/api/planning/tarieven').catch(() => null),
         ctx.request('/api/planning/planbord/referenties').catch(() => null)
       ]);
-      data.ihPool = ((bord && bord.inhuurmedewerkers) || []).map(x => ({ id: x.id, naam: x.naam || 'Inhuur', functie: x.functie || '', lev: x.leverancier || '' })).sort(byName);
+      data.ihPool = ((bord && bord.inhuurmedewerkers) || []).map(x => ({ id: x.id, naam: x.naam || 'Inhuur', functie: x.functie || '', lev: x.leverancier || '',
+        telefoon: x.telefoon || null, telLev: !!x.telefoonVanLeverancier, functies: x.functies || [] })).sort(byName);
       // functies uit Lijsten › Arbeid (actief); zonder rechten daarop de functies uit de referenties
       data.arbeid = [...new Set((arbeid ? arbeid.filter(t => t.actief !== false).map(t => t.functie) : (form.functies || [])).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'nl'));
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
@@ -835,7 +836,7 @@
       const ihItems = pool.extern.filter(x => match([x.naam, x.functie, x.lev, 'inhuur extern'].join(' '))).map(x => {
         const op = ks.filter(k => k.inhuur.some(i => i.id === x.id));
         const txt = op.length ? 'Gepland: ' + op.map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
-        return `<div class="pi pih ${op.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="Ingehuurd via ${esc(x.lev || 'onbekende leverancier')} · sleep op een klus"><b><span class="ihcode">INH</span> ${esc(x.naam)}</b><small class="load ${op.length ? 'st-gepland' : 'st-besch'}">${esc([x.lev, txt].filter(Boolean).join(' · '))}</small></div>`;
+        return `<div class="pi pih ${op.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}"><b><span class="ihcode">INH</span> ${esc(x.naam)}</b><small class="load ${op.length ? 'st-gepland' : 'st-besch'}">${esc([x.lev, txt].filter(Boolean).join(' · '))}</small></div>`;
       }).join('');
       if (pool.intern.length && pool.extern.length && ihItems) items += '<div class="pool-sub">Inhuur</div>';
       items += ihItems;
@@ -1213,6 +1214,17 @@
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
       ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;
   }
+  function hkIhHTML(id) {
+    const x = data.ihPool.find(y => y.id === id); if (!x) return '';
+    const d = ui.datum, ks = dagKlussen(d).filter(k => k.inhuur.some(i => i.id === id)).sort((a, b) => a.start - b.start);
+    const u = ks.reduce((a, k) => a + k.duur, 0);
+    const tel = x.telefoon ? `<br>📞 ${esc(x.telefoon)}${x.telLev ? ` <small>(algemeen nummer ${esc(x.lev || 'leverancier')})</small>` : ''}` : '';
+    const sk = (x.functies || []).map(f => `<span class="chip">${esc(f)}</span>`).join('');
+    return `<div class="hkkop" style="--kc:var(--k7)"><b>${esc(x.naam)}</b><small>${esc(['Inhuur', x.lev].filter(Boolean).join(' · '))}</small></div>
+      <div class="hktijd">${u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${tel}</div>
+      ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
+      ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;
+  }
   function hkMatHTML(id) {
     const t = data.mat.find(x => x.id === id); if (!t) return '';
     const info = data.matInfo.get(id) || {}, d = ui.datum, ks = dagKlussen(d).filter(k => k.materieel.some(x => x.id === id)).sort((a, b) => a.start - b.start), af = afwOp(id, d)[0], ks2 = keurSig(t, d);
@@ -1229,7 +1241,7 @@
   }
   function hoverResource(el, x, y) {
     const hk = ctx.container.querySelector('#hkaart'); if (!hk || !el.isConnected) return;
-    const h = el.classList.contains('pimat') ? hkMatHTML(el.dataset.id) : hkMwHTML(el.dataset.id); if (!h) return;
+    const h = el.classList.contains('pimat') ? hkMatHTML(el.dataset.id) : el.classList.contains('pih') ? hkIhHTML(el.dataset.id) : hkMwHTML(el.dataset.id); if (!h) return;
     hk.innerHTML = h; hk.hidden = false; plaatsHover(hk, x, y);
   }
   function hoverKaart(el) {
@@ -2110,7 +2122,7 @@
     container.addEventListener('dragleave', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (z) z.classList.remove('over'); });
     container.addEventListener('drop', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (!z) return; e.preventDefault(); const mw = e.dataTransfer && e.dataTransfer.getData('text/plain'), k = data.klussen.find(x => x.id === ui.snel); if (k && mw) { if (z.dataset.skbev) bevestigMat(k, z.dataset.skzone, mw); else koppelBediener(k, z.dataset.skzone, mw); } });
     container.addEventListener('mouseover', e => {
-      const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat') : null;
+      const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat,.pi.pih') : null;
       if (p) { if (drag || ui.snel || p === ui.hoverEl) return; verbergHover(); ui.hoverEl = p; const x = e.clientX, y = e.clientY; hoverT = setTimeout(() => { if (!drag && ui.hoverEl === p) hoverResource(p, ui.muisX ?? x, ui.muisY ?? y); }, 350); return; }
       const b = e.target.closest ? e.target.closest('.blok[data-drag="blok"]') : null;
       if (!b || drag || ui.snel) return; clearTimeout(hoverT); hoverT = setTimeout(() => hoverKaart(b), 350);
@@ -2120,7 +2132,7 @@
       const hk = ui.hoverEl && container.querySelector('#hkaart'); if (hk && !hk.hidden) plaatsHover(hk, e.clientX, e.clientY);
     });
     container.addEventListener('mouseout', e => {
-      const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat') : null;
+      const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat,.pi.pih') : null;
       if (p) { if (e.relatedTarget && p.contains(e.relatedTarget)) return; ui.hoverEl = null; verbergHover(); return; }
       const b = e.target.closest ? e.target.closest('.blok[data-drag="blok"]') : null; if (b) verbergHover();
     });
@@ -2270,6 +2282,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, data }
   };
 }());

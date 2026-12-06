@@ -136,7 +136,11 @@ public sealed class PlanningBoardRepository(
     var subcontractors = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Actief)
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardSubcontractorLookupDto(
-        item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam))
+        item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam,
+        item.Telefoon != null && item.Telefoon.Trim() != "" ? item.Telefoon : item.Leverancier.TelefoonAlgemeen,
+        !(item.Telefoon != null && item.Telefoon.Trim() != "") && item.Leverancier.TelefoonAlgemeen != null && item.Leverancier.TelefoonAlgemeen.Trim() != "",
+        context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
       .ToListAsync(cancellationToken);
     var suppliers = await context.Leveranciers.AsNoTracking().Where(item => item.Aan)
       .OrderBy(item => item.Bedrijfsnaam)
