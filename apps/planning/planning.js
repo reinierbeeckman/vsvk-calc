@@ -17,6 +17,9 @@
     let current = 'medewerkers';
     let currentSection = window.VsvkPlanningPages ? 'Overzicht' : 'Lijsten';
     let rows = [];
+    /* Leveranciers: gekoppelde inhuurmedewerkers (inhuurmedewerkers.leverancier_id) als subregels */
+    let inhuurPerLeverancier = null;
+    const openLeveranciers = new Set();
     let loading = false;
     let loadNumber = 0;
     let detailNumber = 0;
@@ -331,9 +334,18 @@
       stopListLoading = finishLoading;
       loading = true; render();
       try {
-        const result = await requestList(list);
+        const [result, inhuur] = await Promise.all([requestList(list),
+          list === 'leveranciers' ? request('/api/planning/inhuurmedewerkers').catch(() => null) : null]);
         if (sequence !== loadNumber) return;
         rows = result; message.textContent = '';
+        if (list === 'leveranciers') {
+          inhuurPerLeverancier = Array.isArray(inhuur) ? new Map() : null;
+          for (const persoon of Array.isArray(inhuur) ? inhuur : []) {
+            if (!inhuurPerLeverancier.has(persoon.leverancierId)) inhuurPerLeverancier.set(persoon.leverancierId, []);
+            inhuurPerLeverancier.get(persoon.leverancierId).push(persoon);
+          }
+          inhuurPerLeverancier?.forEach(lijst => lijst.sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl')));
+        }
       } catch (error) {
         if (sequence !== loadNumber) return;
         message.textContent = error.status === 403 ? 'Geen toegang tot deze lijst of geen vestiging ingesteld voor je account.' : error.message;
@@ -341,6 +353,30 @@
         finishLoading();
         if (sequence === loadNumber) { loading = false; render(); }
       }
+    }
+    /* Sublijst van gekoppelde inhuurmedewerkers onder een leverancier (velden uit inhuurmedewerkers en inhuurmedewerker_functies) */
+    function subregels(tbody, mensen, kolommen) {
+      const rij = tbody.insertRow(); rij.className = 'subregel';
+      const vak = rij.insertCell(); vak.colSpan = kolommen;
+      const tabel = document.createElement('table'); tabel.className = 'subtabel';
+      const kop = document.createElement('thead'), kopRij = document.createElement('tr');
+      for (const label of ['Naam', 'Functies', 'Telefoon', 'E-mail', 'Actief']) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; kopRij.append(th); }
+      kop.append(kopRij);
+      const lijf = document.createElement('tbody');
+      for (const persoon of mensen) {
+        const r = document.createElement('tr'); if (persoon.actief === false) r.className = 'off';
+        const td = waarde => { const c = document.createElement('td'); c.textContent = waarde == null || waarde === '' ? '—' : waarde; r.append(c); return c; };
+        td(persoon.naam);
+        const functies = document.createElement('td');
+        const lijst = (persoon.functies && persoon.functies.length) ? persoon.functies : persoon.functie ? [persoon.functie] : [];
+        for (const f of lijst) { const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = f; functies.append(chip); }
+        if (!lijst.length) functies.textContent = '—';
+        r.append(functies);
+        td(persoon.telefoon); td(persoon.email);
+        const actief = document.createElement('td'); actief.append(switchControl(persoon.actief !== false, 'Actief ' + (persoon.naam || 'medewerker'), true)); r.append(actief);
+        lijf.append(r);
+      }
+      tabel.append(kop, lijf); vak.append(tabel);
     }
     function cell(row, value) { const result = row.insertCell(); result.textContent = value == null || value === '' ? '—' : value; return result; }
     function displayValue(item, field) {
@@ -369,7 +405,9 @@
       definition.columns.forEach(([label]) => { const column = document.createElement('th'); column.scope = 'col'; column.textContent = label; header.append(column); });
       const actionHeading = document.createElement('th'); actionHeading.scope = 'col'; actionHeading.textContent = 'Details'; header.append(actionHeading);
       const query = search.value.trim().toLocaleLowerCase('nl');
-      const filtered = rows.filter(item => definition.columns.some(([, field]) => String(displayValue(item, field) ?? '').toLocaleLowerCase('nl').includes(query)));
+      const mensenVan = item => current === 'leveranciers' && inhuurPerLeverancier ? inhuurPerLeverancier.get(item.id) || [] : [];
+      const mensMatch = item => !!query && mensenVan(item).some(p => [p.naam, p.telefoon, p.email, ...(p.functies || [])].join(' ').toLocaleLowerCase('nl').includes(query));
+      const filtered = rows.filter(item => definition.columns.some(([, field]) => String(displayValue(item, field) ?? '').toLocaleLowerCase('nl').includes(query)) || mensMatch(item));
       document.querySelector('#count').textContent = loading ? '' : filtered.length === rows.length ? rows.length + ' ' + definition.title.toLocaleLowerCase('nl') : filtered.length + ' van ' + rows.length;
       for (const item of filtered) {
         const row = body.insertRow();
@@ -385,6 +423,21 @@
         }
         const action = row.insertCell();
         const open = document.createElement('button'); open.type = 'button'; open.className = 'btn sm'; open.textContent = 'Openen'; open.addEventListener('click', () => openDetail(current, item)); action.append(open);
+        const mensen = mensenVan(item);
+        if (mensen.length) {
+          const naamCel = row.children[definition.columns.findIndex(([, field]) => field === 'bedrijfsnaam')] || row.children[0];
+          const uit = openLeveranciers.has(item.id) || mensMatch(item);
+          const knop = document.createElement('button'); knop.type = 'button'; knop.className = 'subtoggle' + (uit ? ' open' : '');
+          knop.setAttribute('aria-expanded', String(uit));
+          knop.setAttribute('aria-label', (uit ? 'Verberg' : 'Toon') + ' ' + mensen.length + ' gekoppelde medewerkers van ' + (item.bedrijfsnaam || 'deze leverancier'));
+          knop.title = mensen.length + ' gekoppelde ' + (mensen.length === 1 ? 'medewerker' : 'medewerkers');
+          const pijl = document.createElement('span'); pijl.className = 'pijl'; pijl.textContent = '>';
+          const aantal = document.createElement('small'); aantal.textContent = String(mensen.length);
+          knop.append(pijl, aantal);
+          knop.addEventListener('click', () => { if (openLeveranciers.has(item.id)) openLeveranciers.delete(item.id); else openLeveranciers.add(item.id); render(); });
+          const bestaand = [...(naamCel.childNodes || [])]; naamCel.replaceChildren(knop, ...(bestaand.length ? bestaand : [naamCel.textContent || '']));
+          if (uit) subregels(body, mensen, definition.columns.length + 1);
+        }
       }
       const empty = document.querySelector('#empty'); empty.hidden = loading || !!filtered.length || !!message.textContent; empty.textContent = rows.length ? 'Niets gevonden.' : 'Geen gegevens gevonden.';
     }

@@ -112,3 +112,15 @@
 .zzpkaart.off { opacity: .6; }
 .fsec.zzp > .btn { justify-self: start; }
 .fsec.zzp > .row { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Leveranciers: gekoppelde inhuurmedewerkers als subregels */
+.subtoggle{display:inline-flex;align-items:center;gap:4px;margin-right:8px;padding:1px 5px;border:1px solid transparent;background:none;cursor:pointer;color:var(--brand-orange, #ff4e02);font:700 13px var(--f-mono, monospace);vertical-align:middle}
+.subtoggle .pijl{display:inline-block;transition:transform .15s}
+.subtoggle.open .pijl{transform:rotate(90deg)}
+.subtoggle small{font:600 10.5px var(--f-mono, monospace);color:var(--muted, #6b6b6b)}
+.subtoggle:hover,.subtoggle:focus-visible{border-color:var(--brand-orange, #ff4e02)}
+tr.subregel>td{padding:0 0 10px 34px;background:var(--surface-2, #f6f4ef)}
+.subtabel{width:100%;border-collapse:collapse;font-size:12.5px}
+.subtabel th{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted, #6b6b6b);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line, #ddd)}
+.subtabel td{padding:5px 8px;border-bottom:1px solid var(--line, #e6e2da)}
+.subtabel tr.off td{color:var(--muted, #6b6b6b)}
+.subtabel .chip{margin:0 4px 2px 0}

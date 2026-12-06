@@ -186,7 +186,9 @@ public sealed class PlanningBoardRepository(
     context.Inhuurmedewerkers.AsNoTracking().OrderBy(item => item.Naam)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
-        item.Telefoon, item.Email, item.Actief, item.Version))
+        item.Telefoon, item.Email, item.Actief, item.Version,
+        context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
       .ToListAsync(cancellationToken);
 
   public async Task<PlanningBoardSaveResult> CreateAsync(

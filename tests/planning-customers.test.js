@@ -612,3 +612,32 @@ test('hoofdmenu zonder enig recht op een onderdeel wordt niet getoond, ook Lijst
   assert.deepEqual(view.sections.map(element => [element.dataset.section, element.hidden]),
     [['Lijsten', true], ['Werkopdrachten', false], ['Planbord', true]]);
 });
+
+test('leveranciers: gekoppelde inhuurmedewerkers openen als subregels onder de leverancier', async () => {
+  const view = setup(async () => ({}), {
+    '/api/planning/leveranciers': [{ id: 1, actief: true, crediteurnummer: 'TCN', bedrijfsnaam: 'Traffic Control', telefoon: '010', plaats: 'Delft' },
+      { id: 2, actief: true, crediteurnummer: 'LEEG', bedrijfsnaam: 'Zonder mensen', telefoon: '', plaats: '' }],
+    '/api/planning/inhuurmedewerkers': [
+      { id: 'h1', leverancierId: 1, leverancier: 'Traffic Control', naam: 'Abdi M.', functie: null, functies: ['Grondwerker', 'Verkeersregelaar'], telefoon: '0612', email: 'abdi@x.nl', actief: true },
+      { id: 'h2', leverancierId: 1, leverancier: 'Traffic Control', naam: 'Abby M.', functie: null, functies: [], telefoon: null, email: null, actief: false }]
+  });
+  await flush();
+  view.lists.find(element => element.dataset.list === 'leveranciers').click();
+  await flush(); await flush();
+  const all = node => [node, ...(node.children || []).filter(child => typeof child === 'object').flatMap(all)];
+  assert(view.requests.includes('/api/planning/inhuurmedewerkers'));
+  assert.equal(view.elements.body.children.length, 2, 'standaard dicht');
+  const toggle = all(view.elements.body.children[0]).find(node => node.attributes && 'aria-expanded' in node.attributes);
+  assert.ok(toggle, 'leverancier met medewerkers heeft een openklapknop');
+  assert.match(toggle.textContent, /2/);
+  assert.equal(all(view.elements.body.children[1]).some(node => node.attributes && 'aria-expanded' in node.attributes), false, 'zonder medewerkers geen knop');
+  toggle.click();
+  assert.equal(view.elements.body.children.length, 3);
+  const sub = view.elements.body.children[1].textContent;
+  assert.match(sub, /Abdi M\./); assert.match(sub, /Grondwerker/); assert.match(sub, /Verkeersregelaar/); assert.match(sub, /0612/); assert.match(sub, /abdi@x\.nl/);
+  assert.match(sub, /Abby M\./);
+  const opnieuw = all(view.elements.body.children[0]).find(node => node.attributes && 'aria-expanded' in node.attributes);
+  assert.equal(opnieuw.attributes['aria-expanded'], 'true');
+  opnieuw.click();
+  assert.equal(view.elements.body.children.length, 2);
+});
