@@ -394,3 +394,22 @@ test('vak: iets dat al op de klus staat kan naar een ander vak, alleen op die da
   assert.deepEqual(plain([job.materieelInzetten[0].behoefte, job.inzetten[0].behoefte, job.inzetten[1].behoefte]), ['materieel|||||c3', 'mens|grondwerker||||', null]);
   assert.match(m.zetVak(job, { datum: '2026-12-01' }, 'mat', 'tX', 'x'), /bestaat niet meer/);
 });
+
+test('bediener: inhuur kan een materieelstuk bedienen en wordt losgekoppeld als hij van de klus gaat', () => {
+  const item = { materieelId: 't1', medewerkerId: 'm1', inhuurmedewerkerId: null };
+  m.bedienerZet(item, 'ext:h1');
+  assert.deepEqual(plain([item.medewerkerId, item.inhuurmedewerkerId]), [null, 'h1']);
+  m.bedienerZet(item, 'm2');
+  assert.deepEqual(plain([item.medewerkerId, item.inhuurmedewerkerId]), ['m2', null]);
+  m.bedienerZet(item, null);
+  assert.deepEqual(plain([item.medewerkerId, item.inhuurmedewerkerId]), [null, null]);
+
+  const [k] = m.maakKlussen([{ id: 'w4', klantId: 1, klant: 'K', klussen: [{ id: 'k4', datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:00:00',
+    inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1' }], materieelInzetten: [{ datum: '2026-12-01', materieelId: 't1', inhuurmedewerkerId: 'h1' }] }] }]);
+  assert.equal(k.materieel[0].mw, 'ext:h1');
+
+  const job = { datum: '2026-12-01', inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1' }],
+    materieelInzetten: [{ datum: '2026-12-01', materieelId: 't1', inhuurmedewerkerId: 'h1', medewerkerId: null }] };
+  assert.equal(m.inhuurWeg(job, { datum: '2026-12-01' }, 'h1'), '');
+  assert.equal(job.materieelInzetten[0].inhuurmedewerkerId, null);
+});

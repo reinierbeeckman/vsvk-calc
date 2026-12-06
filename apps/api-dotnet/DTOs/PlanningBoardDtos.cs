@@ -34,7 +34,8 @@ public sealed record PlanningKlusRateDto(
   int? StandaardTariefId, int? KlantTariefId, string Naam, decimal Bedrag, string Eenheid);
 
 public sealed record PlanningBoardMaterialAssignmentDto(
-  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null, string? Behoefte = null);
+  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null, string? Behoefte = null,
+  Guid? InhuurmedewerkerId = null);
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,
@@ -90,7 +91,9 @@ public sealed record PlanningBoardJobWriteDto(
   List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null);
 
 /// <param name="Behoefte">Sleutel van de behoefteregel waarop het stuk bewust is gezet (zie planbord), of null.</param>
-public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null, string? Behoefte = null);
+/// <param name="InhuurmedewerkerId">Inhuurmedewerker die het stuk bedient; alleen als <paramref name="MedewerkerId"/> leeg is.</param>
+public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null, string? Behoefte = null,
+  Guid? InhuurmedewerkerId = null);
 
 public sealed record PlanningBoardWorkOrderWriteDto(
   string? Nummer, int KlantId, string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum,

@@ -791,3 +791,7 @@ create index if not exists ix_inhuurmedewerker_functies_functie on inhuurmedewer
 alter table klus_behoeften add column if not exists volgorde integer not null default 0;
 alter table inzet add column if not exists behoefte varchar(300);
 alter table klus_materieelinzet add column if not exists behoefte varchar(300);
+
+-- Een materieelstuk kan ook door een inhuurmedewerker worden bediend.
+alter table klus_materieelinzet add column if not exists inhuurmedewerker_id uuid references inhuurmedewerkers(id) on delete set null;
+create index if not exists ix_klus_materieelinzet_inhuur on klus_materieelinzet(inhuurmedewerker_id) where inhuurmedewerker_id is not null;

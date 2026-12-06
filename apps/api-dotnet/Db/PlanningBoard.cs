@@ -212,6 +212,9 @@ public sealed class MaterieelInzet
   public int Sorteervolgorde { get; set; }
   /// <summary>Behoefteregel (sleutel) waarop dit stuk bewust is gezet; leeg = op categorie toewijzen.</summary>
   public string? Behoefte { get; set; }
+  /// <summary>Inhuurmedewerker die dit stuk bedient (in plaats van een eigen medewerker).</summary>
+  public Guid? InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker? Inhuurmedewerker { get; set; }
 }
 
 public sealed class KlusMateriaal

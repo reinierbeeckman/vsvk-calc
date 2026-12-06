@@ -322,6 +322,9 @@ public sealed class VsvkDbContext : DbContext
     materialAssignment.Property(item => item.Behoefte).HasColumnName("behoefte").HasMaxLength(300);
     materialAssignment.HasOne(item => item.Medewerker).WithMany()
       .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.SetNull);
+    materialAssignment.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
+    materialAssignment.HasOne(item => item.Inhuurmedewerker).WithMany()
+      .HasForeignKey(item => item.InhuurmedewerkerId).OnDelete(DeleteBehavior.SetNull);
     materialAssignment.HasIndex(item => new { item.KlusId, item.Datum, item.MaterieelId }).IsUnique();
     materialAssignment.HasOne(item => item.Klus).WithMany(item => item.MaterieelInzetten)
       .HasForeignKey(item => item.KlusId).OnDelete(DeleteBehavior.Cascade);

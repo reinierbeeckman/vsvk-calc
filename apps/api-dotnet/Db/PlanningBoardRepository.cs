@@ -47,7 +47,7 @@ public sealed class PlanningBoardRepository(
               .Select(assignment => new PlanningBoardMaterialAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MaterieelId,
                 assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken,
-                assignment.MedewerkerId, assignment.Behoefte)).ToList(), null, null, null)).ToList(),
+                assignment.MedewerkerId, assignment.Behoefte, assignment.InhuurmedewerkerId)).ToList(), null, null, null)).ToList(),
         order.VestigingId, order.OptieTot, order.Soort, order.InternProjectnummer, order.BestellerId,
         order.BestellerNaam, order.BestellerTelefoon, order.BestellerEmail, order.OptieReden,
         order.WeekendOverslaan, order.VrijeDagen.Select(item => item.Datum).ToList(), order.Voorraad,
@@ -547,6 +547,7 @@ public sealed class PlanningBoardRepository(
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = materialRequest.Datum,
           MaterieelId = materialRequest.MaterieelId, MedewerkerId = materialRequest.MedewerkerId, Sorteervolgorde = volgorde,
+          InhuurmedewerkerId = materialRequest.MedewerkerId.HasValue ? null : materialRequest.InhuurmedewerkerId,
           Behoefte = BehoefteSleutel(materialRequest.Behoefte)
         });
 
