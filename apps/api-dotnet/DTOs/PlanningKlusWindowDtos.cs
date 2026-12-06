@@ -21,8 +21,9 @@ public sealed record PlanningKlusWindowNeedDto(
   List<PlanningKlusWindowResourceDto> Resources,
   List<PlanningKlusWindowResourceDto> Suggesties);
 
+/// <param name="Inhuur">True voor een inhuurmedewerker: <paramref name="Id"/> is dan een inhuurmedewerker-id.</param>
 public sealed record PlanningKlusWindowResourceDto(
-  Guid Id, string Naam, string? Functie, string? Status, bool PastNiet = false, string? Reden = null);
+  Guid Id, string Naam, string? Functie, string? Status, bool PastNiet = false, string? Reden = null, bool Inhuur = false);
 
 public sealed record PlanningKlusWindowRightsDto(bool Bewerken);
 

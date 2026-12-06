@@ -1456,12 +1456,19 @@
     || (drawer.data.behoefte || []).flatMap(n => [...(n.suggesties || []), ...(n.resources || [])]).find(x => x.id === (person.medewerkerId || person.inhuurmedewerkerId))?.naam
     || (person.medewerkerId ? 'Medewerker' : 'Inhuurmedewerker');
   const kwMatNaam = id => { const r = data.mat.find(x => x.id === id); return r ? `${r.code ? r.code + ' · ' : ''}${r.naam}` : 'Materieel'; };
+  /* Voorstel uit het klusvenster op de klus zetten: inhuur als inhuurmedewerker, anders als eigen medewerker. false = stond er al. */
+  function kwPersoonVanVoorstel(people, c) {
+    const ext = !!c.inhuur;
+    if (people.some(p => ext ? p.inhuurmedewerkerId === c.id : p.medewerkerId === c.id)) return false;
+    people.push({ id: null, medewerkerId: ext ? null : c.id, inhuurmedewerkerId: ext ? c.id : null, startTijd: null, eindTijd: null });
+    return true;
+  }
   /* slimme kiezer bij "Behoefte van de klant": de beste 3 direct, de rest in een zoekbare lijst per beschikbaarheid */
   function kwKiesLijst(drawer, need, index) {
     const q = String(drawer.needQ || '').trim().toLowerCase(), alle = need.suggesties || [];
     const lijst = alle.filter(x => !q || [x.naam, x.functie, x.status].filter(Boolean).join(' ').toLowerCase().includes(q));
     const groep = (titel, items) => items.length ? `<div class="kwpick-groep"><h5>${titel} <span>${items.length}</span></h5>${items.map(x =>
-      `<button type="button" class="kwpick-rij ${x.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(x.id)}" data-kw-kind="${need.soort}"><b>${drawerEsc(x.naam)}</b><small>${drawerEsc(x.functie || '')}</small>${x.status ? `<em>${drawerEsc(String(x.status).toLowerCase())}</em>` : ''}</button>`).join('')}</div>` : '';
+      `<button type="button" class="kwpick-rij ${x.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(x.id)}" data-kw-kind="${need.soort}" ${x.inhuur ? 'data-kw-ext="1"' : ''}><b>${x.inhuur ? '<span class="ihcode">INH</span> ' : ''}${drawerEsc(x.naam)}</b><small>${drawerEsc(x.functie || '')}</small>${x.status ? `<em>${drawerEsc(String(x.status).toLowerCase())}</em>` : ''}</button>`).join('')}</div>` : '';
     const vrij = lijst.filter(x => !x.status), bezet = lijst.filter(x => /gepland|gebruik/i.test(x.status || '')), weg = lijst.filter(x => x.status && !/gepland|gebruik/i.test(x.status));
     return `<div class="kwpick" data-kw-pick="${index}"><input type="search" class="kwpick-zoek" data-kw-needq="${index}" value="${drawerEsc(drawer.needQ || '')}" placeholder="Zoek op naam of functie…" aria-label="Zoek kandidaat">
       <div class="kwpick-lijst">${groep('Beschikbaar', vrij)}${groep(need.soort === 'mens' ? 'Al ingepland op dat moment' : 'In gebruik op dat moment', bezet)}${groep(need.soort === 'mens' ? 'Afwezig' : 'Niet beschikbaar', weg) || ''}${lijst.length ? '' : '<p class="hint">Niemand gevonden.</p>'}</div></div>`;
@@ -1493,7 +1500,7 @@
       const top = [...sug.filter(x => !x.status), ...sug.filter(x => x.status)].slice(0, 3), meer = sug.length - top.length, uit = drawer.needOpen === index;
       return `<div class="need ${open ? 'open' : 'ok'}"><div class="nt"><b>${need.aantal} × ${drawerEsc(need.label)}</b><span>${need.gevuld}/${need.aantal}</span></div>
         ${wie ? `<div class="who">${wie}</div>` : ''}
-        ${open && !locked ? (sug.length ? `<div class="sugs">${top.map(item => `<button type="button" class="sug ${item.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(item.id)}" data-kw-kind="${need.soort}">+ ${drawerEsc(item.naam)}${item.status ? ` <small>${drawerEsc(String(item.status).toLowerCase())}</small>` : ''}</button>`).join('')}${meer > 0 || uit ? `<button type="button" class="sug meer" data-kw-needopen="${index}" aria-expanded="${uit}">${uit ? 'Inklappen ▴' : `Kies uit alle ${sug.length} ▾`}</button>` : ''}</div>${uit ? kwKiesLijst(drawer, need, index) : ''}`
+        ${open && !locked ? (sug.length ? `<div class="sugs">${top.map(item => `<button type="button" class="sug ${item.status ? 'busy' : ''}" data-kw-suggest="${drawerEsc(item.id)}" data-kw-kind="${need.soort}" ${item.inhuur ? 'data-kw-ext="1"' : ''}>+ ${item.inhuur ? '<span class="ihcode">INH</span> ' : ''}${drawerEsc(item.naam)}${item.status ? ` <small>${drawerEsc(String(item.status).toLowerCase())}</small>` : ''}</button>`).join('')}${meer > 0 || uit ? `<button type="button" class="sug meer" data-kw-needopen="${index}" aria-expanded="${uit}">${uit ? 'Inklappen ▴' : `Kies uit alle ${sug.length} ▾`}</button>` : ''}</div>${uit ? kwKiesLijst(drawer, need, index) : ''}`
           : `<div class="who">${mens ? 'Geen medewerker met deze functie en een geldig certificaat.' : 'Geen materieel van dit type beschikbaar.'}</div>`) : ''}</div>`;
     };
     const geordend = [...behoefte.filter(n => n.soort === 'mens'), ...behoefte.filter(n => n.soort !== 'mens')];
@@ -1915,7 +1922,7 @@
     }
     if (drawer && d.kwRemoveMaterial != null) { drawer.draft.materials.splice(+d.kwRemoveMaterial, 1); renderDrawer(); return true; }
     if (drawer && d.kwSuggest != null) {
-      if (d.kwKind === 'mens') { if (!drawer.draft.people.some(p => p.medewerkerId === d.kwSuggest)) drawer.draft.people.push({ id: null, medewerkerId: d.kwSuggest, inhuurmedewerkerId: null, startTijd: null, eindTijd: null }); }
+      if (d.kwKind === 'mens') kwPersoonVanVoorstel(drawer.draft.people, { id: d.kwSuggest, inhuur: d.kwExt === '1' });
       else if (!drawer.draft.equipment.some(e => e.materieelId === d.kwSuggest)) drawer.draft.equipment.push({ id: null, materieelId: d.kwSuggest, medewerkerId: null });
       drawer.needOpen = null; drawer.needQ = '';
       renderDrawer(); scheduleRecalculate(); return true;
@@ -1928,7 +1935,7 @@
         let open = Math.max(0, need.aantal - need.gevuld);
         for (const c of (need.suggesties || []).filter(x => !x.status)) {
           if (open <= 0) break;
-          if (need.soort === 'mens') { if (drawer.draft.people.some(p => p.medewerkerId === c.id)) continue; drawer.draft.people.push({ id: null, medewerkerId: c.id, inhuurmedewerkerId: null, startTijd: null, eindTijd: null }); }
+          if (need.soort === 'mens') { if (!kwPersoonVanVoorstel(drawer.draft.people, c)) continue; }
           else { if (drawer.draft.equipment.some(e => e.materieelId === c.id)) continue; drawer.draft.equipment.push({ id: null, materieelId: c.id, medewerkerId: null }); }
           open--; n++;
         }
@@ -2297,6 +2304,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, kwPersoonVanVoorstel, data }
   };
 }());

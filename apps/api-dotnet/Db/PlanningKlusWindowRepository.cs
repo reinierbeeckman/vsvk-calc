@@ -14,6 +14,9 @@ public sealed class PlanningKlusWindowRepository(
 
   private sealed record SkillRow(string Naam, DateOnly? GeldigTot);
 
+  /// <summary>Inhuurmedewerker met leverancier en functies (inhuurmedewerker_functies).</summary>
+  private sealed record ExternalRow(Guid Id, string Naam, string Leverancier, bool Actief, List<string> Functies);
+
   private sealed record EquipmentRow(
     Guid Id, string Naam, string Code, Guid? GroepId, string? Type,
     Guid? VestigingId, DateOnly? KeuringTot, bool Actief, Guid? CategorieId, string? Categorie);
@@ -80,11 +83,9 @@ public sealed class PlanningKlusWindowRepository(
     var ownIntervals = Intervals(order).Where(item => item.KlusId == jobId).ToList();
     var windowInterval = JobInterval(job, order, date, null, null);
     var warnings = new List<PlanningKlusWindowWarningDto>();
-    var externalFunctions = await LoadExternalFunctionsAsync(
-      job.Inzetten.Where(item => item.InhuurmedewerkerId.HasValue).Select(item => item.InhuurmedewerkerId!.Value),
-      cancellationToken);
+    var externalRows = await LoadExternalsAsync(cancellationToken);
     var needs = BuildNeeds(job, employeeRows, equipmentRows, absenceRows,
-      otherIntervals, order.VestigingId, date, windowInterval, externalFunctions);
+      otherIntervals, order.VestigingId, date, windowInterval, externalRows);
     AddAssignedWarnings(job, employeeRows, equipmentRows, absenceRows, ownIntervals, otherIntervals, warnings);
 
     var customerData = await context.Klanten.AsNoTracking()
@@ -465,19 +466,14 @@ public sealed class PlanningKlusWindowRepository(
         item => supplierIds.Contains(item.Id), cancellationToken) == supplierIds.Count;
   }
 
-  /// <summary>Functies (inhuurmedewerker_functies) per inhuurmedewerker, voor het vergelijken met de gevraagde functie.</summary>
-  private async Task<Dictionary<Guid, List<string>>> LoadExternalFunctionsAsync(
-    IEnumerable<Guid> subcontractorIds, CancellationToken cancellationToken)
-  {
-    var ids = subcontractorIds.Distinct().ToList();
-    if (ids.Count == 0) return new();
-    var rows = await context.InhuurmedewerkerFuncties.AsNoTracking()
-      .Where(item => ids.Contains(item.InhuurmedewerkerId))
-      .Select(item => new { item.InhuurmedewerkerId, item.Functie.Naam })
+  /// <summary>Alle inhuurmedewerkers met leverancier en functies, voor toetsen en voorstellen per behoefte.</summary>
+  private async Task<List<ExternalRow>> LoadExternalsAsync(CancellationToken cancellationToken) =>
+    await context.Inhuurmedewerkers.AsNoTracking()
+      .OrderBy(item => item.Naam)
+      .Select(item => new ExternalRow(item.Id, item.Naam, item.Leverancier.Bedrijfsnaam, item.Actief,
+        context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
       .ToListAsync(cancellationToken);
-    return rows.GroupBy(item => item.InhuurmedewerkerId)
-      .ToDictionary(group => group.Key, group => group.Select(item => item.Naam).Order(StringComparer.CurrentCulture).ToList());
-  }
 
   private async Task<List<EmployeeRow>> LoadEmployeesAsync(CancellationToken cancellationToken) =>
     await context.UserInformation.AsNoTracking()
@@ -504,10 +500,13 @@ public sealed class PlanningKlusWindowRepository(
     PlanningBoardJobDto job, List<EmployeeRow> employees, List<EquipmentRow> equipment,
     List<AbsenceRow> absences, List<AssignmentInterval> otherIntervals,
     Guid? branchId, DateOnly date, AssignmentInterval windowInterval,
-    IReadOnlyDictionary<Guid, List<string>> externalFunctions)
+    List<ExternalRow> externals)
   {
+    var externalById = externals.ToDictionary(item => item.Id);
     List<string> FunctiesVan(Guid? externalId) =>
-      externalId.HasValue && externalFunctions.TryGetValue(externalId.Value, out var list) ? list : [];
+      externalId.HasValue && externalById.TryGetValue(externalId.Value, out var row) ? row.Functies : [];
+    var assignedExternalIds = job.Inzetten.Where(item => item.InhuurmedewerkerId.HasValue)
+      .Select(item => item.InhuurmedewerkerId!.Value).ToHashSet();
     var assignedEmployeeIds = job.Inzetten.Where(item => item.MedewerkerId.HasValue)
       .Select(item => item.MedewerkerId!.Value).ToHashSet();
     var assignedEquipmentIds = (job.MaterieelInzetten ?? []).Select(item => item.MaterieelId).ToHashSet();
@@ -581,7 +580,7 @@ public sealed class PlanningKlusWindowRepository(
           if (!id.HasValue) continue;
           var key = assignment.MedewerkerId.HasValue ? "mw:" + id : "ext:" + id;
           if (matches && used.Add(key))
-            filled.Add(new(id.Value, name, role, null));
+            filled.Add(new(id.Value, name, role, null, Inhuur: externalId.HasValue));
         }
         var suggestions = employees.Where(item => item.Actief && !assignedEmployeeIds.Contains(item.Id) &&
             (string.IsNullOrWhiteSpace(need.Rol) || string.Equals(need.Rol, item.Functie, StringComparison.OrdinalIgnoreCase)) &&
@@ -603,6 +602,26 @@ public sealed class PlanningKlusWindowRepository(
           .Take(100).Select(item => new PlanningKlusWindowResourceDto(
             item.Item.Id, item.Item.Naam, item.Item.Functie,
             item.Absence?.Type ?? (item.Busy ? "al gepland" : null))).ToList();
+        // Inhuur na de eigen mensen: alleen wie de gevraagde functie bezit; vaardigheden van inhuur zijn niet bekend.
+        if (string.IsNullOrWhiteSpace(need.Skill))
+        {
+          suggestions.AddRange(externals.Where(item => item.Actief && !assignedExternalIds.Contains(item.Id) &&
+              (string.IsNullOrWhiteSpace(need.Rol) || item.Functies.Any(functie =>
+                string.Equals(functie, need.Rol, StringComparison.OrdinalIgnoreCase))))
+            .Select(item => new
+            {
+              Item = item,
+              Busy = otherIntervals.Any(interval => interval.Soort == "mw" &&
+                interval.ResourceId == item.Id &&
+                Overlaps(windowInterval with { Soort = "mw", ResourceId = item.Id }, interval))
+            })
+            .OrderBy(item => item.Busy).ThenBy(item => item.Item.Naam, StringComparer.Ordinal)
+            .Take(100).Select(item => new PlanningKlusWindowResourceDto(
+              item.Item.Id, item.Item.Naam,
+              string.Join(" · ", new[] { "Inhuur", item.Item.Leverancier, string.Join(", ", item.Item.Functies) }
+                .Where(part => !string.IsNullOrWhiteSpace(part))),
+              item.Busy ? "al gepland" : null, Inhuur: true)));
+        }
         var regelMens = new PlanningKlusWindowNeedDto("mens", LijnNaam(need), count, filled.Count, filled, suggestions);
         result.Add(regelMens); bron[regelMens] = need;
       }
@@ -628,7 +647,7 @@ public sealed class PlanningKlusWindowRepository(
       {
         var functies = FunctiesVan(assignment.InhuurmedewerkerId);
         line.Resources.Add(new(id.Value, naam, functies.Count > 0 ? string.Join(", ", functies) : assignment.Functie, null, true,
-          RedenInhuur(bron[line], functies)));
+          RedenInhuur(bron[line], functies), Inhuur: true));
       }
     }
     foreach (var assignment in job.MaterieelInzetten ?? [])

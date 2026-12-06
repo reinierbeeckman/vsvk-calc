@@ -345,3 +345,11 @@ test('inhuur vult een behoefte volledig als hij de functie bezit, anders met een
   assert.match(m.redenMw('ext:h1', { rol: 'Grondwerker', skill: 'VCA' }, '2026-12-01'), /VCA niet bekend \(inhuur\)/);
   m.data.ihPool = [];
 });
+
+test('klusvenster: een voorstel voor inhuur komt als inhuurmedewerker op de klus, eigen mensen als medewerker', () => {
+  const people = [];
+  assert.equal(m.kwPersoonVanVoorstel(people, { id: 'h1', inhuur: true }), true);
+  assert.equal(m.kwPersoonVanVoorstel(people, { id: 'm1' }), true);
+  assert.equal(m.kwPersoonVanVoorstel(people, { id: 'h1', inhuur: true }), false, 'niet dubbel');
+  assert.deepEqual(plain(people.map(p => [p.medewerkerId, p.inhuurmedewerkerId])), [[null, 'h1'], ['m1', null]]);
+});
