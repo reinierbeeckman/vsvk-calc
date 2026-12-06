@@ -34,6 +34,43 @@
   const datumKort = s => { const x = parseD(s); return DAG[x.getDay()].slice(0, 2) + ' ' + x.getDate() + ' ' + MAAND[x.getMonth()].slice(0, 3); };
   const dagVol = s => DAG[parseD(s).getDay()] + ' ' + parseD(s).getDate() + ' ' + MAAND[parseD(s).getMonth()];
   const langeDatum = s => { const d = parseD(s); return DAG[d.getDay()] + ' ' + d.getDate() + ' ' + MAAND[d.getMonth()] + ' ' + d.getFullYear(); };
+  /* Tekst van de datumknop boven het planbord (dag- of weekweergave) */
+  function datumLabelHTML(d, week, extra = '') {
+    if (week) return `<span class="wkchip">Wk ${weeknr(d)}</span> ${esc(datumKort(maandag(d)))} – ${esc(datumKort(addDays(maandag(d), 6)))}`;
+    return `<span class="wkchip">Wk ${weeknr(d)}</span> ${esc(langeDatum(d).replace(/ \d{4}$/, '').replace(/^./, c => c.toUpperCase()))}${extra ? ' <span>' + extra + '</span>' : ''}`;
+  }
+  /* Alle teksten die de datumknop in een jaar kan tonen: de langste bepaalt de vaste breedte */
+  function datumLabels(jaar, week) {
+    const uit = [], eerste = jaar + '-01-01';
+    if (week) { for (let d = maandag(eerste); d.slice(0, 4) <= String(jaar); d = addDays(d, 7)) uit.push(datumLabelHTML(d, true)); return uit; }
+    for (let d = eerste; d.slice(0, 4) === String(jaar); d = addDays(d, 1)) for (const extra of ['', 'vandaag', 'morgen']) uit.push(datumLabelHTML(d, false, extra));
+    return uit;
+  }
+  /* Vaste breedte voor de datumknop: eenmalig alle datums van het jaar meten in het echte lettertype */
+  const breedteCache = new Map();
+  let breedteLuistert = false, breedteTimer = null;
+  function vasteDatumBreedte() {
+    if (!breedteLuistert && typeof window.addEventListener === 'function') {
+      breedteLuistert = true;
+      // opnieuw meten als de lettertypes binnen zijn of het venster een andere tekstgrootte krijgt
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => vasteDatumBreedte()).catch(() => {});
+      window.addEventListener('resize', () => { clearTimeout(breedteTimer); breedteTimer = setTimeout(vasteDatumBreedte, 150); });
+    }
+    const el = ctx && ctx.container.querySelector('.pbar .wklbl.pbdag'); if (!el || !el.parentNode || typeof getComputedStyle !== 'function') return;
+    if (window.matchMedia && window.matchMedia('(max-width:760px)').matches) { el.style.removeProperty('width'); el.style.removeProperty('min-width'); return; }
+    const cs = getComputedStyle(el), jaar = +String(ui.datum).slice(0, 4);
+    const sleutel = [jaar, ui.week ? 'w' : 'd', cs.fontSize, cs.fontFamily, cs.paddingLeft, cs.paddingRight, document.fonts ? document.fonts.status : ''].join('|');
+    let w = breedteCache.get(sleutel);
+    if (w == null) {
+      const meet = el.cloneNode(false);
+      meet.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;left:-10000px;top:0;width:auto;min-width:0;max-width:none';
+      el.parentNode.appendChild(meet);
+      w = 0;
+      for (const html of datumLabels(jaar, ui.week)) { meet.innerHTML = html; w = Math.max(w, meet.getBoundingClientRect().width); }
+      meet.remove(); w = Math.ceil(w) + 2; breedteCache.set(sleutel, w);
+    }
+    el.style.setProperty('width', w + 'px', 'important'); el.style.setProperty('min-width', w + 'px', 'important');
+  }
   const tijd = x => { const m = Math.round(x * 60); return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); };
   const tijdD = x => tijd(((x % 24) + 24) % 24) + (x >= 24 - 1e-9 ? ' +1' : x < -1e-9 ? ' −1' : '');
   const uren = x => { const m = Math.round((+x || 0) * 60); return Math.floor(m / 60) + ':' + pad(m % 60); };
@@ -1198,7 +1235,7 @@
     ${poolHTML()}
     <section class="board">
       <div class="pbar"><div class="prij1">
-        <div class="wknav"><button class="btn" data-act="dag" data-n="-1" aria-label="${ui.week ? 'Vorige week' : 'Vorige dag'}">◀</button><div class="wklbl dagl pbdag">${ui.week ? `<span class="wkchip">Wk ${weeknr(d)}</span> ${esc(datumKort(maandag(d)))} – ${esc(datumKort(addDays(maandag(d), 6)))}` : `<span class="wkchip">Wk ${weeknr(d)}</span> ${esc(langeDatum(d).replace(/ \d{4}$/, '').replace(/^./, c => c.toUpperCase()))}${isToday ? ' <span>vandaag</span>' : d === addDays(vandaag(), 1) ? ' <span>morgen</span>' : ''}`}</div><button class="btn" data-act="dag" data-n="1" aria-label="${ui.week ? 'Volgende week' : 'Volgende dag'}">▶</button></div>
+        <div class="wknav"><button class="btn" data-act="dag" data-n="-1" aria-label="${ui.week ? 'Vorige week' : 'Vorige dag'}">◀</button><div class="wklbl dagl pbdag">${datumLabelHTML(d, ui.week, d === vandaag() ? 'vandaag' : d === addDays(vandaag(), 1) ? 'morgen' : '')}</div><button class="btn" data-act="dag" data-n="1" aria-label="${ui.week ? 'Volgende week' : 'Volgende dag'}">▶</button></div>
         <button class="btn sm" data-act="vandaag" ${isToday ? 'disabled' : ''}>Vandaag</button><button class="btn sm" data-act="morgen" ${d === addDays(vandaag(), 1) ? 'disabled' : ''}>Morgen</button>
         <label class="datumkies" title="Kies een datum"><span class="sr">Kies datum</span><input type="date" id="datumkies" value="${d}" aria-label="Kies datum"></label>
         ${d < vandaag() ? '<span class="pastchip">Verleden · alleen inzien</span>' : ''}
@@ -1798,6 +1835,7 @@
     if (g2) { g2.scrollLeft = sl != null ? sl : (ui.week ? 0 : Math.max(0, (6 - PBA()) * HW() - 10)); if (st != null) g2.scrollTop = st; }
     const p2 = ctx.container.querySelector('.pool-list'); if (p2) p2.scrollTop = pst;
     memoPlaats();
+    vasteDatumBreedte();
     if (id) { const n = document.getElementById(id); if (n) { n.focus({ preventScroll: true }); try { if (n.setSelectionRange) n.setSelectionRange(n.value.length, n.value.length); } catch { /* geen selectie */ } } }
     if (ui.snel) {
       // na opslaan kan een klus (oude API) een nieuw id hebben: zoek dan dezelfde werkopdracht op dezelfde dag
@@ -2381,6 +2419,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());

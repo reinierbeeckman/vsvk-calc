@@ -413,3 +413,12 @@ test('bediener: inhuur kan een materieelstuk bedienen en wordt losgekoppeld als 
   assert.equal(m.inhuurWeg(job, { datum: '2026-12-01' }, 'h1'), '');
   assert.equal(job.materieelInzetten[0].inhuurmedewerkerId, null);
 });
+
+test('datumknop: alle teksten van het jaar zijn bekend, zodat de breedte vast kan staan', () => {
+  const dagen = m.datumLabels(2026, false), weken = m.datumLabels(2026, true);
+  assert.equal(dagen.length, 365 * 3, 'elke dag zonder toevoeging, met "vandaag" en met "morgen"');
+  assert.ok(dagen.includes(m.datumLabelHTML('2026-09-17', false, 'vandaag')));
+  assert.match(m.datumLabelHTML('2026-12-07', false, 'morgen'), /Wk 50<\/span> Maandag 7 december <span>morgen<\/span>/);
+  assert.ok(weken.length >= 52 && weken.length <= 54);
+  assert.match(m.datumLabelHTML('2026-12-09', true), /Wk 50/);
+});
