@@ -2102,7 +2102,8 @@
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }
-      if (ui.snel && !(e.target.closest && e.target.closest('#snelkaart,.blok'))) sluitSnel();
+      // klikken in de lijst links (zoeken, filteren, kaarten) laat de snelkaart open: zo kun je doorwerken
+      if (ui.snel && !(e.target.closest && e.target.closest('#snelkaart,.blok,.pool'))) sluitSnel();
     });
     container.addEventListener('input', e => {
       const t = e.target;
