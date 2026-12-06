@@ -795,3 +795,34 @@ alter table klus_materieelinzet add column if not exists behoefte varchar(300);
 -- Een materieelstuk kan ook door een inhuurmedewerker worden bediend.
 alter table klus_materieelinzet add column if not exists inhuurmedewerker_id uuid references inhuurmedewerkers(id) on delete set null;
 create index if not exists ix_klus_materieelinzet_inhuur on klus_materieelinzet(inhuurmedewerker_id) where inhuurmedewerker_id is not null;
+
+-- Tariefafspraken voor materieel: vastgelegd per categorie (bijv. Bakwagen per uur, per kilometer),
+-- per materieelstuk gekoppeld met één afspraak als standaard. Vervangt materieel_prijs (uur/dag/week-velden).
+create table if not exists materieel_tarieven (
+  id uuid primary key default gen_random_uuid(),
+  materieelcategorie_id uuid not null references materieelcategorie(id) on delete restrict,
+  code varchar(50),
+  omschrijving varchar(200) not null,
+  eenheid varchar(20) not null,
+  prijs numeric(10,2),
+  geldig_vanaf date,
+  actief boolean not null default true,
+  version bigint not null default 1,
+  gewijzigd_op timestamptz not null default now(),
+  gewijzigd_door text,
+  constraint ck_materieel_tarieven_omschrijving check (btrim(omschrijving) <> ''),
+  constraint ck_materieel_tarieven_eenheid check (eenheid in ('uur', 'dag', 'week', 'kilometer', 'stuk')),
+  constraint ck_materieel_tarieven_prijs check (prijs is null or prijs between 0 and 100000)
+);
+create unique index if not exists uq_materieel_tarieven_code on materieel_tarieven (lower(code)) where code is not null;
+create index if not exists ix_materieel_tarieven_categorie on materieel_tarieven (materieelcategorie_id);
+create table if not exists materieel_tarief_koppeling (
+  materieel_id uuid not null references materieel(id) on delete cascade,
+  tarief_id uuid not null references materieel_tarieven(id) on delete cascade,
+  standaard boolean not null default false,
+  constraint materieel_tarief_koppeling_pkey primary key (materieel_id, tarief_id)
+);
+create unique index if not exists uq_materieel_tarief_standaard on materieel_tarief_koppeling (materieel_id) where standaard;
+create index if not exists ix_materieel_tarief_koppeling_tarief on materieel_tarief_koppeling (tarief_id);
+-- versie van de koppelingen per stuk (If-Match), los van de versie van de materieelgegevens
+alter table materieel add column if not exists tarieven_version bigint not null default 1;

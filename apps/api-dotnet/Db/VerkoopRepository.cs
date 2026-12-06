@@ -58,13 +58,17 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
 
     var materieel = new List<VerkoopMaterieelDto>();
     await using (var command = new NpgsqlCommand("""
-      select m.id, m.kenteken, m.omschrijving, coalesce(p.per, 'dag'), p.uurprijs, p.dagprijs, p.weekprijs
-      from materieel m left join materieel_prijs p on p.materieel_id = m.id
+      select m.id, m.kenteken, m.omschrijving, coalesce(t.eenheid, 'dag'),
+             case when t.eenheid = 'uur' then t.prijs end, case when t.eenheid = 'dag' then t.prijs end,
+             case when t.eenheid = 'week' then t.prijs end, t.prijs, t.omschrijving
+      from materieel m
+      left join materieel_tarief_koppeling k on k.materieel_id = m.id and k.standaard
+      left join materieel_tarieven t on t.id = k.tarief_id and t.actief
       """, connection))
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken))
         materieel.Add(new(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-          reader.GetString(3), Dec(reader, 4), Dec(reader, 5), Dec(reader, 6)));
+          reader.GetString(3), Dec(reader, 4), Dec(reader, 5), Dec(reader, 6), Dec(reader, 7), reader.IsDBNull(8) ? null : reader.GetString(8)));
 
     var tarieven = new Dictionary<Guid, List<VerkoopInhuurTariefDto>>();
     await using (var command = new NpgsqlCommand("select inhuurmedewerker_id, functie_id, prijs from inhuurmedewerker_tarieven", connection))

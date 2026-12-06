@@ -985,8 +985,9 @@
         const standaard = kop ? kop.vMin : Math.max(240, Math.ceil(duur / 15) * 15), min = ov != null && ov !== '' ? +ov : standaard; let prijs = 0, aantal = 0, eenheid = per, noot = '';
         if (per === 'uur') { prijs = getal(m.uurprijs); aantal = min / 60; eenheid = 'uur'; }
         else if (per === 'dag') { prijs = getal(m.dagprijs); aantal = 1; }
+        else if (per !== 'week') { prijs = getal(m.prijs); aantal = 0; eenheid = per; if (regie) waar.push(`${m.code || m.naam || x.materieel}: standaardafspraak is per ${per}; dat kan Verkoop nog niet registreren — kies op de materieelkaart een afspraak per uur, dag of week als standaard`); }
         else { prijs = getal(m.weekprijs); const ma = maandag(g.datum), eerder = (wo.klussen || []).some(k2 => { const d2 = String(k2.datum || k2.startDatum || '').slice(0, 10); return d2 >= ma && d2 < g.datum && (k2.materieelInzetten || []).some(y => y.materieelId === x.materieelId); }); aantal = eerder ? 0 : 1; if (eerder) noot = 'valt onder het weektarief'; }
-        if (!prijs && regie) waar.push(`${m.code || m.naam || x.materieel}: geen ${per}prijs (vul in op de materieelkaart)`);
+        if (!prijs && regie && ['uur', 'dag', 'week'].includes(per)) waar.push(`${m.code || m.naam || x.materieel}: ${m.afspraak ? 'geen prijs bij de standaardafspraak' : 'geen standaard-tariefafspraak'} (kies of vul in op de materieelkaart)`);
         mat.push({ sl, klusId: j.id, matId: x.materieelId, code: m.code || '', naam: m.naam || x.materieel || '', per, min, aanp: ov != null && ov !== '', volgt: kop ? kop.naam : '', aantal, eenheid, prijs, noot, bedrag: r2(aantal * prijs) });
       }
     }

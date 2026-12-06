@@ -40,6 +40,7 @@ builder.Services.AddSingleton<PlanningInstellingenRepository>();
 builder.Services.AddSingleton<WerkbonRegistratieRepository>();
 builder.Services.AddSingleton<WerkbonInkoopRepository>();
 builder.Services.AddSingleton<VerkoopRepository>();
+builder.Services.AddSingleton<MaterieelTariefRepository>();
 builder.Services.AddSingleton<ProformaRepository>();
 builder.Services.AddSingleton<OrdernummerRepository>();
 builder.Services.AddSingleton<PlanbordMemoRepository>();

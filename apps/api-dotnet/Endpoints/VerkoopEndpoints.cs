@@ -124,6 +124,53 @@ public static class VerkoopEndpoints
     }).WithSummary("Prijzen van een machine opslaan met If-Match (If-None-Match: * = eerste keer)")
       .Produces<MaterieelPrijsDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
+    // Tariefafspraken: per categorie vastgelegd, per stuk gekoppeld met één standaard.
+    group.MapGet("/materieel/{id:guid}/tarieven", async (Guid id, ClaimsPrincipal user, HttpContext http,
+      MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!VsvkRoles.HasPlanningRecht(user, "l.materieel", PlanningNiveau.Bekijk)) return Results.Forbid();
+      var dto = await repository.TarievenAsync(id, cancellationToken);
+      if (dto is null) return Results.NotFound();
+      Etag(http, dto.Version);
+      return Results.Ok(dto);
+    }).WithSummary("Tariefafspraken van de categorie van een stuk, met koppeling en standaard voor dat stuk")
+      .Produces<MaterieelTarievenDto>(200).Produces(401).Produces(403).Produces(404);
+
+    group.MapPut("/materieel/{id:guid}/tarieven", async (Guid id, MaterieelTariefKoppelingWriteRequest request, ClaimsPrincipal user,
+      HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!VsvkRoles.HasPlanningRecht(user, "l.materieel", PlanningNiveau.Bewerk)) return Results.Forbid();
+      var precondition = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      return Uitslag(await repository.SaveKoppelingenAsync(id, precondition.Version!.Value, request, cancellationToken),
+        http, dto => dto.Version);
+    }).WithSummary("Welke afspraken voor een stuk gelden en welke de standaard is, opslaan met If-Match")
+      .Produces<MaterieelTarievenDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
+
+    group.MapPost("/materieelcategorieen/{id:guid}/tarieven", async (Guid id, MaterieelTariefWriteRequest request, ClaimsPrincipal user,
+      HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!VsvkRoles.HasPlanningRecht(user, "l.materieel", PlanningNiveau.Bewerk)) return Results.Forbid();
+      var result = await repository.CreateAsync(id, request, Actor(user), cancellationToken);
+      if (result.Status == VerkoopMutatie.BestaatAl) return Results.Conflict(result.Melding);
+      if (result.Status != VerkoopMutatie.Ok || result.Waarde is null) return Uitslag(result, http, dto => dto.Version);
+      Etag(http, result.Waarde.Version);
+      return Results.Created($"/api/planning/materieel-tarieven/{result.Waarde.Id}", result.Waarde);
+    }).WithSummary("Tariefafspraak toevoegen aan een materieelcategorie")
+      .Produces<MaterieelTariefDto>(201).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409);
+
+    group.MapPut("/materieel-tarieven/{id:guid}", async (Guid id, MaterieelTariefWriteRequest request, ClaimsPrincipal user,
+      HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!VsvkRoles.HasPlanningRecht(user, "l.materieel", PlanningNiveau.Bewerk)) return Results.Forbid();
+      var precondition = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      var result = await repository.UpdateAsync(id, precondition.Version!.Value, request, Actor(user), cancellationToken);
+      if (result.Status == VerkoopMutatie.BestaatAl) return Results.Conflict(result.Melding);
+      return Uitslag(result, http, dto => dto.Version);
+    }).WithSummary("Tariefafspraak wijzigen met If-Match (geldt voor alle gekoppelde stukken)")
+      .Produces<MaterieelTariefDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412).Produces(428);
+
     return app;
   }
 

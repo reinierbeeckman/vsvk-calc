@@ -4,7 +4,13 @@ public sealed record VerkoopFunctieDto(int Id, string Naam, decimal? Prijs, stri
 public sealed record VerkoopKlantTariefDto(int KlantId, int FunctieId, decimal Prijs);
 public sealed record VerkoopToeslagDto(string Id, string Naam, decimal Verkoop, decimal Zzp);
 public sealed record VerkoopMedewerkerDto(string Id, string Contract, decimal? Uurloon, int? FunctieId);
-public sealed record VerkoopMaterieelDto(Guid Id, string? Code, string? Naam, string Per, decimal? Uurprijs, decimal? Dagprijs, decimal? Weekprijs);
+/// <summary>
+/// Prijs van een machine voor Verkoop, uit de standaard-tariefafspraak van het stuk. Per = eenheid van die afspraak
+/// (uur, dag, week, kilometer, stuk); de prijs staat in het veld van die eenheid en altijd in Prijs.
+/// Zonder standaardafspraak: Per "dag" en geen prijzen.
+/// </summary>
+public sealed record VerkoopMaterieelDto(Guid Id, string? Code, string? Naam, string Per, decimal? Uurprijs, decimal? Dagprijs, decimal? Weekprijs,
+  decimal? Prijs = null, string? Afspraak = null);
 public sealed record VerkoopInhuurTariefDto(int FunctieId, decimal Prijs);
 /// <summary>Inhuurmedewerker; ZZP'ers (eigen bedrijf) hebben KvK en een inkooptarief per functie voor de self-bill.</summary>
 public sealed record VerkoopInhuurDto(Guid Id, string Naam, bool Zzp, string? Kvk, List<VerkoopInhuurTariefDto> Tarieven);
