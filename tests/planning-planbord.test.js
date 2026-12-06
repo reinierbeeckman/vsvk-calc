@@ -306,3 +306,42 @@ test('hoverkaart inhuur: vaardigheden en telefoon, anders het nummer van de leve
   assert.equal(m.hkIhHTML('onbekend'), '');
   m.data.ihPool = [];
 });
+
+test('inhuur vult een behoefte volledig als hij de functie bezit, anders met een aanduiding', () => {
+  m.data.ihPool = [
+    { id: 'h1', naam: 'Abdi M.', lev: 'TCN', functies: ['Verkeersregelaar', 'Grondwerker'] },
+    { id: 'h2', naam: 'Abby M.', lev: 'JDA', functies: ['Monteur E&M'] },
+    { id: 'h3', naam: 'Leeg', lev: 'WHA', functies: [] }
+  ];
+  const opdracht = {
+    id: 'w2', nummer: 'WO-2', klantId: 1, klant: 'Gemeente', kleur: '#000', korteWerkomschrijving: 'x', isOptie: false,
+    klussen: [{ id: 'k9', datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:00:00', benodigdeMedewerkers: 3,
+      behoeften: [{ aantal: 1, rol: 'Grondwerker', soort: 'mens' }, { aantal: 1, rol: 'Verkeersregelaar', soort: 'mens' }, { aantal: 1, rol: 'Voorman', soort: 'mens' }],
+      inzetten: [
+        { datum: '2026-12-01', inhuurmedewerkerId: 'h2', inhuurmedewerker: 'Abby M.' },
+        { datum: '2026-12-01', inhuurmedewerkerId: 'h1', inhuurmedewerker: 'Abdi M.' },
+        { datum: '2026-12-01', inhuurmedewerkerId: 'h3', inhuurmedewerker: 'Leeg' }],
+      materieelInzetten: [] }]
+  };
+  const [k] = m.maakKlussen([opdracht]);
+  const v = m.vulling(k);
+  const regels = v.mensen.map(x => ({ rol: x.line.rol, ids: [...x.ids], afw: [...x.afw] }));
+  // h1 heeft Grondwerker én Verkeersregelaar: volledige match op één van beide
+  const volledig = regels.filter(r => r.ids.includes('ext:h1'));
+  assert.equal(volledig.length, 1);
+  assert.equal(volledig[0].afw.length, 0);
+  // h2 en h3 hebben de gevraagde functies niet: ze vullen een plek, maar met aanduiding
+  for (const id of ['ext:h2', 'ext:h3']) {
+    const r = regels.find(x => x.ids.includes(id));
+    assert.ok(r, id + ' staat op een regel');
+    assert.ok(r.afw.includes(id), id + ' is gemarkeerd als afwijkend');
+  }
+  assert.equal(v.open, 0);
+  assert.equal(v.afwijkend, 2);
+  const regelH2 = v.mensen.find(x => x.ids.includes('ext:h2'));
+  assert.match(m.redenMw('ext:h2', regelH2.line, '2026-12-01'), /functies Monteur E&M, gevraagd: (Grondwerker|Verkeersregelaar|Voorman)/);
+  const regelH3 = v.mensen.find(x => x.ids.includes('ext:h3'));
+  assert.match(m.redenMw('ext:h3', regelH3.line, '2026-12-01'), /geen functies bekend \(inhuur\), gevraagd:/);
+  assert.match(m.redenMw('ext:h1', { rol: 'Grondwerker', skill: 'VCA' }, '2026-12-01'), /VCA niet bekend \(inhuur\)/);
+  m.data.ihPool = [];
+});

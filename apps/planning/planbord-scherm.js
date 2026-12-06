@@ -181,6 +181,11 @@
     const m = data.mw.find(x => x.id === id); if (!m) return false;
     return (!l.rol || gelijk(l.rol, m.functie)) && (!l.skill || (m.skills || []).some(s => gelijk(s.naam, l.skill) && (!s.geldigTot || s.geldigTot >= datum)));
   }
+  /* Inhuur: past alleen als de gevraagde functie in zijn functies (inhuurmedewerker_functies) staat; vaardigheden kennen we niet */
+  const ihFuncties = id => ((data.ihPool || []).find(x => x.id === id) || {}).functies || [];
+  function ihPast(id, l) {
+    return (!l.rol || ihFuncties(id).some(f => gelijk(f, l.rol))) && !l.skill;
+  }
   function matPast(id, l) {
     const t = data.mat.find(x => x.id === id); if (!t) return false;
     if (l.materieelId) return l.materieelId === id;
@@ -190,6 +195,12 @@
   }
   /* Waarom iemand of iets niet precies bij de regel past (zelfde tekst als het klusvenster). */
   function redenMw(id, l, datum) {
+    if (String(id).startsWith('ext:')) {
+      const fs = ihFuncties(String(id).slice(4)), r = [];
+      if (l.rol && !fs.some(f => gelijk(f, l.rol))) r.push(fs.length ? 'functies ' + fs.join(', ') + ', gevraagd: ' + l.rol : 'geen functies bekend (inhuur), gevraagd: ' + l.rol);
+      if (l.skill) r.push(l.skill + ' niet bekend (inhuur)');
+      return r.join('; ') || 'past niet precies';
+    }
     const m = data.mw.find(x => x.id === id), r = [];
     if (!m) return 'past niet precies';
     if (l.rol && !gelijk(l.rol, m.functie)) r.push(m.functie ? 'functie ' + m.functie + ', gevraagd: ' + l.rol : 'geen functie ingevuld, gevraagd: ' + l.rol);
@@ -211,10 +222,14 @@
     mres.slice().sort((a, b) => spec(b.line) - spec(a.line)).forEach(x => {
       for (const id of k.medewerkers) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; if (mwPast(id, x.line, k.datum)) { x.ids.push(id); used.add(id); } }
     });
-    mres.forEach(x => {
-      for (const id of k.medewerkers) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; x.ids.push(id); x.afw.push(id); used.add(id); }
+    // inhuur met de gevraagde functie (inhuurmedewerker_functies) is een volledige match
+    mres.slice().sort((a, b) => spec(b.line) - spec(a.line)).forEach(x => {
+      for (const ih of k.inhuur) { const id = 'ext:' + ih.id; if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; if (ihPast(ih.id, x.line)) { x.ids.push(id); used.add(id); } }
     });
-    k.inhuur.forEach(x => { const r = mres.find(r => r.ids.length < aantal(r.line) && (!r.line.rol || gelijk(r.line.rol, x.rol))) || mres.find(r => r.ids.length < aantal(r.line)); if (r) r.ids.push('ext:' + x.id); });
+    // wie daarna nog op de klus staat vult een open plek, met aanduiding dat de functie niet past
+    mres.forEach(x => {
+      for (const id of [...k.medewerkers, ...k.inhuur.map(ih => 'ext:' + ih.id)]) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; x.ids.push(id); x.afw.push(id); used.add(id); }
+    });
     const usedT = new Set(), tres = mats.map(line => ({ line, ids: [], afw: [] }));
     // stukken waar al een medewerker aan hangt eerst toewijzen: wat nog los staat (meestal het laatst gesleepte) wordt de overcapaciteit
     const matVolg = k.materieel.filter(y => y.mw).concat(k.materieel.filter(y => !y.mw));
@@ -2282,6 +2297,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, data }
   };
 }());
