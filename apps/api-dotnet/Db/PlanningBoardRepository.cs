@@ -406,7 +406,7 @@ public sealed class PlanningBoardRepository(
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(candidate => candidate.Id == item.Id)
       .Select(candidate => new PlanningSubcontractorListDto(
         candidate.Id, candidate.LeverancierId, candidate.Leverancier.Bedrijfsnaam, candidate.Naam,
-        candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version))
+        candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version, null))
       .SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
@@ -471,7 +471,7 @@ public sealed class PlanningBoardRepository(
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Id == id)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
-        item.Telefoon, item.Email, item.Actief, item.Version)).SingleAsync(cancellationToken);
+        item.Telefoon, item.Email, item.Actief, item.Version, null)).SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
 
