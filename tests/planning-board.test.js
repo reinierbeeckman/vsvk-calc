@@ -305,3 +305,27 @@ test('zonder bewerkrecht geen toevoegen en geen slepen', async () => {
   assert.ok(card.classList.contains('readonly'));
   assert.equal(container.querySelectorAll('.board-day-drop').length, 0);
 });
+
+test('planbord: planninglade filtert mensen op intern, extern of alles en onthoudt de keuze', async () => {
+  const { container, openBoard, context } = setup({ mode: 'board' });
+  await openBoard();
+  const names = () => container.querySelectorAll('.board-dock-card').map(node => node.children[0].textContent);
+  const filter = () => byLabel(container, 'Toon medewerkers');
+  assert.ok(filter(), 'mensenfilter ontbreekt');
+  assert.equal(filter().tagName, 'SELECT');
+  assert.deepEqual(filter().children.map(node => node.value), ['all', 'internal', 'external']);
+  assert.equal(filter().value, 'all');
+  assert.deepEqual(names(), ['Jan de Vries', 'Sanne Jansen', 'Henk Post']);
+
+  filter().value = 'external'; filter().dispatch('change');
+  assert.deepEqual(names(), ['Henk Post']);
+  assert.equal(context.window.localStorage.getItem('vsvk-pbmensen'), '"external"');
+
+  filter().value = 'internal'; filter().dispatch('change');
+  assert.deepEqual(names(), ['Jan de Vries', 'Sanne Jansen']);
+
+  byText(container, 'Materieel').click();
+  assert.equal(filter(), undefined, 'mensenfilter hoort alleen bij het tabblad Mensen');
+  byText(container, 'Mensen').click();
+  assert.equal(filter().value, 'internal', 'keuze blijft staan na wisselen van tabblad');
+});

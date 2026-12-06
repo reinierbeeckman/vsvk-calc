@@ -23,6 +23,7 @@
     container: null, request: null, canEdit: false,
     view: 'werkopdrachten', date: monday(new Date()), zoom: store.get('tlzoom', 'week') === 'month' ? 'month' : 'week',
     query: '', filter: 'all', expanded: new Set(store.get('tlopen', [])), dockTab: 'people',
+    peopleFilter: ['all', 'internal', 'external'].includes(store.get('pbmensen', 'all')) ? store.get('pbmensen', 'all') : 'all',
     picked: null, dragging: null, busy: false, loading: false, loadSequence: 0,
     orders: [], details: new Map(), refs: null
   };
@@ -404,6 +405,7 @@
     for (const [key, label] of [['people', 'Mensen'], ['equipment', 'Materieel'], ['customers', 'Klanten'], ['stock', 'Voorraad']])
       tabs.append(btn(label, 'board-dock-tab' + (state.dockTab === key ? ' active' : ''), () => { state.dockTab = key; state.picked = null; render(); }));
     const search = el('input'); search.type = 'search'; search.placeholder = 'Zoeken…'; search.setAttribute('aria-label', 'Zoek in planninglade');
+    const searchRow = el('div', 'board-dock-search');
     const list = el('div', 'board-dock-list');
     const fill = () => {
       const query = search.value.trim().toLocaleLowerCase('nl');
@@ -413,12 +415,25 @@
         list.append(dockCard(item));
       if (!list.children.length) list.append(el('div', 'empty', state.dockTab === 'stock' ? 'Werkvoorraad is nog niet beschikbaar.' : 'Niets gevonden.'));
     };
-    search.addEventListener('input', fill); fill();
+    search.addEventListener('input', fill);
+    if (state.dockTab === 'people') {
+      const peopleFilter = el('select'); peopleFilter.setAttribute('aria-label', 'Toon medewerkers');
+      for (const [value, label] of [['all', 'Alles'], ['internal', 'Intern'], ['external', 'Extern']]) {
+        const option = el('option', '', label); option.value = value; peopleFilter.append(option);
+      }
+      peopleFilter.value = state.peopleFilter;
+      peopleFilter.addEventListener('change', () => {
+        state.peopleFilter = peopleFilter.value; store.set('pbmensen', state.peopleFilter);
+        state.picked = null; fill();
+      });
+      searchRow.append(peopleFilter);
+    }
+    searchRow.append(search); fill();
     const hint = !state.canEdit ? 'Alleen bekijken: inplannen is niet toegestaan.'
       : state.dockTab === 'stock' ? 'Klik op een opdracht om een datum te kiezen.'
       : state.dockTab === 'customers' ? 'Klantgegevens ter info.'
       : 'Sleep naar een werkdag, of tik op een kaart en daarna op een dag.';
-    aside.append(head, tabs, search, el('small', 'hint', hint), list);
+    aside.append(head, tabs, searchRow, el('small', 'hint', hint), list);
     return aside;
   }
 
@@ -432,12 +447,14 @@
     };
     if (state.dockTab === 'people') {
       const functions = new Map((refs.employees || []).map(item => [item.id, item.functie]));
+      const internal = state.peopleFilter === 'external' ? [] : refs.board?.medewerkers || [];
+      const external = state.peopleFilter === 'internal' ? [] : refs.board?.inhuurmedewerkers || [];
       return [
-        ...(refs.board?.medewerkers || []).map(item => ({
+        ...internal.map(item => ({
           kind: 'employee', key: item.id, title: item.naam,
           functie: functions.get(item.id) || '', sub: (functions.get(item.id) || 'Eigen medewerker') + ' · ' + planned(item.id) + '/5 dagen ingepland'
         })),
-        ...(refs.board?.inhuurmedewerkers || []).map(item => ({
+        ...external.map(item => ({
           kind: 'subcontractor', key: item.id, title: item.naam, functie: item.functie || '',
           sub: 'Inhuur · ' + item.leverancier + ' · ' + planned(item.id) + '/5 dagen ingepland'
         }))
