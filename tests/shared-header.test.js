@@ -7,7 +7,9 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const headerScript = fs.readFileSync(path.join(root, 'apps/shared/header.js'), 'utf8');
 
-function renderHeader({ application, external = false, response } = {}) {
+function renderHeader({ application, external = false, response, opslag = new Map() } = {}) {
+  const classes = new Set();
+  const breed = { attributes: {}, events: {}, textContent: '', setAttribute(key, value) { this.attributes[key] = value; }, addEventListener(name, cb) { this.events[name] = cb; } };
   const name = {};
   const roles = {};
   const account = { hidden: true };
@@ -26,15 +28,16 @@ function renderHeader({ application, external = false, response } = {}) {
     querySelector(selector) {
       if (selector === '.brand span') return title;
       if (selector.startsWith('[data-application-link=')) return active;
-      return { '.account-name': name, '.account-roles': roles, '.account': account, '.bar': bar, '.wrap': wrap }[selector];
+      return { '.account-name': name, '.account-roles': roles, '.account': account, '.bar': bar, '.wrap': wrap, '.account-breed': breed }[selector];
     }
   };
   let fetchCount = 0;
-  const window = {};
-  const document = { currentScript: { previousElementSibling: holder }, createElement: () => header };
+  const window = { localStorage: { getItem: key => opslag.has(key) ? opslag.get(key) : null, setItem: (key, value) => opslag.set(key, String(value)) }, dispatchEvent() {} };
+  const documentElement = { classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name), contains: name => classes.has(name) } };
+  const document = { currentScript: { previousElementSibling: holder }, createElement: () => header, documentElement };
   const fetch = async () => { fetchCount++; return response || { ok: false }; };
-  vm.runInNewContext(headerScript, { window, document, fetch, Set });
-  return { window, holder, title, active, account, name, roles, navigation, totals, bar, wrap, fetchCount: () => fetchCount };
+  vm.runInNewContext(headerScript, { window, document, fetch, Set, String, Event: class { constructor(type) { this.type = type; } } });
+  return { breed, classes, opslag, window, holder, title, active, account, name, roles, navigation, totals, bar, wrap, fetchCount: () => fetchCount };
 }
 
 test('planning toont de ingelogde gebruiker en de actieve applicatie', async () => {
@@ -98,4 +101,28 @@ test('lijstregels gebruiken een gedeelde hoverkleur in lichte en donkere modus',
   assert.match(layout, /prefers-color-scheme:dark[\s\S]*--list-row-hover:/);
   assert.match(layout, /:root\[data-theme="dark"\]\{[^}]*--list-row-hover:/);
   assert.match(layout, /table:not\(\.price\):not\(\.plan\)\s*>\s*tbody\s*>\s*tr:not\(\.confirm-row\):hover\s*>\s*td\{background:var\(--list-row-hover\)\}/);
+});
+
+test('breedvullend: knop wisselt heen en weer, standaard uit, en onthoudt de keuze per gebruiker', () => {
+  const opslag = new Map();
+  const view = renderHeader({ application: 'planning', external: true, opslag });
+  assert.equal(view.classes.has('vsvk-breed'), false, 'standaard de huidige weergave');
+  assert.equal(view.breed.attributes['aria-pressed'], 'false');
+  view.window.VsvkHeader.setAccount('Jan', ['planning']);
+  view.breed.events.click();
+  assert.equal(view.classes.has('vsvk-breed'), true);
+  assert.equal(view.breed.attributes['aria-pressed'], 'true');
+  assert.match(view.breed.textContent, /Standaard breedte/);
+  assert.equal(opslag.get('vsvk-breed:jan'), '1');
+  view.breed.events.click();
+  assert.equal(view.classes.has('vsvk-breed'), false);
+  assert.match(view.breed.textContent, /Breedvullend/);
+  view.breed.events.click();
+
+  // zelfde gebruiker later: meteen breedvullend (ook vóór het inloggen bekend is)
+  const terug = renderHeader({ application: 'planning', external: true, opslag });
+  assert.equal(terug.classes.has('vsvk-breed'), true);
+  // andere gebruiker: eigen keuze, standaard uit
+  terug.window.VsvkHeader.setAccount('piet', ['planning']);
+  assert.equal(terug.classes.has('vsvk-breed'), false);
 });

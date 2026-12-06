@@ -37,6 +37,11 @@ header.top .account-meta{display:grid;gap:1px;max-width:220px;min-width:0}
 header.top .account-name{font-weight:700;overflow-wrap:anywhere}
 header.top .account-roles{color:var(--head-muted);font-size:11px;line-height:1.2;overflow-wrap:anywhere}
 header.top .account-logout-form{margin:0}
+header.top .account-acties{display:grid;gap:4px;justify-items:stretch}
+header.top .account-breed{font:700 10px var(--f-body);letter-spacing:.04em;text-transform:uppercase;padding:3px 7px;border:1px solid var(--header-line);background:transparent;color:var(--head-muted);cursor:pointer;white-space:nowrap}
+header.top .account-breed:hover,header.top .account-breed[aria-pressed="true"]{border-color:var(--head-ink);color:var(--head-ink)}
+/* breedvullende weergave (knop onder Uitloggen) */
+html.vsvk-breed .wrap{max-width:none}
 header.top .account-logout{font:700 11px var(--f-body);letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border:2px solid var(--head-ink);background:transparent;color:var(--head-ink);cursor:pointer}
 header.top .account-logout:hover{background:var(--head-ink);color:var(--head)}
 header.top nav.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
