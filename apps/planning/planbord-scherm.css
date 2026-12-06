@@ -775,3 +775,10 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .blok.rzbezig .arc{display:none}
 #planbord-scherm .blok > b,#planbord-scherm .blok > small{position:relative;z-index:1}
 #planbord-scherm .blok .tags{z-index:1}
+/* mensenlijst: keuze intern / extern / alles en ingehuurde krachten */
+#planbord-scherm .pool-search #poolsoort{width:100%;font:600 12px var(--f-body);padding:5px 6px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+#planbord-scherm .pi.pih{gap:0;padding:5px 8px 5px 10px;border-left:3px solid var(--muted)}
+#planbord-scherm .pi.pih b{font-weight:700;color:var(--ink)}
+#planbord-scherm .pi.pih.busy b{font-weight:400;color:var(--muted)}
+#planbord-scherm .pi.pih .ihcode{font:700 9.5px var(--f-mono);padding:0 3px;margin-right:3px;border:1px solid var(--muted);color:var(--muted)}
+#planbord-scherm .pi.pih small.load{white-space:normal}

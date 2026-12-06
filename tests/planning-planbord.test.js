@@ -257,3 +257,20 @@ test('overzicht: taken en signalen per groep zoals het prototype, uit de API-geg
   assert.deepEqual(plain(res.dagen), [{ datum: D, klussen: 2, mensen: 2 }]);
   assert.ok(vraag.some(u => u.startsWith('/api/planning/overzicht/signalen?van=' + D)));
 });
+
+test('mensenlijst: filter op intern, extern of alles', () => {
+  const mw = [{ id: 'm1', naam: 'Jan' }], inhuur = [{ id: 'h1', naam: 'Henk', lev: 'Inhuur Oost' }];
+  const ids = soort => { const r = m.mensenPool(soort, mw, inhuur); return [...r.intern, ...r.extern].map(x => x.id); };
+  assert.deepEqual(plain(ids('alles')), ['m1', 'h1']);
+  assert.deepEqual(plain(ids('intern')), ['m1']);
+  assert.deepEqual(plain(ids('extern')), ['h1']);
+  assert.deepEqual(plain(ids('onzin')), ['m1', 'h1'], 'onbekende keuze valt terug op alles');
+});
+
+test('inhuurmedewerker op een klus slepen maakt een inzet met inhuurmedewerkerId', () => {
+  const job = { datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:30:00', inzetten: [] };
+  assert.equal(m.inhuurInzet(job, { datum: '2026-12-01' }, 'h1'), '');
+  assert.deepEqual(plain(job.inzetten), [{ datum: '2026-12-01', medewerkerId: null, inhuurmedewerkerId: 'h1', startTijd: '07:00:00', eindTijd: '15:30:00', werkbon: null }]);
+  assert.match(m.inhuurInzet(job, { datum: '2026-12-01' }, 'h1'), /staat al op deze klus/);
+  assert.equal(job.inzetten.length, 1);
+});
