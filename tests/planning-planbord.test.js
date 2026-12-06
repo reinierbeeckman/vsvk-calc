@@ -274,3 +274,9 @@ test('inhuurmedewerker op een klus slepen maakt een inzet met inhuurmedewerkerId
   assert.match(m.inhuurInzet(job, { datum: '2026-12-01' }, 'h1'), /staat al op deze klus/);
   assert.equal(job.inzetten.length, 1);
 });
+
+test('planbord: inhuurregels tonen de inhuurlijst plus wie al op een klus staat, zonder dubbelen', () => {
+  const ihPool = [{ id: 'h2', naam: 'Piet', lev: 'B' }, { id: 'h1', naam: 'Henk', lev: 'A' }];
+  const klussen = [{ inhuur: [{ id: 'h1', naam: 'Henk', lev: 'A' }, { id: 'h9', naam: 'Oud', lev: 'C' }] }];
+  assert.deepEqual(plain(m.inhuurRijen(ihPool, klussen).map(x => x.id)), ['h1', 'h9', 'h2']);
+});

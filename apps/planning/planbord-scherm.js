@@ -129,6 +129,12 @@
     const keuze = ['intern', 'extern'].includes(soort) ? soort : 'alles';
     return { intern: keuze === 'extern' ? [] : mw || [], extern: keuze === 'intern' ? [] : inhuur || [] };
   }
+  /* Inhuurregels op het bord: de actieve inhuurlijst plus wie al op een klus staat (ook als die niet meer actief is) */
+  function inhuurRijen(ihPool, klussen) {
+    const map = new Map((ihPool || []).map(x => [x.id, x]));
+    (klussen || []).forEach(k => (k.inhuur || []).forEach(x => { if (!map.has(x.id)) map.set(x.id, { id: x.id, naam: x.naam || 'Inhuur', functie: x.rol || '', lev: x.lev || '' }); }));
+    return [...map.values()].sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
+  }
   /* Ingehuurde kracht op een klus: inzet met inhuurmedewerkerId; '' = gelukt, anders de reden */
   function inhuurInzet(job, k, ihId) {
     job.inzetten = job.inzetten || [];
@@ -911,7 +917,11 @@
     const toon = ui.toon, dicht = ui.max ? { ...ui.dicht, [ui.max]: false } : ui.dicht, toonSect = k => !ui.max || ui.max === k;
     const heeftKlus = (id, mat) => st.some(k => mat ? k.materieel.some(x => x.id === id) : k.medewerkers.includes(id));
     const zichtbaar = (id, mat) => toon === 'alle' || (toon === 'bezet' ? heeftKlus(id, mat) : !heeftKlus(id, mat));
-    const mwsZ = mws.filter(m => zichtbaar(m.id, false)), matsZ = mats.filter(t => zichtbaar(t.id, true));
+    const soortP = mensenPool(ui.mensen, mws, inhuurRijen(data.ihPool, st));
+    const mwsZ = soortP.intern.filter(m => zichtbaar(m.id, false)), matsZ = mats.filter(t => zichtbaar(t.id, true));
+    const ihOp = id => st.filter(k => k.inhuur.some(x => x.id === id));
+    const ihZ = soortP.extern.filter(x => toon === 'alle' || (toon === 'bezet' ? ihOp(x.id).length : !ihOp(x.id).length));
+    const mensTot = soortP.intern.length + soortP.extern.length;
     const rows = dicht.mw ? '' : mwsZ.map(m => {
       const mine = st.filter(k => k.medewerkers.includes(m.id)).map(k => kVoor(k, m.id)), L = lanes(mine);
       const u = mine.reduce((s, k) => s + Math.min(24, k.start + k.duur) - Math.max(0, k.start), 0), stand = mwStand(m, d);
@@ -927,9 +937,11 @@
       return `<div class="grow"><div class="rh klik ${stand.cls === 'st-gepland' ? 'busy' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(t.naam)}${t.type ? ' · ' + esc(t.type) : ''} · ${esc(stand.txt)} · sleep op een klus"><b>${esc(t.naam)}</b><small>${matCat(t) ? `<span class="rhcat">${esc(matCat(t))}</span> · ` : ''}<span class="rhst ${stand.cls}">${esc(stand.txt)}</span></small></div>
         <div class="track mat" style="--lanes:${L.n}">${nowL}${afwBands(t.id, d)}${mine.map(k => `<div class="blok matb ${matPair.has(t.id) ? 'conflict' : ''}" data-open="${esc(k.id)}" data-drag="matblok" data-id="${esc(k.id)}" data-t="${esc(t.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * MLN())}" title="${esc(k.klant + ' · ' + tijdD(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur))}"><b>${esc(k.klant)}</b></div>`).join('')}</div></div>`;
     }).join('');
-    const ihItems = []; st.forEach(k => k.inhuur.forEach(x => ihItems.push({ k, x })));
-    const ihMens = dicht.mw || !ihItems.length ? '' : `<div class="grow ihkopregel"><div class="rh"><b>Inhuur personeel</b><small><span>${ihItems.length} ${ihItems.length === 1 ? 'kracht' : 'krachten'} ingehuurd</span></small></div><div class="track"></div></div>` + ihItems.map(({ k, x }) =>
-      `<div class="grow"><div class="rh"><b><span class="num ihcode">INH</span> ${esc(x.naam)}</b><small><span>${esc([x.rol, x.lev].filter(Boolean).join(' · '))}</span></small></div><div class="track" style="--lanes:1">${nowL}<div class="blok ihblok" data-open="${esc(k.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4)}" title="${esc(k.klant)}"><b>${esc(k.klant)}</b><small>${tijdD(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</small><div class="tags"><span class="ihtag">INH</span></div></div></div></div>`).join('');
+    const ihMens = dicht.mw ? '' : ihZ.map(x => {
+      const mine = ihOp(x.id), L = lanes(mine);
+      const txt = mine.length ? 'Gepland: ' + mine.slice().sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
+      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · inhuur${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b><span class="num ihcode">INH</span> ${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" style="--lanes:${L.n}">${nowL}${mine.map(k => `<div class="blok ihblok" data-open="${esc(k.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * LN())}" title="${esc(k.klant)}"><b>${esc(k.klant)}</b><small>${tijdD(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</small><div class="tags"><span class="ihtag">INH</span></div></div>`).join('')}</div></div>`;
+    }).join('');
     const artMap = new Map(); st.forEach(k => (k.order.materialen || []).forEach(x => { const key = x.artikelId || ('vrij:' + (x.omschrijving || '')); if (!artMap.has(key)) artMap.set(key, { x, ks: [] }); if (!artMap.get(key).ks.some(o => o.k.id === k.id)) artMap.get(key).ks.push({ k, n: +x.aantal || 0 }); }));
     const artNaam = r => { const a = data.artikelen.find(z => z.id === r.x.artikelId); return a ? a.naam : (r.x.omschrijving || 'Materiaal'); };
     const artEh = r => { const a = data.artikelen.find(z => z.id === r.x.artikelId); return a ? a.eenheid : (r.x.eenheid || ''); };
@@ -949,7 +961,8 @@
       return `<div class="grow ovz ${opt ? 'ovzoptie' : ''}"><div class="rh klik" data-open="${esc(k.id)}" title="${esc([opt ? optieTekst(kk) : '', kk.order.nummer, kk.klant, kopVan(kk), kk.medewerkers.map(mwNaam).join(', ')].filter(Boolean).join(' · '))}"><b>${kk.order.nummer ? `<span class="wonr">${esc(kk.order.nummer)}</span> ` : ''}${esc(kk.klant)}</b><small><span class="${okM ? 'ok' : 'mis'}">${mwN}/${mNod} mensen</span>${tNod || mtN ? ` · <span class="${okT ? 'ok' : 'mis'}">${mtN}/${tNod} materieel</span>` : ''}${k._vervolg ? ' · vervolg nacht' : ''}</small></div>
         <div class="track ovzt" data-mw="_ovz" style="--lanes:1">${nowL}${blokHTML(kHoofd(k), '_none', 0, false, matC.has(k.id), matPair)}</div></div>`;
     }).join('');
-    const sectKop = (key, label, n, totaal, cls) => `<div class="sectrij" style="display:flex;align-items:stretch;width:calc(var(--namew) + var(--hw) * var(--uren,24))"><button type="button" class="sect sectknop ${cls || ''}" style="flex:1;width:auto" data-act="pbdicht" data-k="${key}" aria-expanded="${!dicht[key]}"><span class="st"><i class="pijl">${dicht[key] ? '▸' : '▾'}</i>${label}<em>${n}${totaal != null && totaal !== n ? ' van ' + totaal : ''}</em></span></button><button type="button" class="btn ghost sm sectmax" style="position:sticky;right:0;flex:none;border-radius:0;border-width:0 0 1px 1px;background:var(--surface-2)" data-act="pbmax" data-k="${key}" aria-pressed="${ui.max === key}" title="${ui.max === key ? 'Terug naar alle onderdelen' : label + ' maximaliseren: alleen dit onderdeel, zo groot mogelijk'}" aria-label="${ui.max === key ? 'Herstellen' : label + ' maximaliseren'}">${ui.max === key ? '⤡ Herstellen' : '⤢'}</button></div>`;
+    const soortKnoppen = `<div class="mwsoort" role="group" aria-label="Welke medewerkers tonen">${[['intern', 'Intern'], ['extern', 'Inhuur'], ['alles', 'Alles']].map(([k, l]) => `<button type="button" data-act="pbmensen" data-v="${k}" aria-pressed="${(['intern', 'extern'].includes(ui.mensen) ? ui.mensen : 'alles') === k}">${l}</button>`).join('')}</div>`;
+    const sectKop = (key, label, n, totaal, cls) => `<div class="sectrij" style="display:flex;align-items:stretch;width:calc(var(--namew) + var(--hw) * var(--uren,24))"><button type="button" class="sect sectknop ${cls || ''}" style="flex:1;width:auto" data-act="pbdicht" data-k="${key}" aria-expanded="${!dicht[key]}"><span class="st"><i class="pijl">${dicht[key] ? '▸' : '▾'}</i>${label}<em>${n}${totaal != null && totaal !== n ? ' van ' + totaal : ''}</em></span></button>${key === 'mw' ? '<div class="sectrechts">' + soortKnoppen : ''}<button type="button" class="btn ghost sm sectmax" style="position:sticky;right:0;flex:none;border-radius:0;border-width:0 0 1px 1px;background:var(--surface-2)" data-act="pbmax" data-k="${key}" aria-pressed="${ui.max === key}" title="${ui.max === key ? 'Terug naar alle onderdelen' : label + ' maximaliseren: alleen dit onderdeel, zo groot mogelijk'}" aria-label="${ui.max === key ? 'Herstellen' : label + ' maximaliseren'}">${ui.max === key ? '⤡ Herstellen' : '⤢'}</button>${key === 'mw' ? '</div>' : ''}</div>`;
     return { ks, ingezet, mws, nConf, openTot, nWb, totUren, isToday, html: `<div class="gridscroll ${ui.max ? 'gridmax' : ''}" id="gridscroll" ${ui.max ? 'style="max-height:calc(100vh - 150px)"' : ''}>
         <div class="grid ${ui.nacht ? 'pbnacht' : ''}" style="--uren:${PBN()};--mid:${24 - PBA()}">
           <div class="grow hdr"><div class="rh"><div class="toon" role="group" aria-label="Welke rijen tonen">${[['alle', 'Alle'], ['bezet', 'Ingepland'], ['vrij', 'Beschikbaar']].map(([k, l]) => `<button type="button" data-act="pbtoon" data-v="${k}" aria-pressed="${toon === k}">${l}</button>`).join('')}</div></div><div class="hours">${hours}</div></div>
@@ -957,9 +970,8 @@
           ${dicht.ovz ? '' : (ovzRows || `<div class="empty">${los.length ? 'Alle opdrachten van deze dag staan nog bij Te plannen.' : 'Nog geen opdrachten op deze dag. Maak een werkopdracht of sleep een klant naar het bord.'}</div>`)}` : ''}
           ${toonSect('los') ? `          ${sectKop('los', 'Te plannen', los.length, null, los.length ? 'teb' : '')}
           ${dicht.los ? '' : (losRow || `<div class="grow"><div class="rh"><b class="okt">Alles is gepland</b><small><span>Sleep een klant hierheen voor een nieuwe opdracht</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:1">${nowL}</div></div>`)}` : ''}
-          ${toonSect('mw') ? `          ${sectKop('mw', 'Medewerkers', mwsZ.length, mws.length)}
-          ${dicht.mw ? '' : (rows || `<div class="empty">${mws.length ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : 'Nog geen actieve medewerkers. Voeg ze toe onder Lijsten.'}</div>`)}
-          ${dicht.mw ? '' : ihMens}` : ''}
+          ${toonSect('mw') ? `          ${sectKop('mw', 'Medewerkers', mwsZ.length + ihZ.length, mensTot)}
+          ${dicht.mw ? '' : ((rows + ihMens) || `<div class="empty">${mensTot ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : ui.mensen === 'extern' ? 'Nog geen actieve inhuurmedewerkers. Voeg ze toe via Lijsten › Leveranciers.' : 'Nog geen actieve medewerkers. Voeg ze toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('mat') ? `          ${sectKop('mat', 'Materieel', matsZ.length, mats.length)}
           ${dicht.mat ? '' : (matRows || `<div class="empty">${mats.length ? (toon === 'bezet' ? 'Geen materieel ingepland op deze dag.' : 'Al het materieel is ingepland.') : 'Nog geen materieel. Voeg het toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('art') ? `          ${sectKop('art', 'Materiaal', artRijen.length)}
@@ -1957,6 +1969,7 @@
     if (a === 'compact') { ui.compact = d.v === '1'; bewaar('vsvk-pb-compact', ui.compact); render(); return true; }
     if (a === 'uitleg') { ui.uitleg = !ui.uitleg; render(); return true; }
     if (a === 'pbtoon') { ui.toon = d.v; render(); return true; }
+    if (a === 'pbmensen') { ui.mensen = d.v; bewaar('vsvk-pb-mensen', ui.mensen); render(); return true; }
     if (a === 'pbmax') { ui.max = ui.max === d.k ? null : d.k; render(); const b = ctx.container.querySelector('.board'); if (b && ui.max) b.scrollIntoView({ block: 'start' }); return true; }
     if (a === 'pbdicht') { ui.dicht = { ...ui.dicht, [d.k]: !ui.dicht[d.k] }; render(); return true; }
     if (a === 'nieuwwerk') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum } }); return true; }
@@ -2257,6 +2270,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, data }
   };
 }());
