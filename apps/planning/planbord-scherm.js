@@ -151,7 +151,13 @@
             if (a != null && e != null && (Math.abs(a - aanw) > .01 || Math.abs((e <= a ? e + 24 : e) - eind) > .01)) {
               const ee = e <= a ? e + 24 : e; k.tijden[inzet.medewerkerId] = { start: a - rh, duur: ee + rt - (a - rh) };
             }
-          } else if (inzet.inhuurmedewerkerId) k.inhuur.push({ id: inzet.inhuurmedewerkerId, naam: inzet.inhuurmedewerker || 'Inhuur', lev: inzet.leverancier || '', rol: inzet.functie || '' });
+          } else if (inzet.inhuurmedewerkerId) {
+            k.inhuur.push({ id: inzet.inhuurmedewerkerId, naam: inzet.inhuurmedewerker || 'Inhuur', lev: inzet.leverancier || '', rol: inzet.functie || '' });
+            const a = ts(inzet.startTijd), e = ts(inzet.eindTijd);
+            if (a != null && e != null && (Math.abs(a - aanw) > .01 || Math.abs((e <= a ? e + 24 : e) - eind) > .01)) {
+              const ee = e <= a ? e + 24 : e; k.tijden['ext:' + inzet.inhuurmedewerkerId] = { start: a - rh, duur: ee + rt - (a - rh) };
+            }
+          }
         }
         for (const m of job.materieelInzetten || []) if ((!m.datum || m.datum === datum) && m.behoefte) k.pins.set('mat:' + m.materieelId, m.behoefte);
         for (const m of job.materieelInzetten || []) if (!m.datum || m.datum === datum) k.materieel.push({ id: m.materieelId, naam: ((data.alleMat || []).find(t => t.id === m.materieelId) || {}).naam || m.materieel || 'Materieel', mw: m.medewerkerId || (m.inhuurmedewerkerId ? 'ext:' + m.inhuurmedewerkerId : '') });
@@ -798,11 +804,16 @@
     const gelijk = Math.abs(aanw - k.aanwezig) < .01 && Math.abs(eind - k.eindLoc) < .01;
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
-      const inz = (job.inzetten || []).find(i => i.medewerkerId === mwId && (!i.datum || i.datum === k.datum));
-      if (!inz) return mwNaam(mwId) + ' staat niet meer op deze klus.';
-      inz.startTijd = gelijk ? job.startTijd : apiTijd(aanw); inz.eindTijd = gelijk ? job.eindTijd : apiTijd(eind);
-      return '';
-    }, mwNaam(mwId) + ': ' + (gelijk ? 'weer gelijk aan de klus' : 'op locatie ' + tijd(((aanw % 24) + 24) % 24) + '–' + tijdD(eind)) + '.');
+      return persoonTijd(job, k, mwId, gelijk ? job.startTijd : apiTijd(aanw), gelijk ? job.eindTijd : apiTijd(eind));
+    }, bedienerNaam(mwId) + ': ' + (gelijk ? 'weer gelijk aan de klus' : 'op locatie ' + tijd(((aanw % 24) + 24) % 24) + '–' + tijdD(eind)) + '.');
+  }
+  /* Eigen begin- en eindtijd van één persoon (eigen medewerker of 'ext:' + inhuur) op de klus; '' = gelukt */
+  function persoonTijd(job, k, id, start, eind) {
+    const datum = job.datum || k.datum, ext = isExt(id), sleutel = ext ? String(id).slice(4) : id;
+    const inz = (job.inzetten || []).find(i => (ext ? i.inhuurmedewerkerId : i.medewerkerId) === sleutel && (!i.datum || i.datum === datum));
+    if (!inz) return bedienerNaam(id) + ' staat niet meer op deze klus.';
+    inz.startTijd = start; inz.eindTijd = eind;
+    return '';
   }
   function bevestigOptie(k) {
     return wijzig(k.werkId, order => { order.isOptie = false; order.optieTot = null; order.optieReden = null; return ''; }, k.order.nummer + ' is definitief.');
@@ -909,7 +920,7 @@
     const matBad = k.materieel.some(x => matPair.has(x.id));
     const kst = klusStatus(k._base || k), opt = isOptie(k), wOpt = optieVerlopen(k);
     // duur op locatie: zwart = gelijk aan de klus, oranje = eigen tijd van deze medewerker
-    const opLoc = k._hoofd ? k.eindLoc - k.aanwezig : k.duur - k.rh - k.rt, eigenTxt = k._hoofd ? 'Klus op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ' · medewerkers ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (gearceerd = buiten de klustijd)' : k._eigen ? 'Eigen tijd ' + mwNaam(mwId) + ': ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (klus ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ')' : 'Op locatie ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt);
+    const opLoc = k._hoofd ? k.eindLoc - k.aanwezig : k.duur - k.rh - k.rt, eigenTxt = k._hoofd ? 'Klus op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ' · medewerkers ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (gearceerd = buiten de klustijd)' : k._eigen ? 'Eigen tijd ' + bedienerNaam(mwId) + ': ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt) + ' (klus ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ')' : 'Op locatie ' + tijdD(k.start + k.rh) + '–' + tijdD(k.start + k.duur - k.rt);
     const tags = `<span class="duur ${k._eigen ? 'afw' : ''}" title="${esc(eigenTxt)}">${uren(opLoc)} u</span>` + (dienstK(k) === 'nacht' ? '<span class="dn" title="Nachtdienst">☾</span>' : '') +
       (v.nodig ? `<span class="${v.open || v.extra ? 'need' : 'needok'}" title="${v.extra ? 'Meer mensen dan gevraagd' : 'Mensen gepland / nodig'}">P ${v.gepland}/${v.nodig}</span>` : '') +
       (v.nodigMat ? `<span class="${v.openMat || v.extraMat ? 'need' : 'needok'}" title="${v.extraMat ? 'Meer materieel dan gevraagd' : 'Materieel gepland / nodig'}">M ${v.geplandMat}/${v.nodigMat}</span>` : '');
@@ -927,7 +938,7 @@
   // sleepranden: in de rij van een medewerker de eigen begin-/eindtijd, in Opdrachten vandaag / Te plannen de hele klus
   function rzHTML(k, mwId) {
     if (k._vervolg) return '';
-    const per = mwId && !['_none', '_ovz'].includes(mwId), wie = per ? ' van ' + mwNaam(mwId) : ' van de klus';
+    const per = mwId && !['_none', '_ovz'].includes(mwId), wie = per ? ' van ' + bedienerNaam(mwId) : ' van de klus';
     return `<div class="rz rzl" data-resize="l" data-id="${esc(k.id)}" title="Sleep om de begintijd${esc(wie)} te wijzigen"></div><div class="rz" data-resize="r" data-id="${esc(k.id)}" title="Sleep om de eindtijd${esc(wie)} te wijzigen"></div>`;
   }
   const blokPos = (k, t, top) => `left:${Math.max(PBA(), k.start) * HW() + 1}px;width:${Math.max(.5, Math.min(PBE(), k.start + k.duur) - Math.max(PBA(), k.start)) * HW() - 3}px;top:${top}px`;
@@ -1051,9 +1062,9 @@
         <div class="track mat" style="--lanes:${L.n}">${nowL}${afwBands(t.id, d)}${mine.map(k => `<div class="blok matb ${matPair.has(t.id) ? 'conflict' : ''}" data-open="${esc(k.id)}" data-drag="matblok" data-id="${esc(k.id)}" data-t="${esc(t.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * MLN())}" title="${esc(k.klant + ' · ' + tijdD(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur))}"><b>${esc(k.klant)}</b></div>`).join('')}</div></div>`;
     }).join('');
     const ihMens = dicht.mw ? '' : ihZ.map(x => {
-      const mine = ihOp(x.id), L = lanes(mine);
+      const pid = 'ext:' + x.id, mine = ihOp(x.id).map(k => kVoor(k, pid)), L = lanes(mine);
       const txt = mine.length ? 'Gepland: ' + mine.slice().sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
-      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · inhuur${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b><span class="num ihcode">INH</span> ${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" style="--lanes:${L.n}">${nowL}${mine.map(k => `<div class="blok ihblok" data-open="${esc(k.id)}" style="--kc:${esc(k.kleur)};${blokPos(k, 0, 4 + L.map.get(k.id) * LN())}" title="${esc(k.klant)}"><b>${esc(k.klant)}</b><small>${tijdD(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</small><div class="tags"><span class="ihtag">INH</span></div></div>`).join('')}</div></div>`;
+      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · inhuur${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b><span class="num ihcode">INH</span> ${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" data-mw="${esc(pid)}" style="--lanes:${L.n}">${nowL}${mine.map(k => blokHTML(k, pid, L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`;
     }).join('');
     const artMap = new Map(); st.forEach(k => (k.order.materialen || []).forEach(x => { const key = x.artikelId || ('vrij:' + (x.omschrijving || '')); if (!artMap.has(key)) artMap.set(key, { x, ks: [] }); if (!artMap.get(key).ks.some(o => o.k.id === k.id)) artMap.get(key).ks.push({ k, n: +x.aantal || 0 }); }));
     const artNaam = r => { const a = data.artikelen.find(z => z.id === r.x.artikelId); return a ? a.naam : (r.x.omschrijving || 'Materiaal'); };
@@ -1894,7 +1905,7 @@
       if (drag.rz === 'l') drag.ns = Math.max(PBA(), Math.min(drag.ne - drag.min, h)); else drag.ne = Math.min(PBE(), Math.max(drag.ns + drag.min, h));
       drag.gewijzigd = true;
       drag.el.style.left = (Math.max(PBA(), drag.ns) * HW() + 1) + 'px'; drag.el.style.width = ((drag.ne - Math.max(PBA(), drag.ns)) * HW() - 3) + 'px';
-      const k = drag.k, wie = drag.per ? mwNaam(drag.per) : k.klant;
+      const k = drag.k, wie = drag.per ? bedienerNaam(drag.per) : k.klant;
       return dropTip(e, wie + ': op locatie ' + tijdD(drag.ns + k.rh) + '–' + tijdD(drag.ne - k.rt) + ' (' + uren(drag.ne - drag.ns - k.rh - k.rt) + ' u)', true);
     }
     const g = drag.ghost;
@@ -1936,7 +1947,7 @@
       drag.target = al ? null : { kind: 'blok', id: k.id, mw: null };
       return dropTip(e, al ? wat + ' staat al op deze klus' : wat + ' → ' + [(k.order || {}).nummer, k.klant].filter(Boolean).join(' · '), !al && ctx.canEdit && klusStatus(k) !== 'voorbij');
     }
-    if (drag.type === 'blok' && poolEl && drag.from && drag.from !== '_none' && drag.from !== '_ovz') { poolEl.classList.add('dropzone'); drag.target = { kind: 'pool' }; return dropTip(e, mwNaam(drag.from) + ' van deze klus halen', ctx.canEdit); }
+    if (drag.type === 'blok' && poolEl && drag.from && drag.from !== '_none' && drag.from !== '_ovz') { poolEl.classList.add('dropzone'); drag.target = { kind: 'pool' }; return dropTip(e, bedienerNaam(drag.from) + ' van deze klus halen', ctx.canEdit); }
     if (drag.type === 'matblok' || drag.type === 'artblok') { if (poolEl) { poolEl.classList.add('dropzone'); drag.target = { kind: 'pool' }; return dropTip(e, 'van de klus halen', ctx.canEdit); } return dropTip(e, 'Sleep naar de lijst links om van de klus te halen', false); }
     if (['mw', 'mat', 'art', 'ih'].includes(drag.type) && blok) {
       blok.classList.add('target'); const row = blok.closest('.grow'); if (row) row.classList.add('drophover');
@@ -1987,7 +1998,7 @@
       const k = d.k;
       if (d.type === 'resize') { if (k && d.gewijzigd) { if (d.per) zetMwTijden(k, d.per, d.ns, d.ne); else zetTijden(k, d.ns, d.ne - d.ns); } else render(); return; }
       const t = d.target; if (!t) return;
-      if (t.kind === 'pool') { if (d.type === 'blok') haalMens(k, d.from); else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
+      if (t.kind === 'pool') { if (d.type === 'blok') { if (isExt(d.from)) haalInhuur(k, String(d.from).slice(4)); else haalMens(k, d.from); } else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
       if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type, d.id); return; }
       if (t.kind === 'skextra') { const doel = data.klussen.find(x => x.id === t.id); if (doel) behoefteErbij(doel, t.soort, t.waarde, d.id); return; }
       if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id), pid = d.type === 'ih' ? 'ext:' + d.id : d.id; if (doel) { if (t.bev) bevestigMat(doel, t.mat, pid); else plaatsMensOpMat(doel, pid, t.mat); } return; }
@@ -2419,6 +2430,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());

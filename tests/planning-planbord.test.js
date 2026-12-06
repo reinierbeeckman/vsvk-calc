@@ -422,3 +422,18 @@ test('datumknop: alle teksten van het jaar zijn bekend, zodat de breedte vast ka
   assert.ok(weken.length >= 52 && weken.length <= 54);
   assert.match(m.datumLabelHTML('2026-12-09', true), /Wk 50/);
 });
+
+test('inhuur heeft net als een eigen medewerker een eigen begin- en eindtijd', () => {
+  const [k] = m.maakKlussen([{ id: 'w5', klantId: 1, klant: 'K', klussen: [{ id: 'k5', datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:30:00',
+    inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1', startTijd: '09:00:00', eindTijd: '15:30:00' },
+               { datum: '2026-12-01', inhuurmedewerkerId: 'h2', startTijd: '07:00:00', eindTijd: '15:30:00' }], materieelInzetten: [] }] }]);
+  assert.equal(plain(k.tijden)['ext:h1'].start, 9);
+  assert.equal(plain(k.tijden)['ext:h2'], undefined, 'gelijk aan de klus: geen eigen tijd');
+  assert.equal(m.kVoor(k, 'ext:h1').start, 9);
+
+  const job = { datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:30:00',
+    inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1', startTijd: '07:00:00', eindTijd: '15:30:00' }] };
+  assert.equal(m.persoonTijd(job, { datum: '2026-12-01' }, 'ext:h1', '08:00:00', '14:00:00'), '');
+  assert.deepEqual(plain([job.inzetten[0].startTijd, job.inzetten[0].eindTijd]), ['08:00:00', '14:00:00']);
+  assert.match(m.persoonTijd(job, { datum: '2026-12-01' }, 'ext:h9', '08:00:00', '14:00:00'), /staat niet meer/);
+});
