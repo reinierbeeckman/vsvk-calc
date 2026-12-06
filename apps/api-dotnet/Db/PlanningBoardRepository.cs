@@ -38,8 +38,8 @@ public sealed class PlanningBoardRepository(
                 assignment.Werkbon != null ? new PlanningBoardWorkSlipDto(
                   assignment.Werkbon.Id, assignment.Werkbon.Nummer, assignment.Werkbon.Status,
                   assignment.Werkbon.GewijzigdNaUitgifte, assignment.Werkbon.UitgereiktOp,
-                  assignment.Werkbon.BinnenOp) : null)).ToList(),
-            job.Behoeften.OrderBy(need => need.Id)
+                  assignment.Werkbon.BinnenOp) : null, assignment.Behoefte)).ToList(),
+            job.Behoeften.OrderBy(need => need.Volgorde).ThenBy(need => need.Id)
               .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId)).ToList(),
             job.Datum, job.ReisHeen, job.ReisTerug,
             job.MaterieelInzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
@@ -47,7 +47,7 @@ public sealed class PlanningBoardRepository(
               .Select(assignment => new PlanningBoardMaterialAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MaterieelId,
                 assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken,
-                assignment.MedewerkerId)).ToList(), null, null, null)).ToList(),
+                assignment.MedewerkerId, assignment.Behoefte)).ToList(), null, null, null)).ToList(),
         order.VestigingId, order.OptieTot, order.Soort, order.InternProjectnummer, order.BestellerId,
         order.BestellerNaam, order.BestellerTelefoon, order.BestellerEmail, order.OptieReden,
         order.WeekendOverslaan, order.VrijeDagen.Select(item => item.Datum).ToList(), order.Voorraad,
@@ -513,10 +513,10 @@ public sealed class PlanningBoardRepository(
         EindTijd = jobRequest.EindTijd, Sorteervolgorde = jobRequest.Sorteervolgorde,
         Datum = jobRequest.Datum, ReisHeen = jobRequest.ReisHeen, ReisTerug = jobRequest.ReisTerug
       };
-      foreach (var need in jobRequest.Behoeften ?? [])
+      foreach (var (need, volgorde) in (jobRequest.Behoeften ?? []).Select((item, index) => (item, index)))
         job.Behoeften.Add(new KlusBehoefte
         {
-          Id = Guid.NewGuid(), KlusId = job.Id, Aantal = need.Aantal, Rol = need.Rol, Skill = need.Skill,
+          Id = Guid.NewGuid(), KlusId = job.Id, Volgorde = volgorde, Aantal = need.Aantal, Rol = need.Rol, Skill = need.Skill,
           Soort = need.Soort, MaterieelId = need.MaterieelId, MaterieelGroepId = need.MaterieelGroepId,
           MaterieelCategorieId = need.MaterieelCategorieId,
           LosseVerhuur = need.LosseVerhuur
@@ -527,7 +527,8 @@ public sealed class PlanningBoardRepository(
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = assignmentRequest.Datum,
           MedewerkerId = assignmentRequest.MedewerkerId, InhuurmedewerkerId = assignmentRequest.InhuurmedewerkerId,
-          StartTijd = assignmentRequest.StartTijd, EindTijd = assignmentRequest.EindTijd
+          StartTijd = assignmentRequest.StartTijd, EindTijd = assignmentRequest.EindTijd,
+          Behoefte = BehoefteSleutel(assignmentRequest.Behoefte)
         };
         if (assignmentRequest.Werkbon is { } slip)
           assignment.Werkbon = new Werkbon
@@ -545,11 +546,19 @@ public sealed class PlanningBoardRepository(
         job.MaterieelInzetten.Add(new MaterieelInzet
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = materialRequest.Datum,
-          MaterieelId = materialRequest.MaterieelId, MedewerkerId = materialRequest.MedewerkerId, Sorteervolgorde = volgorde
+          MaterieelId = materialRequest.MaterieelId, MedewerkerId = materialRequest.MedewerkerId, Sorteervolgorde = volgorde,
+          Behoefte = BehoefteSleutel(materialRequest.Behoefte)
         });
 
       order.Klussen.Add(job);
     }
+  }
+
+  /// <summary>Behoeftesleutel van het planbord opschonen: leeg wordt null, nooit langer dan de kolom.</summary>
+  internal static string? BehoefteSleutel(string? value)
+  {
+    var trimmed = value?.Trim();
+    return string.IsNullOrEmpty(trimmed) ? null : trimmed.Length > 300 ? trimmed[..300] : trimmed;
   }
 
   private static void AddGeneratedJobs(
@@ -593,10 +602,10 @@ public sealed class PlanningBoardRepository(
           ReisTerug = request.Klussen?.FirstOrDefault()?.ReisTerug,
           PauzeMinuten = request.PauzeMinuten, Sorteervolgorde = order.Klussen.Count
         };
-        foreach (var sourceNeed in needsTemplate)
+        foreach (var (sourceNeed, volgorde) in needsTemplate.Select((item, index) => (item, index)))
           job.Behoeften.Add(new KlusBehoefte
           {
-            Id = Guid.NewGuid(), KlusId = job.Id, Aantal = sourceNeed.Aantal,
+            Id = Guid.NewGuid(), KlusId = job.Id, Volgorde = volgorde, Aantal = sourceNeed.Aantal,
             Rol = sourceNeed.Rol, Skill = sourceNeed.Skill, MaterieelId = sourceNeed.MaterieelId,
             MaterieelGroepId = sourceNeed.MaterieelGroepId, MaterieelCategorieId = sourceNeed.MaterieelCategorieId,
             LosseVerhuur = sourceNeed.LosseVerhuur,

@@ -789,3 +789,8 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .sectrij .mwsoort button+button{margin-left:-1px}
 #planbord-scherm .sectrij .mwsoort button[aria-pressed="true"]{background:rgba(255,78,2,.09);color:var(--ink);border-color:var(--signal);box-shadow:inset 0 -2px 0 var(--signal);font-weight:700;position:relative;z-index:1}
 #planbord-scherm .grow.ihbordrij .rh b .ihcode{font:700 9.5px var(--f-mono);margin-right:2px}
+/* snelkaart: in welk vak (behoefteregel) een stuk of persoon staat */
+#planbord-scherm #snelkaart .skvak{display:block;font:600 10px var(--f-body);color:var(--muted);text-transform:none;letter-spacing:0;margin-top:1px}
+#planbord-scherm #snelkaart .mwchip small.skvak{display:inline;margin:0 0 0 6px;padding:0;background:none;border:0;min-width:0;color:var(--muted);font:600 10px var(--f-body)}
+#planbord-scherm #snelkaart .mwchip small.skvak.afw{color:var(--warning, #9a6400)}
+#planbord-scherm #snelkaart .skvak.afw{color:var(--warning, #9a6400)}

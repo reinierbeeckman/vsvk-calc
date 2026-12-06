@@ -132,6 +132,7 @@ public sealed class VsvkDbContext : DbContext
     jobNeed.HasOne(item => item.Materieel).WithMany().HasForeignKey(item => item.MaterieelId).OnDelete(DeleteBehavior.Restrict);
     jobNeed.HasOne(item => item.MaterieelGroep).WithMany().HasForeignKey(item => item.MaterieelGroepId).OnDelete(DeleteBehavior.Restrict);
     jobNeed.Property(item => item.MaterieelCategorieId).HasColumnName("materieelcategorie_id");
+    jobNeed.Property(item => item.Volgorde).HasColumnName("volgorde");
     jobNeed.HasOne(item => item.MaterieelCategorie).WithMany().HasForeignKey(item => item.MaterieelCategorieId).OnDelete(DeleteBehavior.Restrict);
 
     var jobMaterials = modelBuilder.Entity<KlusMateriaal>();
@@ -300,6 +301,7 @@ public sealed class VsvkDbContext : DbContext
     assignment.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
     assignment.Property(item => item.StartTijd).HasColumnName("start_tijd");
     assignment.Property(item => item.EindTijd).HasColumnName("eind_tijd");
+    assignment.Property(item => item.Behoefte).HasColumnName("behoefte").HasMaxLength(300);
     assignment.Property(item => item.Actief).HasColumnName("actief");
     assignment.HasIndex(item => new { item.KlusId, item.Datum });
     assignment.HasIndex(item => new { item.MedewerkerId, item.Datum });
@@ -317,6 +319,7 @@ public sealed class VsvkDbContext : DbContext
     materialAssignment.Property(item => item.MaterieelId).HasColumnName("materieel_id");
     materialAssignment.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
     materialAssignment.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
+    materialAssignment.Property(item => item.Behoefte).HasColumnName("behoefte").HasMaxLength(300);
     materialAssignment.HasOne(item => item.Medewerker).WithMany()
       .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.SetNull);
     materialAssignment.HasIndex(item => new { item.KlusId, item.Datum, item.MaterieelId }).IsUnique();

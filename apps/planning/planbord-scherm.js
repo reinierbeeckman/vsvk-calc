@@ -99,7 +99,7 @@
         const k = {
           id: job.id, werkId: order.id, order, job, datum, klantId: order.klantId, klant: order.klant || '', kleur: order.kleur || '#ff4e02',
           titel: order.korteWerkomschrijving || order.omschrijving || job.omschrijving || '', start: aanw - rh, duur: eind + rt - (aanw - rh), rh, rt,
-          aanwezig: aanw, eindLoc: eind, medewerkers: [], tijden: {}, inhuur: [], materieel: [],
+          aanwezig: aanw, eindLoc: eind, medewerkers: [], tijden: {}, inhuur: [], materieel: [], pins: new Map(),
           nodig: som((job.behoeften || []).filter(n => (n.soort || 'mens') === 'mens')) || +job.benodigdeMedewerkers || 0,
           nodigMat: som((job.behoeften || []).filter(n => n.soort && n.soort !== 'mens')),
           bonnen: 0
@@ -107,6 +107,7 @@
         for (const inzet of job.inzetten || []) {
           if (inzet.datum && inzet.datum !== datum) continue;
           if (inzet.werkbon) k.bonnen++;
+          if (inzet.behoefte && (inzet.medewerkerId || inzet.inhuurmedewerkerId)) k.pins.set(inzet.medewerkerId ? 'mw:' + inzet.medewerkerId : 'ext:' + inzet.inhuurmedewerkerId, inzet.behoefte);
           if (inzet.medewerkerId) {
             if (!k.medewerkers.includes(inzet.medewerkerId)) k.medewerkers.push(inzet.medewerkerId);
             const a = ts(inzet.startTijd), e = ts(inzet.eindTijd);
@@ -115,6 +116,7 @@
             }
           } else if (inzet.inhuurmedewerkerId) k.inhuur.push({ id: inzet.inhuurmedewerkerId, naam: inzet.inhuurmedewerker || 'Inhuur', lev: inzet.leverancier || '', rol: inzet.functie || '' });
         }
+        for (const m of job.materieelInzetten || []) if ((!m.datum || m.datum === datum) && m.behoefte) k.pins.set('mat:' + m.materieelId, m.behoefte);
         for (const m of job.materieelInzetten || []) if (!m.datum || m.datum === datum) k.materieel.push({ id: m.materieelId, naam: ((data.alleMat || []).find(t => t.id === m.materieelId) || {}).naam || m.materieel || 'Materieel', mw: m.medewerkerId || '' });
         out.push(k);
       }
@@ -136,11 +138,20 @@
     return [...map.values()].sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
   }
   /* Ingehuurde kracht op een klus: inzet met inhuurmedewerkerId; '' = gelukt, anders de reden */
-  function inhuurInzet(job, k, ihId) {
+  function inhuurInzet(job, k, ihId, lijn = null) {
     job.inzetten = job.inzetten || [];
     const datum = job.datum || k.datum;
     if (job.inzetten.some(x => x.inhuurmedewerkerId === ihId && (!x.datum || x.datum === datum))) return ihNaam(ihId) + ' staat al op deze klus.';
-    job.inzetten.push({ datum, medewerkerId: null, inhuurmedewerkerId: ihId, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null });
+    job.inzetten.push({ datum, medewerkerId: null, inhuurmedewerkerId: ihId, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null, behoefte: lijn || null });
+    return '';
+  }
+  /* Iets dat al op de klus staat naar een ander vak (behoefteregel) verplaatsen; '' = gelukt */
+  function zetVak(job, k, soort, id, lijn) {
+    const datum = job.datum || k.datum, opDag = x => !x.datum || x.datum === datum;
+    const rij = soort === 'mat' ? (job.materieelInzetten || []).find(x => x.materieelId === id && opDag(x))
+      : (job.inzetten || []).find(x => (soort === 'ih' ? x.inhuurmedewerkerId : x.medewerkerId) === id && opDag(x));
+    if (!rij) return 'Deze inzet bestaat niet meer.';
+    rij.behoefte = lijn || null;
     return '';
   }
   const matNaam = id => { const m = data.mat.find(x => x.id === id); return m ? m.naam : (data.klussen.flatMap(k => k.materieel).find(x => x.id === id) || {}).naam || 'Materieel'; };
@@ -177,6 +188,9 @@
     return (t ? [t.code, t.naam].filter(Boolean).join(' ') : (l.rol || cat || 'Materieel')) + (l.opm ? ' (' + l.opm + ')' : '');
   };
   const gelijk = (a, b) => String(a || '').toLocaleLowerCase('nl') === String(b || '').toLocaleLowerCase('nl');
+  /* Sleutel van een behoefteregel (gelijk aan RegelSleutel in de API): zo onthoudt een inzet op welk vak hij bewust is gezet */
+  const regelSleutel = l => [!l.soort || l.soort === 'mens' ? 'mens' : 'materieel', String(l.rol || '').trim().toLowerCase(), String(l.skill || '').trim().toLowerCase(),
+    l.materieelId || '', l.materieelGroepId || '', l.materieelCategorieId || ''].join('|');
   function mwPast(id, l, datum) {
     const m = data.mw.find(x => x.id === id); if (!m) return false;
     return (!l.rol || gelijk(l.rol, m.functie)) && (!l.skill || (m.skills || []).some(s => gelijk(s.naam, l.skill) && (!s.geldigTot || s.geldigTot >= datum)));
@@ -219,22 +233,34 @@
     if (!mensen.length && k.nodig) mensen = [{ aantal: k.nodig, soort: 'mens' }];
     const aantal = l => +l.aantal || 0, spec = l => (l.skill ? 1 : 0) + (l.rol ? 1 : 0);
     const used = new Set(), mres = mensen.map(line => ({ line, ids: [], afw: [] }));
+    const pins = k.pins || new Map(), sleutels = new Set(behoeften.map(regelSleutel));
+    const pinVan = id => pins.get(String(id).startsWith('ext:') ? id : 'mw:' + id);
+    const elders = (pin, x) => !!pin && sleutels.has(pin) && pin !== regelSleutel(x.line);
+    const mensPast = (id, l) => String(id).startsWith('ext:') ? ihPast(String(id).slice(4), l) : mwPast(id, l, k.datum);
+    const alleMensen = [...k.medewerkers, ...k.inhuur.map(ih => 'ext:' + ih.id)];
+    // eerst wie bewust op een vak is gezet: die komt in dat vak, met aanduiding als de functie niet past
+    mres.forEach(x => {
+      for (const id of alleMensen) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id) || pinVan(id) !== regelSleutel(x.line)) continue; x.ids.push(id); if (!mensPast(id, x.line)) x.afw.push(id); used.add(id); }
+    });
     mres.slice().sort((a, b) => spec(b.line) - spec(a.line)).forEach(x => {
-      for (const id of k.medewerkers) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; if (mwPast(id, x.line, k.datum)) { x.ids.push(id); used.add(id); } }
+      for (const id of k.medewerkers) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id) || elders(pinVan(id), x)) continue; if (mwPast(id, x.line, k.datum)) { x.ids.push(id); used.add(id); } }
     });
     // inhuur met de gevraagde functie (inhuurmedewerker_functies) is een volledige match
     mres.slice().sort((a, b) => spec(b.line) - spec(a.line)).forEach(x => {
-      for (const ih of k.inhuur) { const id = 'ext:' + ih.id; if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; if (ihPast(ih.id, x.line)) { x.ids.push(id); used.add(id); } }
+      for (const ih of k.inhuur) { const id = 'ext:' + ih.id; if (x.ids.length >= aantal(x.line)) break; if (used.has(id) || elders(pinVan(id), x)) continue; if (ihPast(ih.id, x.line)) { x.ids.push(id); used.add(id); } }
     });
     // wie daarna nog op de klus staat vult een open plek, met aanduiding dat de functie niet past
     mres.forEach(x => {
-      for (const id of [...k.medewerkers, ...k.inhuur.map(ih => 'ext:' + ih.id)]) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; x.ids.push(id); x.afw.push(id); used.add(id); }
+      for (const id of alleMensen) { if (x.ids.length >= aantal(x.line)) break; if (used.has(id)) continue; x.ids.push(id); x.afw.push(id); used.add(id); }
     });
     const usedT = new Set(), tres = mats.map(line => ({ line, ids: [], afw: [] }));
     // stukken waar al een medewerker aan hangt eerst toewijzen: wat nog los staat (meestal het laatst gesleepte) wordt de overcapaciteit
     const matVolg = k.materieel.filter(y => y.mw).concat(k.materieel.filter(y => !y.mw));
+    tres.forEach(x => {
+      for (const y of matVolg) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id) || pins.get('mat:' + y.id) !== regelSleutel(x.line)) continue; x.ids.push(y.id); if (!matPast(y.id, x.line)) x.afw.push(y.id); usedT.add(y.id); }
+    });
     tres.slice().sort((a, b) => (b.line.materieelId ? 2 : 0) + (b.line.materieelCategorieId || b.line.rol ? 1 : 0) - (a.line.materieelId ? 2 : 0) - (a.line.materieelCategorieId || a.line.rol ? 1 : 0)).forEach(x => {
-      for (const y of matVolg) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; if (matPast(y.id, x.line)) { x.ids.push(y.id); usedT.add(y.id); } }
+      for (const y of matVolg) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id) || elders(pins.get('mat:' + y.id), x)) continue; if (matPast(y.id, x.line)) { x.ids.push(y.id); usedT.add(y.id); } }
     });
     tres.forEach(x => {
       for (const y of matVolg) { if (x.ids.length >= aantal(x.line)) break; if (usedT.has(y.id)) continue; x.ids.push(y.id); x.afw.push(y.id); usedT.add(y.id); }
@@ -537,7 +563,7 @@
     const mat = data.alleMat.some(t => t.id === id), reden = a.type ? ' (' + a.type + ')' : '';
     return (mat ? matNaam(id) + ' is niet beschikbaar' : mwNaam(id) + ' is afwezig') + reden + ' en kan niet worden ingepland.';
   }
-  function plaatsMens(k, mwId) {
+  function plaatsMens(k, mwId, lijn = null) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
     if (k.medewerkers.includes(mwId)) return toast(mwNaam(mwId) + ' staat al op deze klus.', true);
@@ -545,19 +571,27 @@
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
       job.inzetten = job.inzetten || [];
-      job.inzetten.push({ datum: job.datum || k.datum, medewerkerId: mwId, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null });
+      job.inzetten.push({ datum: job.datum || k.datum, medewerkerId: mwId, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null, behoefte: lijn || null });
       return '';
     }, naam + ' ingepland bij ' + k.klant + '.');
   }
-  function plaatsInhuur(k, ihId) {
+  function plaatsInhuur(k, ihId, lijn = null) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (k.inhuur.some(x => x.id === ihId)) return toast(ihNaam(ihId) + ' staat al op deze klus.', true);
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
-      return inhuurInzet(job, k, ihId);
+      return inhuurInzet(job, k, ihId, lijn);
     }, ihNaam(ihId) + ' (inhuur) ingepland bij ' + k.klant + '.');
   }
-  function plaatsMat(k, matId, mwId) {
+  function verplaatsNaarVak(k, soort, id, lijn, vak) {
+    if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    const naam = soort === 'mat' ? matNaam(id) : soort === 'ih' ? ihNaam(id) : mwNaam(id);
+    return wijzig(k.werkId, order => {
+      const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      return zetVak(job, k, soort, id, lijn);
+    }, naam + ' staat nu bij ' + vak + '.');
+  }
+  function plaatsMat(k, matId, mwId, lijn = null) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (afwezigTekst(matId, k.datum)) return toast(afwezigTekst(matId, k.datum), true);
     if (k.materieel.some(x => x.id === matId)) return toast(matNaam(matId) + ' staat al op deze klus.', true);
@@ -565,7 +599,7 @@
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
       const bediener = mwId && k.medewerkers.includes(mwId) ? mwId : null;
-      (job.materieelInzetten = job.materieelInzetten || []).push({ datum: job.datum || k.datum, materieelId: matId, medewerkerId: bediener });
+      (job.materieelInzetten = job.materieelInzetten || []).push({ datum: job.datum || k.datum, materieelId: matId, medewerkerId: bediener, behoefte: lijn || null });
       return '';
     }, naam + ' gekoppeld aan ' + k.klant + (mwId && k.medewerkers.includes(mwId) ? ' · bediener ' + mwNaam(mwId) : '') + '.');
   }
@@ -667,6 +701,20 @@
       if (!item) return 'Dit materieel staat niet meer op de klus.';
       item.medewerkerId = mwId || null; return '';
     }, mwId ? mwNaam(mwId) + ' gekoppeld aan ' + matNaam(matId) + '.' : matNaam(matId) + ' losgekoppeld.');
+  }
+  /* Inhuur van een klus halen (alleen de inzet op de dag van deze klus) */
+  function inhuurWeg(job, k, ihId) {
+    const voor = (job.inzetten || []).length, datum = job.datum || k.datum;
+    job.inzetten = (job.inzetten || []).filter(x => !(x.inhuurmedewerkerId === ihId && (!x.datum || x.datum === datum)));
+    return job.inzetten.length === voor ? 'Deze inzet bestaat niet meer.' : '';
+  }
+  function haalInhuur(k, ihId) {
+    if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
+    const naam = (k.inhuur.find(x => x.id === ihId) || {}).naam || ihNaam(ihId);
+    return wijzig(k.werkId, order => {
+      const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      return inhuurWeg(job, k, ihId);
+    }, naam + ' (inhuur) van ' + k.klant + ' gehaald.');
   }
   function haalMat(k, matId) {
     return wijzig(k.werkId, order => {
@@ -1273,20 +1321,24 @@
   function snelHTML(k) {
     const v = vulling(k), kan = ctx.canEdit && klusStatus(k) !== 'voorbij';
     const aant = m => k.materieel.filter(x => x.mw === m).length;
-    const chip = m => `<span class="mwchip ${ui.pick === m ? 'pick-on' : ''} ${m === ui.snelMw ? 'mijn' : ''}" ${kan ? `data-drag="mw" data-id="${esc(m)}"` : ''} data-skchip="${esc(m)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">⋮⋮</i>${esc(mwNaam(m))}${aant(m) ? `<small>${aant(m)}</small>` : ''}${kan ? `<button type="button" class="x" data-skweg-mw="${esc(m)}" aria-label="${esc(mwNaam(m))} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span>`;
+    const chip = m => `<span class="mwchip ${ui.pick === m ? 'pick-on' : ''} ${m === ui.snelMw ? 'mijn' : ''}" ${kan ? `data-drag="mw" data-id="${esc(m)}"` : ''} data-skchip="${esc(m)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">⋮⋮</i>${esc(mwNaam(m))}${vakTekst(mensVak(m))}${aant(m) ? `<small>${aant(m)}</small>` : ''}${kan ? `<button type="button" class="x" data-skweg-mw="${esc(m)}" aria-label="${esc(mwNaam(m))} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span>`;
     const xMat = new Set(kan ? v.extraMatIds : []);
-    const rijen = k.materieel.map(x => `<div class="skrow"><span class="skmat"><b>${esc(x.naam)}</b>${kan ? `<button type="button" class="x" data-skweg-mat="${esc(x.id)}" aria-label="${esc(x.naam)} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span><div class="matzone ${x.mw ? 'vol' : ''} ${ui.pick ? 'wacht' : ''}" ${kan ? `data-skzone="${esc(x.id)}" ${xMat.has(x.id) ? 'data-skbev="1"' : ''} role="button" tabindex="0"` : ''} aria-label="Medewerker voor ${esc(x.naam)}">${x.mw ? `<span class="mwchip in" ${kan ? `data-drag="mw" data-id="${esc(x.mw)}"` : ''} data-skchip="${esc(x.mw)}">${esc(mwNaam(x.mw))}${kan ? `<button type="button" class="x" data-sklos="${esc(x.id)}" aria-label="Loskoppelen">✕</button>` : ''}</span>${xMat.has(x.id) ? '<span class="leegz">sleep de medewerker om te bevestigen</span>' : ''}` : `<span class="leegz">${xMat.has(x.id) ? 'sleep de medewerker om te bevestigen' : ui.pick ? 'klik om ' + esc(mwNaam(ui.pick).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div></div>`).join('');
+    // per stuk / persoon: in welk vak (behoefteregel) het staat en of het daar past
+    const matVak = id => { const r = v.materieel.find(x => x.ids.includes(id)); return r ? { naam: matLijnNaam(r.line), afw: r.afw.includes(id) ? redenMat(id, r.line) : '' } : null; };
+    const mensVak = id => { const r = v.mensen.find(x => x.ids.includes(id)); return r ? { naam: lijnNaam(r.line), afw: r.afw.includes(id) ? redenMw(id, r.line, k.datum) : '' } : null; };
+    const vakTekst = vk => vk ? `<small class="skvak ${vk.afw ? 'afw' : ''}" title="${esc(vk.afw ? 'Past niet precies: ' + vk.afw : 'Vult ' + vk.naam)}">${vk.afw ? '⚠ ' : ''}${esc(vk.naam)}</small>` : '';
+    const rijen = k.materieel.map(x => `<div class="skrow"><span class="skmat"><b>${esc(x.naam)}</b>${vakTekst(matVak(x.id))}${kan ? `<button type="button" class="x" data-skweg-mat="${esc(x.id)}" aria-label="${esc(x.naam)} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span><div class="matzone ${x.mw ? 'vol' : ''} ${ui.pick ? 'wacht' : ''}" ${kan ? `data-skzone="${esc(x.id)}" ${xMat.has(x.id) ? 'data-skbev="1"' : ''} role="button" tabindex="0"` : ''} aria-label="Medewerker voor ${esc(x.naam)}">${x.mw ? `<span class="mwchip in" ${kan ? `data-drag="mw" data-id="${esc(x.mw)}"` : ''} data-skchip="${esc(x.mw)}">${esc(mwNaam(x.mw))}${kan ? `<button type="button" class="x" data-sklos="${esc(x.id)}" aria-label="Loskoppelen">✕</button>` : ''}</span>${xMat.has(x.id) ? '<span class="leegz">sleep de medewerker om te bevestigen</span>' : ''}` : `<span class="leegz">${xMat.has(x.id) ? 'sleep de medewerker om te bevestigen' : ui.pick ? 'klik om ' + esc(mwNaam(ui.pick).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div></div>`).join('');
     const nog = nogNodig(v);
     // lege plekken als vakjes waar je naartoe kunt slepen (per behoefte nog open)
-    const plekMens = kan ? v.mensen.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<span class="skleeg mens" title="Sleep een medewerker hierheen">+ ${esc(lijnNaam(x.line))}</span>`)).join('') : '';
-    const plekMat = kan ? v.materieel.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<div class="skrow"><span class="skmat"><b class="leegnaam">${esc(matLijnNaam(x.line))}</b></span><span class="skleeg mat" title="Sleep materieel hierheen">+ sleep materieel hierheen</span></div>`)).join('') : '';
+    const plekMens = kan ? v.mensen.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<span class="skleeg mens" data-skplek="mens" data-lijn="${esc(regelSleutel(x.line))}" data-vak="${esc(lijnNaam(x.line))}" title="Sleep een medewerker hierheen">+ ${esc(lijnNaam(x.line))}</span>`)).join('') : '';
+    const plekMat = kan ? v.materieel.flatMap(x => Array.from({ length: Math.max(0, (+x.line.aantal || 0) - x.ids.length) }, () => `<div class="skrow"><span class="skmat"><b class="leegnaam">${esc(matLijnNaam(x.line))}</b></span><span class="skleeg mat" data-skplek="mat" data-lijn="${esc(regelSleutel(x.line))}" data-vak="${esc(matLijnNaam(x.line))}" title="Sleep materieel hierheen">+ sleep materieel hierheen</span></div>`)).join('') : '';
     // overcapaciteit: wie/wat er te veel op staat, bevestig je door precies die persoon of dat stuk op het rode vak te slepen
     const extraMens = kan && v.extra ? `<h4 class="skover">Meer mensen dan gevraagd (${v.gepland}/${v.nodig})</h4>` + v.extraIds.map(m => `<span class="skleeg mens skbev" data-skextra="mens" data-xid="${esc(m)}">sleep ${esc(mwNaam(m))} om overcapaciteit te bevestigen</span>`).join('') : '';
     // overcapaciteit materieel: bevestigen door een medewerker op het (grijze) vak achter dat stuk te slepen
     return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
         ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open || v.extra ? 'mis' : 'ok'}">P ${v.gepland}/${v.nodig}</span><span class="${v.openMat || v.extraMat ? 'mis' : 'ok'}">M ${v.geplandMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
-        <h4>Ploeg</h4><div class="skploeg">${(k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}</span>`).join('') + plekMens) || (kan ? '<span class="skleeg mens">+ sleep een medewerker hierheen</span>' : '<span class="hint">Nog niemand ingepland</span>')}</div>
+        <h4>Ploeg</h4><div class="skploeg">${(k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip"><i class="grip">INH</i>${esc(x.naam)}${vakTekst(mensVak('ext:' + x.id))}${kan ? `<button type="button" class="x" data-skweg-ih="${esc(x.id)}" aria-label="${esc(x.naam)} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span>`).join('') + plekMens) || (kan ? '<span class="skleeg mens">+ sleep een medewerker hierheen</span>' : '<span class="hint">Nog niemand ingepland</span>')}</div>
         ${extraMens}<h4>Koppel medewerker aan materieel</h4>${(rijen + plekMat) || (kan ? '<div class="skrow"><span class="skmat"><b class="leegnaam">Materieel</b></span><span class="skleeg mat">+ sleep materieel hierheen</span></div>' : '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>')}
       </div>
       ${skMorgenHTML(k)}
@@ -1821,6 +1873,16 @@
         return dropTip(e, bev ? 'overcapaciteit bevestigen: ' + wat + ' bedient ' + matNaam(zone.dataset.skzone) : wat + ' bedient ' + matNaam(zone.dataset.skzone), ctx.canEdit && klusStatus(k) !== 'voorbij');
       }
       const al = drag.type === 'mw' ? k.medewerkers.includes(drag.id) : drag.type === 'ih' ? k.inhuur.some(x => x.id === drag.id) : k.materieel.some(x => x.id === drag.id);
+      // een leeg vak (behoefteregel): wat je erop loslaat komt precies in dat vak
+      const plek = t.closest('[data-skplek]');
+      if (plek && (plek.dataset.skplek === 'mat') === (drag.type === 'mat')) {
+        const regel = (plek.dataset.skplek === 'mat' ? vulling(k).materieel : vulling(k).mensen).map(x => x.line).find(l => regelSleutel(l) === plek.dataset.lijn) || {};
+        const past = drag.type === 'mat' ? matPast(drag.id, regel) : drag.type === 'ih' ? ihPast(drag.id, regel) : mwPast(drag.id, regel, k.datum);
+        const reden = past ? '' : drag.type === 'mat' ? redenMat(drag.id, regel) : redenMw(drag.type === 'ih' ? 'ext:' + drag.id : drag.id, regel, k.datum);
+        plek.classList.add('over');
+        drag.target = { kind: al ? 'vak' : 'blok', id: k.id, mw: null, lijn: plek.dataset.lijn, vak: plek.dataset.vak };
+        return dropTip(e, wat + ' → ' + plek.dataset.vak + (past ? '' : ' · ⚠ ' + reden), ctx.canEdit && klusStatus(k) !== 'voorbij');
+      }
       drag.target = al ? null : { kind: 'blok', id: k.id, mw: null };
       return dropTip(e, al ? wat + ' staat al op deze klus' : wat + ' → ' + [(k.order || {}).nummer, k.klant].filter(Boolean).join(' · '), !al && ctx.canEdit && klusStatus(k) !== 'voorbij');
     }
@@ -1879,7 +1941,8 @@
       if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type, d.id); return; }
       if (t.kind === 'skextra') { const doel = data.klussen.find(x => x.id === t.id); if (doel) behoefteErbij(doel, t.soort, t.waarde, d.id); return; }
       if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id); if (doel) { if (t.bev) bevestigMat(doel, t.mat, d.id); else plaatsMensOpMat(doel, d.id, t.mat); } return; }
-      if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id); else if (d.type === 'ih') plaatsInhuur(doel, d.id); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
+      if (t.kind === 'vak') { const doel = data.klussen.find(x => x.id === t.id); if (doel) verplaatsNaarVak(doel, d.type, d.id, t.lijn, t.vak); return; }
+      if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id, t.lijn); else if (d.type === 'ih') plaatsInhuur(doel, d.id, t.lijn); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw, t.lijn); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
       if (t.kind === 'track' && d.type === 'vr') { planVoorraad(d.id, t.h); return; }
       if (t.kind === 'track' && d.type === 'klant') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum, klantId: d.id, aanwezig: t.h } }); return; }
       if (t.kind === 'verplaats' && k) zetTijden(k, t.h, k.duur);
@@ -1986,6 +2049,7 @@
     if (d.sk === 'naar') { const k = data.klussen.find(x => x.id === ui.snel), v = (ctx.container.querySelector('#sk_datum') || {}).value; if (!k || !ui.snelOvz) return true; if (!v) { toast('Kies een datum', true); return true; } if (v < vandaag()) { toast('Kies vandaag of later', true); return true; } morgenOok(k, v); return true; }
     if (d.sk === 'bevestig') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); bevestigOptie(k); } return true; }
     if (d.skwegMw) { const k = data.klussen.find(x => x.id === ui.snel); if (k) haalMens(k, d.skwegMw); return true; }
+    if (d.skwegIh) { const k = data.klussen.find(x => x.id === ui.snel); if (k) haalInhuur(k, d.skwegIh); return true; }
     if (d.skwegMat) { const k = data.klussen.find(x => x.id === ui.snel); if (k) haalMat(k, d.skwegMat); return true; }
     if (d.sklos) { const k = data.klussen.find(x => x.id === ui.snel); if (k) koppelBediener(k, d.sklos, null); return true; }
     if (d.skzone) { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.pick) { const mw = ui.pick; ui.pick = null; if (d.skbev) bevestigMat(k, d.skzone, mw); else koppelBediener(k, d.skzone, mw); } return true; }
@@ -2034,7 +2098,7 @@
       if (drag && drag.started) return;
       if (Date.now() - (ui.sleepEinde || 0) < 400) return; // klik die bij het loslaten van een sleep hoort: snelkaart niet sluiten
       if (ui.oc && e.target.matches && e.target.matches('.modal[data-modalbg]')) { sluitOc(); return; }
-      const knop = e.target.closest ? e.target.closest('[data-act],[data-mpdel],[data-pool],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
+      const knop = e.target.closest ? e.target.closest('[data-act],[data-mpdel],[data-pool],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-ih],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }
@@ -2304,6 +2368,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, kwPersoonVanVoorstel, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, data }
   };
 }());

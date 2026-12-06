@@ -270,7 +270,7 @@ test('mensenlijst: filter op intern, extern of alles', () => {
 test('inhuurmedewerker op een klus slepen maakt een inzet met inhuurmedewerkerId', () => {
   const job = { datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:30:00', inzetten: [] };
   assert.equal(m.inhuurInzet(job, { datum: '2026-12-01' }, 'h1'), '');
-  assert.deepEqual(plain(job.inzetten), [{ datum: '2026-12-01', medewerkerId: null, inhuurmedewerkerId: 'h1', startTijd: '07:00:00', eindTijd: '15:30:00', werkbon: null }]);
+  assert.deepEqual(plain(job.inzetten), [{ datum: '2026-12-01', medewerkerId: null, inhuurmedewerkerId: 'h1', startTijd: '07:00:00', eindTijd: '15:30:00', werkbon: null, behoefte: null }]);
   assert.match(m.inhuurInzet(job, { datum: '2026-12-01' }, 'h1'), /staat al op deze klus/);
   assert.equal(job.inzetten.length, 1);
 });
@@ -352,4 +352,45 @@ test('klusvenster: een voorstel voor inhuur komt als inhuurmedewerker op de klus
   assert.equal(m.kwPersoonVanVoorstel(people, { id: 'm1' }), true);
   assert.equal(m.kwPersoonVanVoorstel(people, { id: 'h1', inhuur: true }), false, 'niet dubbel');
   assert.deepEqual(plain(people.map(p => [p.medewerkerId, p.inhuurmedewerkerId])), [[null, 'h1'], ['m1', null]]);
+});
+
+test('inhuur van een klus halen verwijdert alleen die inzet op die dag', () => {
+  const job = { datum: '2026-12-01', inzetten: [
+    { datum: '2026-12-01', inhuurmedewerkerId: 'h1' }, { datum: '2026-12-02', inhuurmedewerkerId: 'h1' },
+    { datum: '2026-12-01', medewerkerId: 'm1' }] };
+  assert.equal(m.inhuurWeg(job, { datum: '2026-12-01' }, 'h1'), '');
+  assert.deepEqual(plain(job.inzetten.map(x => x.inhuurmedewerkerId || x.medewerkerId)), ['h1', 'm1']);
+  assert.match(m.inhuurWeg(job, { datum: '2026-12-01' }, 'h1'), /bestaat niet meer/);
+});
+
+test('vak: wat bewust op een behoefteregel is gezet, komt in dat vak (met aanduiding als het niet past)', () => {
+  m.data.mat = [{ id: 't1', naam: 'HW-01', categorieId: 'c1' }, { id: 't2', naam: 'AH-03', categorieId: 'c2' }];
+  m.data.types = [{ id: 'c1', naam: 'Hoogwerker' }, { id: 'c2', naam: 'Aanhanger' }, { id: 'c3', naam: 'Bakwagen' }];
+  m.data.ihPool = [{ id: 'h1', naam: 'Abdi', functies: ['Verkeersregelaar'] }];
+  const regels = [{ aantal: 1, soort: 'materieel', materieelCategorieId: 'c1' }, { aantal: 1, soort: 'materieel', materieelCategorieId: 'c2' },
+    { aantal: 1, soort: 'materieel', materieelCategorieId: 'c3' }, { aantal: 1, rol: 'Verkeersregelaar', soort: 'mens' }, { aantal: 1, rol: 'Grondwerker', soort: 'mens' }];
+  const bakwagen = m.regelSleutel(regels[2]), grondwerker = m.regelSleutel(regels[4]);
+  assert.equal(bakwagen, 'materieel|||||c3');
+  assert.equal(grondwerker, 'mens|grondwerker||||');
+  const opdracht = { id: 'w3', nummer: 'WO-3', klantId: 1, klant: 'K', kleur: '#000', isOptie: false, klussen: [{
+    id: 'k3', datum: '2026-12-01', startTijd: '07:00:00', eindTijd: '15:00:00', behoeften: regels,
+    inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1', inhuurmedewerker: 'Abdi', behoefte: grondwerker }],
+    materieelInzetten: [{ datum: '2026-12-01', materieelId: 't1' }, { datum: '2026-12-01', materieelId: 't2', behoefte: bakwagen }] }] };
+  const [k] = m.maakKlussen([opdracht]);
+  const v = m.vulling(k);
+  const mat = v.materieel.map(x => ({ cat: x.line.materieelCategorieId, ids: [...x.ids], afw: [...x.afw] }));
+  assert.deepEqual(plain(mat), [{ cat: 'c1', ids: ['t1'], afw: [] }, { cat: 'c2', ids: [], afw: [] }, { cat: 'c3', ids: ['t2'], afw: ['t2'] }]);
+  const mens = v.mensen.map(x => ({ rol: x.line.rol, ids: [...x.ids], afw: [...x.afw] }));
+  assert.deepEqual(plain(mens), [{ rol: 'Verkeersregelaar', ids: [], afw: [] }, { rol: 'Grondwerker', ids: ['ext:h1'], afw: ['ext:h1'] }]);
+  m.data.mat = []; m.data.types = []; m.data.ihPool = [];
+});
+
+test('vak: iets dat al op de klus staat kan naar een ander vak, alleen op die dag', () => {
+  const job = { datum: '2026-12-01', inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1' }, { datum: '2026-12-01', medewerkerId: 'm1' }],
+    materieelInzetten: [{ datum: '2026-12-01', materieelId: 't2' }] };
+  assert.equal(m.zetVak(job, { datum: '2026-12-01' }, 'mat', 't2', 'materieel|||||c3'), '');
+  assert.equal(m.zetVak(job, { datum: '2026-12-01' }, 'ih', 'h1', 'mens|grondwerker||||'), '');
+  assert.equal(m.zetVak(job, { datum: '2026-12-01' }, 'mw', 'm1', null), '');
+  assert.deepEqual(plain([job.materieelInzetten[0].behoefte, job.inzetten[0].behoefte, job.inzetten[1].behoefte]), ['materieel|||||c3', 'mens|grondwerker||||', null]);
+  assert.match(m.zetVak(job, { datum: '2026-12-01' }, 'mat', 'tX', 'x'), /bestaat niet meer/);
 });

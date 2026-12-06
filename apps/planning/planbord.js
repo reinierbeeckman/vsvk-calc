@@ -558,13 +558,13 @@
         reisHeen: job.reisHeen, reisTerug: job.reisTerug,
         inzetten: (job.inzetten || []).map(item => ({
           datum: item.datum, medewerkerId: item.medewerkerId || null, inhuurmedewerkerId: item.inhuurmedewerkerId || null,
-          startTijd: item.startTijd, eindTijd: item.eindTijd,
+          startTijd: item.startTijd, eindTijd: item.eindTijd, behoefte: item.behoefte || null,
           werkbon: item.werkbon ? {
             nummer: item.werkbon.nummer, status: item.werkbon.status, gewijzigdNaUitgifte: !!item.werkbon.gewijzigdNaUitgifte,
             uitgereiktOp: item.werkbon.uitgereiktOp || null, binnenOp: item.werkbon.binnenOp || null
           } : null
         })),
-        materieelInzetten: (job.materieelInzetten || []).map(item => ({ datum: item.datum, materieelId: item.materieelId, medewerkerId: item.medewerkerId || null }))
+        materieelInzetten: (job.materieelInzetten || []).map(item => ({ datum: item.datum, materieelId: item.materieelId, medewerkerId: item.medewerkerId || null, behoefte: item.behoefte || null }))
       })) : []
     };
   }

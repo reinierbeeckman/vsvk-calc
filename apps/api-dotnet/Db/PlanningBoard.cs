@@ -119,6 +119,8 @@ public sealed class KlusBehoefte
   public MaterieelGroep? MaterieelGroep { get; set; }
   public Guid? MaterieelCategorieId { get; set; }
   public MaterieelCategorie? MaterieelCategorie { get; set; }
+  /// <summary>Vaste volgorde van de behoefteregels binnen de klus (zoals ingevoerd).</summary>
+  public int Volgorde { get; set; }
   public bool LosseVerhuur { get; set; }
 }
 
@@ -189,6 +191,8 @@ public sealed class Inzet
   public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public TimeOnly? StartTijd { get; set; }
   public TimeOnly? EindTijd { get; set; }
+  /// <summary>Behoefteregel (sleutel) waarop deze persoon bewust is gezet; leeg = op functie toewijzen.</summary>
+  public string? Behoefte { get; set; }
   public bool Actief { get; set; } = true;
   public Werkbon? Werkbon { get; set; }
 }
@@ -206,6 +210,8 @@ public sealed class MaterieelInzet
   public UserInformation? Medewerker { get; set; }
   /// <summary>Volgorde waarin het materieel op de klus is gezet (slepen = onderaan erbij).</summary>
   public int Sorteervolgorde { get; set; }
+  /// <summary>Behoefteregel (sleutel) waarop dit stuk bewust is gezet; leeg = op categorie toewijzen.</summary>
+  public string? Behoefte { get; set; }
 }
 
 public sealed class KlusMateriaal

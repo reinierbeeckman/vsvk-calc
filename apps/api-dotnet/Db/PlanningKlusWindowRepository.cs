@@ -275,12 +275,16 @@ public sealed class PlanningKlusWindowRepository(
       }
     }
 
+    // de regel waarop een stuk bewust was gezet (planbord) blijft bewaard als het stuk op de klus blijft
+    var pins = job.MaterieelInzetten.Where(item => item.Behoefte != null)
+      .GroupBy(item => item.MaterieelId).ToDictionary(group => group.Key, group => group.First().Behoefte);
     context.MaterieelInzetten.RemoveRange(job.MaterieelInzetten);
     foreach (var (material, volgorde) in request.Materieel.Select((item, index) => (item, index)))
       job.MaterieelInzetten.Add(new MaterieelInzet
       {
         Id = Guid.NewGuid(), KlusId = job.Id, Datum = request.Datum,
-        MaterieelId = material.MaterieelId, MedewerkerId = material.MedewerkerId, Sorteervolgorde = volgorde
+        MaterieelId = material.MaterieelId, MedewerkerId = material.MedewerkerId, Sorteervolgorde = volgorde,
+        Behoefte = pins.GetValueOrDefault(material.MaterieelId)
       });
 
     var materialIds = request.Materialen.Where(item => item.Id.HasValue)
@@ -515,15 +519,34 @@ public sealed class PlanningKlusWindowRepository(
     // Per regel de oorspronkelijke behoefte, om bij een afwijking te kunnen zeggen wát er niet past.
     var bron = new Dictionary<PlanningKlusWindowNeedDto, PlanningJobNeedDto>(ReferenceEqualityComparer.Instance);
 
+    // Wie of wat op het planbord bewust op een regel (vak) is gezet, telt eerst voor die regel.
+    var lineKeys = (job.Behoeften ?? []).Select(RegelSleutel).ToHashSet(StringComparer.Ordinal);
+    bool EldersGepind(string? pin, string sleutel) => pin != null && pin != sleutel && lineKeys.Contains(pin);
+
     foreach (var need in job.Behoeften ?? [])
     {
       var isEquipment = need.Soort == "materieel";
       var filled = new List<PlanningKlusWindowResourceDto>();
       var count = Math.Max(0, need.Aantal);
+      var sleutel = RegelSleutel(need);
       if (isEquipment)
       {
+        foreach (var assignment in (job.MaterieelInzetten ?? []).Where(item => item.Behoefte == sleutel))
+        {
+          if (filled.Count >= count) break;
+          if (!used.Add("mat:" + assignment.MaterieelId)) continue;
+          var item = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
+          var naam = item is null ? assignment.Materieel ?? "Materieel" : item.Code + " " + item.Naam;
+          var categorieKlopt = item is not null && PastBij(need, item);
+          var keuringGeldig = item is null || !item.KeuringTot.HasValue || item.KeuringTot.Value >= date;
+          filled.Add(categorieKlopt && keuringGeldig
+            ? new(assignment.MaterieelId, naam, item!.Categorie ?? item.Type, null)
+            : new(assignment.MaterieelId, naam, item?.Categorie ?? item?.Type, null, true,
+                categorieKlopt ? "keuring verlopen" : RedenMat(need, item, equipment)));
+        }
         foreach (var assignment in job.MaterieelInzetten ?? [])
         {
+          if (EldersGepind(assignment.Behoefte, sleutel)) continue;
           var item = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
           if (item is null || filled.Count >= count) continue;
           var matches = PastBij(need, item);
@@ -556,9 +579,38 @@ public sealed class PlanningKlusWindowRepository(
       }
       else
       {
+        foreach (var assignment in job.Inzetten.Where(item => item.Behoefte == sleutel))
+        {
+          if (filled.Count >= count) break;
+          var id = assignment.MedewerkerId ?? assignment.InhuurmedewerkerId;
+          if (!id.HasValue || !used.Add((assignment.MedewerkerId.HasValue ? "mw:" : "ext:") + id)) continue;
+          if (assignment.MedewerkerId.HasValue)
+          {
+            var person = employees.FirstOrDefault(item => item.Id == assignment.MedewerkerId.Value);
+            var functie = person?.Functie ?? assignment.Functie;
+            var reden = RedenMens(need, functie, person?.Skills, true, date);
+            var past = (string.IsNullOrWhiteSpace(need.Rol) || string.Equals(need.Rol, functie, StringComparison.OrdinalIgnoreCase))
+              && (string.IsNullOrWhiteSpace(need.Skill) || (person?.Skills ?? []).Any(skill =>
+                string.Equals(skill.Naam, need.Skill, StringComparison.OrdinalIgnoreCase) &&
+                (!skill.GeldigTot.HasValue || skill.GeldigTot.Value >= date)));
+            filled.Add(new(id.Value, person?.Naam ?? assignment.Medewerker ?? "Medewerker", functie, null,
+              !past, past ? null : reden));
+          }
+          else
+          {
+            var functies = FunctiesVan(assignment.InhuurmedewerkerId);
+            var past = (string.IsNullOrWhiteSpace(need.Rol) || functies.Any(functie =>
+                string.Equals(functie, need.Rol, StringComparison.OrdinalIgnoreCase)))
+              && string.IsNullOrWhiteSpace(need.Skill);
+            filled.Add(new(id.Value, assignment.Inhuurmedewerker ?? "Inhuur",
+              functies.Count > 0 ? string.Join(", ", functies) : assignment.Functie, null,
+              !past, past ? null : RedenInhuur(need, functies), Inhuur: true));
+          }
+        }
         foreach (var assignment in job.Inzetten)
         {
           if (filled.Count >= count) break;
+          if (EldersGepind(assignment.Behoefte, sleutel)) continue;
           var person = assignment.MedewerkerId.HasValue
             ? employees.FirstOrDefault(item => item.Id == assignment.MedewerkerId.Value)
             : null;
@@ -682,6 +734,16 @@ public sealed class PlanningKlusWindowRepository(
     }
     return redenen.Count > 0 ? string.Join("; ", redenen) : "past niet precies";
   }
+
+  /// <summary>
+  /// Sleutel van een behoefteregel, gelijk aan regelSleutel() in planbord-scherm.js:
+  /// soort|rol|vaardigheid|materieel|groep|categorie. Zo blijft een bewuste keuze voor een vak geldig,
+  /// ook als de regels bij het opslaan opnieuw worden aangemaakt.
+  /// </summary>
+  internal static string RegelSleutel(PlanningJobNeedDto need) => string.Join("|",
+    string.IsNullOrEmpty(need.Soort) || need.Soort == "mens" ? "mens" : "materieel",
+    (need.Rol ?? "").Trim().ToLowerInvariant(), (need.Skill ?? "").Trim().ToLowerInvariant(),
+    need.MaterieelId?.ToString() ?? "", need.MaterieelGroepId?.ToString() ?? "", need.MaterieelCategorieId?.ToString() ?? "");
 
   /// <summary>Waarom een inhuurmedewerker niet precies bij de regel past: zijn functies tegenover de gevraagde functie.</summary>
   private static string RedenInhuur(PlanningJobNeedDto need, List<string> functies)

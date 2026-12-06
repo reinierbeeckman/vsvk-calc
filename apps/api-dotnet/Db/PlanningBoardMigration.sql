@@ -786,3 +786,8 @@ create table if not exists inhuurmedewerker_functies (
   constraint inhuurmedewerker_functies_pkey primary key (inhuurmedewerker_id, functie_id)
 );
 create index if not exists ix_inhuurmedewerker_functies_functie on inhuurmedewerker_functies(functie_id);
+
+-- Vaste volgorde van behoefteregels en de regel waarop iemand of iets bewust is gezet (planbord: slepen op een vak).
+alter table klus_behoeften add column if not exists volgorde integer not null default 0;
+alter table inzet add column if not exists behoefte varchar(300);
+alter table klus_materieelinzet add column if not exists behoefte varchar(300);

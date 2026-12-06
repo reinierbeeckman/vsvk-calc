@@ -15,7 +15,7 @@ public sealed record PlanningBoardAssignmentDto(
   Guid Id, DateOnly Datum, Guid? MedewerkerId, string? Medewerker,
   string? Functie, Guid? InhuurmedewerkerId, string? Inhuurmedewerker,
   string? Leverancier, TimeOnly? StartTijd, TimeOnly? EindTijd,
-  PlanningBoardWorkSlipDto? Werkbon);
+  PlanningBoardWorkSlipDto? Werkbon, string? Behoefte = null);
 
 public sealed record PlanningBoardJobDto(
   Guid Id, string Omschrijving, DateOnly StartDatum, DateOnly EindDatum,
@@ -34,7 +34,7 @@ public sealed record PlanningKlusRateDto(
   int? StandaardTariefId, int? KlantTariefId, string Naam, decimal Bedrag, string Eenheid);
 
 public sealed record PlanningBoardMaterialAssignmentDto(
-  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null);
+  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null, string? Behoefte = null);
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,
@@ -80,7 +80,7 @@ public sealed record PlanningBoardWorkSlipWriteDto(
 
 public sealed record PlanningBoardAssignmentWriteDto(
   DateOnly Datum, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
-  TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon);
+  TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon, string? Behoefte = null);
 
 public sealed record PlanningBoardJobWriteDto(
   string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum, int BenodigdeMedewerkers,
@@ -89,7 +89,8 @@ public sealed record PlanningBoardJobWriteDto(
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
   List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null);
 
-public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null);
+/// <param name="Behoefte">Sleutel van de behoefteregel waarop het stuk bewust is gezet (zie planbord), of null.</param>
+public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null, string? Behoefte = null);
 
 public sealed record PlanningBoardWorkOrderWriteDto(
   string? Nummer, int KlantId, string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum,
