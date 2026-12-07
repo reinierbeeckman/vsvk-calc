@@ -975,7 +975,7 @@
             addDetailSection(content, 'Afwezigheid', 'Nog niet beschikbaar.');
             addDetailSection(content, 'Komende inzet', 'Nog niet beschikbaar.');
           } else if (list === 'materieel') {
-            await stamSectie(content, 'mat', item.id, true);
+            await window.VsvkMaterieelTarieven?.sectie(content, { request, materieelId: item.id, canEdit: true });
             addDetailSection(content, 'Niet beschikbaar en komende inzet', 'Nog niet beschikbaar.');
           }
         } catch (error) {
@@ -992,7 +992,7 @@
         addDetailSection(content, 'Komende inzet', 'Nog niet beschikbaar.');
       }
       if (list === 'materieel') {
-        stamSectie(content, 'mat', item.id, false);
+        window.VsvkMaterieelTarieven?.sectie(content, { request, materieelId: item.id, canEdit: false });
         addDetailSection(content, 'Niet beschikbaar en komende inzet', 'Nog niet beschikbaar.');
       }
       detail.showModal();

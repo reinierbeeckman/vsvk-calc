@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const script = fs.readFileSync(path.join(__dirname, '../apps/planning/planning.js'), 'utf8');
 const editorScript = fs.readFileSync(path.join(__dirname, '../apps/planning/record-editor.js'), 'utf8');
+const tariefScript = fs.readFileSync(path.join(__dirname, '../apps/planning/materieel-tarieven.js'), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
@@ -67,6 +68,7 @@ function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} 
     addEventListener() {}, VsvkLoading: loading, VsvkPlanBoard: { open: config => boardOpens.push(config) }, VsvkWorkOrders: { open: config => boardOpens.push({ ...config, mode: 'workorders' }) }, VsvkPlanbord: { open: config => boardOpens.push({ ...config, mode: 'board' }) }, VsvkWerkbonnen: { open: config => boardOpens.push({ ...config, mode: 'werkbonnen' }) }
   }, fetch, Map, Set, Error };
   vm.runInNewContext(editorScript, context);
+  vm.runInNewContext(tariefScript, context);
   vm.runInNewContext(script, context);
   return { elements, lists, sections, close, requests, requestDetails, boardOpens };
 }
@@ -214,7 +216,9 @@ test('ontwikkelaar kan materieeldetails wijzigen en opslaan', async () => {
     '/bff/user': { permissions: { canEditPlanningRecords: true } },
     '/api/planning/materieel': [{ id: 'm1', omschrijving: 'Kraan', actief: true }],
     '/api/planning/materieel/referenties': { groepen: [], vestigingen: [] },
-    '/api/planning/materieel/m1': options => { if (options?.method === 'PUT') { saved = options; return { ...equipment, omschrijving: 'Nieuwe kraan', eTag: '"2"' }; } return equipment; }
+    '/api/planning/materieel/m1': options => { if (options?.method === 'PUT') { saved = options; return { ...equipment, omschrijving: 'Nieuwe kraan', eTag: '"2"' }; } return equipment; },
+    '/api/planning/materieel/m1/tarieven': { materieelId: 'm1', categorieId: 'c1', categorie: 'Kraan', version: 1, afspraken: [
+      { id: 't1', categorieId: 'c1', code: 'KRAAN-UUR', omschrijving: 'Kraan', eenheid: 'uur', prijs: 55, actief: true, version: 1, gekoppeld: true, standaard: true }] }
   });
   await flush(); view.lists.find(element => element.dataset.list === 'materieel').click(); await flush();
   view.elements.body.children[0].children.at(-1).children[0].click(); await flush();
@@ -228,6 +232,10 @@ test('ontwikkelaar kan materieeldetails wijzigen en opslaan', async () => {
   assert.equal(saved.headers['If-Match'], '"1"');
   assert.equal(JSON.parse(saved.body).omschrijving, 'Nieuwe kraan');
   assert.equal(JSON.parse(saved.body).actief, true);
+  assert(view.requests.includes('/api/planning/materieel/m1/tarieven'), 'materieelkaart haalt de tariefafspraken op');
+  assert.equal(view.requests.includes('/api/planning/materieel/m1/prijs'), false, 'de oude prijsvelden zijn weg');
+  assert.match(view.elements['detail-body'].textContent, /Tariefafspraken/);
+  assert.match(view.elements['detail-body'].textContent, /€ 55,00/);
 });
 
 test('ontwikkelaar kan medewerkergegevens inclusief actief opslaan', async () => {
