@@ -437,3 +437,14 @@ test('inhuur heeft net als een eigen medewerker een eigen begin- en eindtijd', (
   assert.deepEqual(plain([job.inzetten[0].startTijd, job.inzetten[0].eindTijd]), ['08:00:00', '14:00:00']);
   assert.match(m.persoonTijd(job, { datum: '2026-12-01' }, 'ext:h9', '08:00:00', '14:00:00'), /staat niet meer/);
 });
+
+test('hoverkaart materieel toont de standaardprijs (tariefafspraak) van het stuk', () => {
+  m.data.mat = [{ id: 't1', naam: 'BW035 - Bakwagen', categorieId: 'c1', type: 'Bakwagen' }, { id: 't2', naam: 'BW099 - Bakwagen', categorieId: 'c1', type: 'Bakwagen' }];
+  m.data.matInfo = new Map([['t1', { id: 't1', kenteken: 'VJJ-94-P', standaardTarief: { omschrijving: 'Bakwagen <i>', eenheid: 'uur', prijs: 20.95 } }], ['t2', { id: 't2' }]]);
+  const kaart = m.hkMatHTML('t1');
+  assert.match(kaart, /Standaardprijs/);
+  assert.match(kaart, /€ 20,95 per uur/);
+  assert.match(kaart, /Bakwagen &lt;i&gt;/, 'omschrijving wordt ontsmet');
+  assert.match(m.hkMatHTML('t2'), /Geen standaardprijs/);
+  m.data.mat = []; m.data.matInfo = new Map();
+});

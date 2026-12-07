@@ -111,7 +111,10 @@ public static class PlanningBoardEndpoints
         .ToListAsync(cancellationToken);
       var equipment = await db.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
         .Select(item => new PlanningBoardEquipmentInfoDto(item.Id, item.Kenteken, item.Serienummer, item.Merk,
-          item.KeuringGeldigTot, item.Standplaats == null ? null : item.Standplaats.Naam))
+          item.KeuringGeldigTot, item.Standplaats == null ? null : item.Standplaats.Naam,
+          db.MaterieelTariefKoppelingen.Where(link => link.MaterieelId == item.Id && link.Standaard && link.Tarief.Actief)
+            .Select(link => new PlanningBoardEquipmentRateDto(link.Tarief.Omschrijving, link.Tarief.Eenheid, link.Tarief.Prijs))
+            .FirstOrDefault()))
         .ToListAsync(cancellationToken);
       http.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(new PlanningBoardAvailabilityDto(absences, equipment));

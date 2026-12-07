@@ -35,6 +35,8 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<WerkopdrachtMateriaal> WerkopdrachtMaterialen => Set<WerkopdrachtMateriaal>();
   public DbSet<Inhuurmedewerker> Inhuurmedewerkers => Set<Inhuurmedewerker>();
   public DbSet<InhuurmedewerkerFunctie> InhuurmedewerkerFuncties => Set<InhuurmedewerkerFunctie>();
+  public DbSet<MaterieelTarief> MaterieelTarieven => Set<MaterieelTarief>();
+  public DbSet<MaterieelTariefKoppeling> MaterieelTariefKoppelingen => Set<MaterieelTariefKoppeling>();
   public DbSet<Inzet> Inzetten => Set<Inzet>();
   public DbSet<MaterieelInzet> MaterieelInzetten => Set<MaterieelInzet>();
   public DbSet<Werkbon> Werkbonnen => Set<Werkbon>();
@@ -242,6 +244,27 @@ public sealed class VsvkDbContext : DbContext
     subcontractor.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
     subcontractor.HasIndex(item => new { item.LeverancierId, item.Naam });
     subcontractor.HasOne(item => item.Leverancier).WithMany().HasForeignKey(item => item.LeverancierId).OnDelete(DeleteBehavior.Restrict);
+
+    var equipmentRate = modelBuilder.Entity<MaterieelTarief>();
+    equipmentRate.ToTable("materieel_tarieven");
+    equipmentRate.HasKey(item => item.Id);
+    equipmentRate.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+    equipmentRate.Property(item => item.MaterieelCategorieId).HasColumnName("materieelcategorie_id");
+    equipmentRate.Property(item => item.Code).HasColumnName("code").HasMaxLength(50);
+    equipmentRate.Property(item => item.Omschrijving).HasColumnName("omschrijving").HasMaxLength(200).IsRequired();
+    equipmentRate.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(20).IsRequired();
+    equipmentRate.Property(item => item.Prijs).HasColumnName("prijs").HasPrecision(10, 2);
+    equipmentRate.Property(item => item.GeldigVanaf).HasColumnName("geldig_vanaf").HasColumnType("date");
+    equipmentRate.Property(item => item.Actief).HasColumnName("actief");
+    equipmentRate.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
+
+    var equipmentRateLink = modelBuilder.Entity<MaterieelTariefKoppeling>();
+    equipmentRateLink.ToTable("materieel_tarief_koppeling");
+    equipmentRateLink.HasKey(item => new { item.MaterieelId, item.TariefId });
+    equipmentRateLink.Property(item => item.MaterieelId).HasColumnName("materieel_id");
+    equipmentRateLink.Property(item => item.TariefId).HasColumnName("tarief_id");
+    equipmentRateLink.Property(item => item.Standaard).HasColumnName("standaard");
+    equipmentRateLink.HasOne(item => item.Tarief).WithMany().HasForeignKey(item => item.TariefId).OnDelete(DeleteBehavior.Cascade);
 
     var subcontractorFunction = modelBuilder.Entity<InhuurmedewerkerFunctie>();
     subcontractorFunction.ToTable("inhuurmedewerker_functies");

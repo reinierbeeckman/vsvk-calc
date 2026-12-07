@@ -1355,7 +1355,14 @@
     return `<div class="hkkop" style="--kc:var(--k2)"><b>${code ? esc(code) + ' · ' : ''}${esc(t.naam)}</b><small>${esc([t.type, info.standplaats].filter(Boolean).join(' · '))}</small></div>
       <div class="hktijd">${af ? `<b style="color:var(--danger)">Niet beschikbaar · ${esc(af.type)}</b>${af.opm ? ' · ' + esc(af.opm) : ''}` : ks.length ? `In gebruik op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${info.keuringTot ? `<br>Keuring t/m <b style="color:${ks2 && ks2.st === 'verlopen' ? 'var(--danger)' : ks2 ? 'var(--warn)' : 'inherit'}">${esc(datumKort(info.keuringTot))}</b>` : ''}</div>
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => { const x = k.materieel.find(y => y.id === id); return `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b> <small>${x && x.mw ? esc(bedienerNaam(x.mw)) : 'geen bediener'}</small></span></div>`; }).join('')}</div>` : ''}
+      ${standaardPrijsHTML(info.standaardTarief)}
       ${info.merk || info.serienummer ? `<div class="hksec"><h4>Gegevens</h4>${info.merk ? `<p>${esc(info.merk)}</p>` : ''}${info.serienummer ? `<p>Kenteken / serienr: <b>${esc(info.serienummer)}</b></p>` : ''}</div>` : ''}`;
+  }
+  /* standaard-tariefafspraak van een stuk (Lijsten › Materieel › Tariefafspraken) */
+  function standaardPrijsHTML(t) {
+    if (!t) return '<div class="hksec"><h4>Standaardprijs</h4><p class="hint">Geen standaardprijs ingesteld</p></div>';
+    const prijs = t.prijs == null ? 'geen prijs' : '€ ' + Number(t.prijs).toFixed(2).replace('.', ',');
+    return `<div class="hksec"><h4>Standaardprijs</h4><p><b>${prijs} per ${esc(t.eenheid)}</b>${t.omschrijving ? ' · ' + esc(t.omschrijving) : ''}</p></div>`;
   }
   function plaatsHover(hk, x, y) {
     const r = hk.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
@@ -2430,6 +2437,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());
