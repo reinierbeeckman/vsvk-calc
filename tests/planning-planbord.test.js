@@ -460,3 +460,13 @@ test('hoverkaart materieel: kop is kenteken en zoeknaam, kenteken niet dubbel', 
   assert.match(m.hkMatHTML('t2'), /<b>TP01<\/b>/, 'zonder kenteken alleen de zoeknaam');
   m.data.mat = []; m.data.matInfo = new Map();
 });
+
+test('lijst links: geen tab Klanten meer; een bewaarde keuze "klanten" valt terug op Mensen', () => {
+  assert.deepEqual(plain(m.POOL_TABS), ['medewerkers', 'materieel', 'materiaal', 'voorraad', 'ploegen']);
+  assert.equal(m.poolKeuze('klanten'), 'medewerkers');
+  assert.equal(m.poolKeuze('onzin'), 'medewerkers');
+  assert.equal(m.poolKeuze('ploegen'), 'ploegen');
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/planbord-scherm.js'), 'utf8');
+  assert.doesNotMatch(bron, /[Ss]leep een klant/);
+  assert.doesNotMatch(bron, /data-drag="klant"/);
+});

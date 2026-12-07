@@ -91,9 +91,11 @@
   const absMs = (datum, uur) => { const d = parseD(datum); return d.getTime() + uur * 36e5; };
 
   /* ---------- toestand ---------- */
+  const POOL_TABS = ['medewerkers', 'materieel', 'materiaal', 'voorraad', 'ploegen'];
+  const poolKeuze = k => POOL_TABS.includes(k) ? k : 'medewerkers';
   const ui = {
     datum: vandaag(), nacht: false, week: false, compact: !!lees('vsvk-pb-compact', false), zoom: lees('vsvk-pb-zoom', 56),
-    toon: 'alle', dicht: {}, max: null, uitleg: false, pool: lees('vsvk-pb-pool', 'medewerkers'), mensen: lees('vsvk-pb-mensen', 'alles'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
+    toon: 'alle', dicht: {}, max: null, uitleg: false, pool: poolKeuze(lees('vsvk-pb-pool', 'medewerkers')), mensen: lees('vsvk-pb-mensen', 'alles'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
     plEdit: null, plDel: null, oc: null, drawer: null, vest: null
   };
   const data = { memos: [], memoFout: '', klussen: [], orders: new Map(), mw: [], mat: [], voorraad: [], alleVoorraad: [], vestigingen: [], mijnVest: null, alleKlussen: [], alleMw: [], alleMat: [], types: [], klanten: [], artikelen: [], inhuur: [], ihPool: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
@@ -944,12 +946,11 @@
   const blokPos = (k, t, top) => `left:${Math.max(PBA(), k.start) * HW() + 1}px;width:${Math.max(.5, Math.min(PBE(), k.start + k.duur) - Math.max(PBA(), k.start)) * HW() - 3}px;top:${top}px`;
 
   /* ---------- planninglade ---------- */
+  // Klanten staan niet meer in de lijst: een werkopdracht maak je via Werkopdrachten of uit Voorraad.
   function poolHTML() {
     const q = ui.q.trim().toLowerCase(), d = ui.datum, ks = dagKlussen(d), match = s => !q || s.toLowerCase().includes(q);
     let items = '';
-    if (ui.pool === 'klanten') {
-      items = data.klanten.slice().sort(byName).filter(k => match([k.naam, k.plaats, k.debiteurnummer].join(' '))).map(k => `<div class="pi" data-drag="klant" data-id="${esc(k.id)}"><b>${esc(k.naam || 'Klant')}</b><small>${esc([k.straat, k.plaats].filter(Boolean).join(', ') || 'Geen adres')}</small></div>`).join('');
-    } else if (ui.pool === 'medewerkers') {
+    if (ui.pool === 'medewerkers') {
       const afd = id => afwOp(id, d).length ? 1 : 0;
       const pool = mensenPool(ui.mensen, data.mw, data.ihPool);
       items = pool.intern.filter(m => match([m.naam, m.functie, ...(m.skills || []).map(x => x.naam)].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(m => {
@@ -1005,7 +1006,6 @@
       }).join('');
     }
     const lbl = {
-      klanten: 'Sleep een klant op een uur in het bord voor een nieuwe werkopdracht.',
       medewerkers: 'Sleep op een klus om toe te voegen; kies boven de lijst intern, extern of alles. Sleep een blok terug naar deze lijst om iemand van de klus te halen. Grijs = al ingepland.',
       materieel: 'Sleep materieel op een klus.', voorraad: 'Werkopdrachten zonder datum. Sleep er een op een uur in het bord: hij wordt op deze dag en dat tijdstip ingepland.', materiaal: 'Bovenaan wat er op deze dag nodig is. Sleep een materiaal op een klus om het toe te voegen.',
       ploegen: 'Sleep een ploeg op een klus: iedereen en het materieel komen er in één keer op. Sleep namen of materieel uit het planbord op een ploeg om hem samen te stellen.'
@@ -1013,10 +1013,10 @@
     const tab = ([k, l, n]) => `<button role="tab" data-pool="${k}" aria-selected="${ui.pool === k}">${l}<span class="pn">${n}</span></button>`;
     const mensN = (p => p.intern.length + p.extern.length)(mensenPool(ui.mensen, data.mw, data.ihPool));
     const soortKeuze = ui.pool !== 'medewerkers' ? '' : `<select id="poolsoort" aria-label="Toon medewerkers">${[['alles', 'Alles'], ['intern', 'Intern'], ['extern', 'Extern (inhuur)']].map(([v, l]) => `<option value="${v}" ${(['intern', 'extern'].includes(ui.mensen) ? ui.mensen : 'alles') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-    const tabs = [['medewerkers', 'Mensen', mensN], ['klanten', 'Klanten', data.klanten.length], ['materieel', 'Materieel', data.mat.length], ['materiaal', 'Materiaal', data.artikelen.length]];
+    const tabs = [['medewerkers', 'Mensen', mensN], ['materieel', 'Materieel', data.mat.length], ['materiaal', 'Materiaal', data.artikelen.length]];
     return `<aside class="pool">
       <div class="pool-tabs" role="tablist">${tabs.map(tab).join('')}${tab(['voorraad', 'Voorraad', data.voorraad.length])}${tab(['ploegen', 'Ploegen', data.ploegen.length])}</div>
-      <div class="pool-search">${soortKeuze}<input id="poolq" type="search" placeholder="${ui.pool === 'klanten' ? 'Zoek klant, sleep naar het bord' : ui.pool === 'medewerkers' ? 'Zoek medewerker of functie' : ui.pool === 'materiaal' ? 'Zoek materiaal' : ui.pool === 'voorraad' ? 'Zoek werkopdracht, klant of plaats' : ui.pool === 'ploegen' ? 'Zoek ploeg of naam' : 'Zoek materieel'}" value="${esc(ui.q)}" aria-label="Zoeken in lijst" title="${esc(lbl)}"><p class="hint">${lbl}</p></div>
+      <div class="pool-search">${soortKeuze}<input id="poolq" type="search" placeholder="${ui.pool === 'medewerkers' ? 'Zoek medewerker of functie' : ui.pool === 'materiaal' ? 'Zoek materiaal' : ui.pool === 'voorraad' ? 'Zoek werkopdracht, klant of plaats' : ui.pool === 'ploegen' ? 'Zoek ploeg of naam' : 'Zoek materieel'}" value="${esc(ui.q)}" aria-label="Zoeken in lijst" title="${esc(lbl)}"><p class="hint">${lbl}</p></div>
       <div class="pool-list">${items || '<div class="empty">Niets gevonden.</div>'}</div>
     </aside>`;
   }
@@ -1091,9 +1091,9 @@
         <div class="grid ${ui.nacht ? 'pbnacht' : ''}" style="--uren:${PBN()};--mid:${24 - PBA()}">
           <div class="grow hdr"><div class="rh"><div class="toon" role="group" aria-label="Welke rijen tonen">${[['alle', 'Alle'], ['bezet', 'Ingepland'], ['vrij', 'Beschikbaar']].map(([k, l]) => `<button type="button" data-act="pbtoon" data-v="${k}" aria-pressed="${toon === k}">${l}</button>`).join('')}</div></div><div class="hours">${hours}</div></div>
           ${toonSect('ovz') ? `          ${sectKop('ovz', 'Opdrachten vandaag', ovzKl.length)}
-          ${dicht.ovz ? '' : (ovzRows || `<div class="empty">${los.length ? 'Alle opdrachten van deze dag staan nog bij Te plannen.' : 'Nog geen opdrachten op deze dag. Maak een werkopdracht of sleep een klant naar het bord.'}</div>`)}` : ''}
+          ${dicht.ovz ? '' : (ovzRows || `<div class="empty">${los.length ? 'Alle opdrachten van deze dag staan nog bij Te plannen.' : 'Nog geen opdrachten op deze dag. Maak een werkopdracht of sleep er een uit Voorraad naar het bord.'}</div>`)}` : ''}
           ${toonSect('los') ? `          ${sectKop('los', 'Te plannen', los.length, null, los.length ? 'teb' : '')}
-          ${dicht.los ? '' : (losRow || `<div class="grow"><div class="rh"><b class="okt">Alles is gepland</b><small><span>Sleep een klant hierheen voor een nieuwe opdracht</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:1">${nowL}</div></div>`)}` : ''}
+          ${dicht.los ? '' : (losRow || `<div class="grow"><div class="rh"><b class="okt">Alles is gepland</b></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:1">${nowL}</div></div>`)}` : ''}
           ${toonSect('mw') ? `          ${sectKop('mw', 'Medewerkers', mwsZ.length + ihZ.length, mensTot)}
           ${dicht.mw ? '' : ((rows + ihMens) || `<div class="empty">${mensTot ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : ui.mensen === 'extern' ? 'Nog geen actieve inhuurmedewerkers. Voeg ze toe via Lijsten › Leveranciers.' : 'Nog geen actieve medewerkers. Voeg ze toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('mat') ? `          ${sectKop('mat', 'Materieel', matsZ.length, mats.length)}
@@ -1866,7 +1866,6 @@
 
   /* ---------- slepen ---------- */
   function ghostTekst(dr) {
-    if (dr.type === 'klant') return (data.klanten.find(k => k.id == dr.id) || {}).naam || '';
     if (dr.type === 'vr') { const o = data.alleVoorraad.find(x => x.id === dr.id) || {}; return [o.nummer, o.klant].filter(Boolean).join(' · '); }
     if (dr.type === 'mw') return mwNaam(dr.id);
     if (dr.type === 'ih') return ihNaam(dr.id);
@@ -1971,13 +1970,6 @@
       drag.target = past ? null : { kind: 'track', h };
       return dropTip(e, past ? 'dit tijdstip is voorbij' : wat + ' inplannen op ' + datumKort(ui.datum) + ' ' + tijd(h) + '–' + tijdD(h + duur), !past && ctx.canEdit);
     }
-    if (drag.type === 'klant' && track) {
-      const tr = track.getBoundingClientRect(), h = Math.max(PBA(), Math.min(23, Math.floor((e.clientX - tr.left) / HW()) + PBA())), past = absMs(ui.datum, h) < Date.now();
-      track.classList.add(past ? 'hovernee' : 'hover');
-      const s = document.createElement('div'); s.className = 'slot' + (past ? ' nee' : ''); s.style.left = (h * HW() + 1) + 'px'; s.style.width = (4 * HW() - 3) + 'px'; s.style.top = '4px';
-      s.textContent = past ? 'Kan niet: dit tijdstip is voorbij' : tijd(h) + '–' + tijdD(h + 4); track.appendChild(s);
-      drag.target = { kind: 'track', h }; return dropTip(e, past ? 'dit tijdstip is voorbij' : 'nieuwe werkopdracht voor ' + wat + ' · ' + tijd(h), !past && ctx.canEdit);
-    }
     if (drag.type === 'blok' && track && track.dataset.mw === '_ovz' && drag.from === '_none' && drag.el.closest('.track') === track) {
       const tr = track.getBoundingClientRect(), x = e.clientX - tr.left - drag.grabX, h = Math.max(PBA(), Math.min(23.75, snap(x / HW()) + PBA()));
       const k = drag.k, past = absMs(ui.datum, h) < Date.now();
@@ -2013,7 +2005,6 @@
       if (t.kind === 'vak') { const doel = data.klussen.find(x => x.id === t.id); if (doel) verplaatsNaarVak(doel, d.type, d.id, t.lijn, t.vak); return; }
       if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id, t.lijn); else if (d.type === 'ih') plaatsInhuur(doel, d.id, t.lijn); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw, t.lijn); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
       if (t.kind === 'track' && d.type === 'vr') { planVoorraad(d.id, t.h); return; }
-      if (t.kind === 'track' && d.type === 'klant') { ctx.navigate('Werkopdrachten', { nieuw: { van: ui.datum, klantId: d.id, aanwezig: t.h } }); return; }
       if (t.kind === 'verplaats' && k) zetTijden(k, t.h, k.duur);
     } else if (commit && !ctx.canEdit) toast(geenRecht(), true);
   }
@@ -2108,7 +2099,7 @@
       return true;
     }
     if (drawer && d.kwMwchip) { drawer.pick = drawer.pick === d.kwMwchip ? null : d.kwMwchip; renderDrawer(); return true; }
-    if (d.pool) { ui.pool = d.pool; ui.q = ''; bewaar('vsvk-pb-pool', ui.pool); render(); return true; }
+    if (d.pool) { ui.pool = poolKeuze(d.pool); ui.q = ''; bewaar('vsvk-pb-pool', ui.pool); render(); return true; }
     if (d.zoom) { ui.zoom = +d.zoom; bewaar('vsvk-pb-zoom', ui.zoom); render(); return true; }
     if (d.sk === 'sluit') { sluitSnel(); return true; }
     if (d.sk === 'open') { const k = data.klussen.find(x => x.id === ui.snel); if (k) openEditor(k.id); return true; }
@@ -2270,7 +2261,7 @@
       const blokEl = el.closest('.blok');
       drag = { type: rz ? 'resize' : el.dataset.drag, rz: rz ? rz.dataset.resize : null, id: el.dataset.id, t: el.dataset.t, from: blokEl ? blokEl.dataset.mw : null, el: blokEl || el, x0: e.clientX, y0: e.clientY, started: false };
       if (blokEl) { const r = blokEl.getBoundingClientRect(); drag.grabX = e.clientX - r.left; }
-      if (!['klant', 'mw', 'mat', 'art', 'ih'].includes(drag.type)) e.preventDefault();
+      if (!['mw', 'mat', 'art', 'ih'].includes(drag.type)) e.preventDefault();
       if ((drag.type === 'mw' || drag.type === 'mat') && afwOp(drag.id, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(drag.id, el.dataset.d || ui.datum);
     });
     container.addEventListener('dragstart', e => { const c = e.target.closest ? e.target.closest('[data-skchip]') : null; if (c && e.dataTransfer) { e.dataTransfer.setData('text/plain', c.dataset.skchip); e.dataTransfer.effectAllowed = 'move'; ui.pick = null; } });
@@ -2438,6 +2429,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());
