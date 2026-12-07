@@ -163,3 +163,16 @@ test('Maken & printen: verwerkte werkbonnen staan er niet meer in', () => {
   assert.deepEqual(plain(m.printRijenVan(dag).map(w => w.id).sort()), ['a', 'c']);
   Object.assign(m.data, oud);
 });
+
+test('werkbon past op één A4: compacte opbouw en verkleinen als geheel', () => {
+  assert.equal(m.pasFactor(900, 1058), 1, 'past: niet verkleinen');
+  assert.equal(m.pasFactor(1058, 1058), 1);
+  assert.equal(m.pasFactor(1200, 1058), 0.881);
+  assert.equal(m.pasFactor(NaN, 1058), 1);
+  const order = { materialen: [{ omschrijving: 'Zand', aantal: 3, eenheid: 'm3' }], klussen: [{ id: 'k1', inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }], materieelInzetten: [{ materieel: 'Minigraver', medewerkerId: 'm1' }] }] };
+  const html = m.paperHTML(m.normSlip(lijstItem), order);
+  assert.match(html, /<div class="wbduo"><div><h4>Materieel<\/h4>[\s\S]*<div><h4>Geplande materialen<\/h4>/, 'materieel en materialen naast elkaar');
+  const extra = html.split('Extra meegenomen materialen')[1].split('<tbody>')[1].split('</tbody>')[0];
+  assert.equal((extra.match(/<tr>/g) || []).length, 4, 'vier lege regels voor extra materialen');
+  assert.ok(!m.paperHTML(m.normSlip(lijstItem), null).includes('wbduo'), 'geen lege kolommen zonder materieel/materialen');
+});

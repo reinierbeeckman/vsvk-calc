@@ -555,3 +555,29 @@
 #werkbonnen-scherm .pdfmenu .menu-pop button{background:none;border:0;text-align:left;padding:9px 12px;font:600 13px var(--f-body);color:var(--ink);cursor:pointer;display:grid;gap:1px;text-transform:none;letter-spacing:0}
 #werkbonnen-scherm .pdfmenu .menu-pop button small{font-weight:400;color:var(--muted);font-size:11.5px}
 #werkbonnen-scherm .pdfmenu .menu-pop button:hover{background:var(--surface-2)}
+
+/* Werkbon compact: past op één A4 (printen en PDF). Tekst blijft 10,5 px of groter. */
+#werkbonnen-scherm .paper{padding:18px 22px;gap:7px;font-size:12px;line-height:1.35}
+#werkbonnen-scherm .paper .ph{padding-bottom:7px;gap:12px}
+#werkbonnen-scherm .paper .ph .logo-svg{height:26px}
+#werkbonnen-scherm .paper .ph .phl{gap:5px}
+#werkbonnen-scherm .paper .ph .t b{font-size:20px}
+#werkbonnen-scherm .paper .bc{height:36px}
+#werkbonnen-scherm .paper .wbkop{margin-top:0;gap:14px}
+#werkbonnen-scherm .paper .wbnr{font-size:18px}
+#werkbonnen-scherm .paper .wbnaam{font-size:24px}
+#werkbonnen-scherm .paper .cols{gap:8px}
+#werkbonnen-scherm .paper .box{padding:6px 9px}
+#werkbonnen-scherm .paper .wbplan>b{margin-bottom:3px}
+#werkbonnen-scherm .paper .wbpgrid{gap:2px 12px}
+#werkbonnen-scherm .paper h4{font-size:11px;margin:3px 0 -3px}
+#werkbonnen-scherm .paper th{padding:3px 6px}
+#werkbonnen-scherm .paper td{padding:2px 6px;height:20px}
+#werkbonnen-scherm .paper .tline{height:24px}
+#werkbonnen-scherm .paper table.kv th{width:170px;font-size:10.5px}
+#werkbonnen-scherm .paper .wbwat{min-height:52px;padding:6px 9px;font-size:12px;line-height:1.4}
+#werkbonnen-scherm .paper .wbduo{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:7px 12px;align-items:start}
+#werkbonnen-scherm .paper .wbduo>div{display:grid;gap:7px}
+#werkbonnen-scherm .paper td.wbopm{height:40px;vertical-align:top}
+#werkbonnen-scherm .paper .foot{padding-top:4px}
+#werkbonnen-scherm .invulbon .paper{padding:18px 20px}

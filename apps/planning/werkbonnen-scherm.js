@@ -329,7 +329,7 @@
     const rij = (kop, inh, stijl) => `<tr><th>${kop}</th><td${stijl ? ` style="${stijl}"` : ''}>${inh}</td></tr>`;
     const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;
-    const extra = (rg.extra || []).slice(); while (extra.length < (invul ? Math.max(3, extra.length) : 5)) extra.push({});
+    const extra = (rg.extra || []).slice(); while (extra.length < (invul ? Math.max(3, extra.length) : 4)) extra.push({});
     return `<div class="paper">
     <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b>${w.wo ? `<span>Werkopdracht <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.wo)}</b></span><br>` : ''}<span>${korteDatum(w.datum)}</span></div></div>
     <div class="wbkop"><span class="wbnr">${esc(w.nummer)}</span><span class="wbnaam">${esc(w.mw)}</span></div>
@@ -352,15 +352,15 @@
     <h4>Wat moet er gebeuren</h4>
     <div class="wbwat">${esc([o.werkInhoud, o.instructies].filter(Boolean).join('\n\n')) || '&nbsp;'}</div>
     ${ploeg.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam</th><th>Telefoon</th><th>Vertrek VSVK</th><th>Materieel</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td>${esc(p.naam)}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}</td><td class="tel">${p.tel ? `<a href="tel:${esc(p.tel.replace(/\s+/g, ''))}">${esc(p.tel)}</a>` : '—'}</td><td class="num">${p.vertrek != null ? tijdD(p.vertrek) : '—'}</td><td>${esc(p.mat.join(', ')) || '—'}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${mat.length ? `<h4>Materieel</h4><table><thead><tr><th>Omschrijving</th><th>Bij</th></tr></thead><tbody>${mat.map(x => { const eigen = i && ((x.medewerkerId && x.medewerkerId === i.medewerkerId) || (x.inhuurmedewerkerId && x.inhuurmedewerkerId === i.inhuurmedewerkerId)); const wie = (j.inzetten || []).find(y => (x.medewerkerId && y.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && y.inhuurmedewerkerId === x.inhuurmedewerkerId)); const verh = window.VsvkBediener.isVerhuur(order, x, data.groepen); return `<tr style="${eigen ? 'font-weight:700' : 'font-weight:400;color:var(--muted)'}"><td>${esc(x.materieel || '')}</td><td>${eigen ? 'Jij' : verh ? 'losse verhuur' : wie ? esc(wie.medewerker || wie.inhuurmedewerker || '') : '—'}</td></tr>`; }).join('')}</tbody></table>` : ''}
-    ${materialen.length ? `<h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${mat.length || materialen.length ? `<div class="wbduo">` : ''}${mat.length ? `<div><h4>Materieel</h4><table><thead><tr><th>Omschrijving</th><th>Bij</th></tr></thead><tbody>${mat.map(x => { const eigen = i && ((x.medewerkerId && x.medewerkerId === i.medewerkerId) || (x.inhuurmedewerkerId && x.inhuurmedewerkerId === i.inhuurmedewerkerId)); const wie = (j.inzetten || []).find(y => (x.medewerkerId && y.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && y.inhuurmedewerkerId === x.inhuurmedewerkerId)); const verh = window.VsvkBediener.isVerhuur(order, x, data.groepen); return `<tr style="${eigen ? 'font-weight:700' : 'font-weight:400;color:var(--muted)'}"><td>${esc(x.materieel || '')}</td><td>${eigen ? 'Jij' : verh ? 'losse verhuur' : wie ? esc(wie.medewerker || wie.inhuurmedewerker || '') : '—'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+    ${materialen.length ? `<div><h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}${mat.length || materialen.length ? '</div>' : ''}
     <h4>Uren</h4>
     <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd</th><th>Pauze</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>
       ${invul ? `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${IV('t_start', rg.start, '', 'time')}</td><td>${IV('t_reis', rg.reis, '0:45')}</td><td>${IV('t_pauze', rg.pauze, 'min')}</td><td>${IV('t_eind', rg.eind, '', 'time')}</td><td id="t_tot" class="num">${regTotaal(rg) != null ? hmu(regTotaal(rg)) + ' u' : ''}</td></tr>` : `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${esc(rg.start)}</td><td>${esc(rg.reis)}</td><td>${rg.pauze ? esc(rg.pauze) + ' min' : ''}</td><td>${esc(rg.eind)}</td><td>${regTotaal(rg) != null ? urenTxt(regTotaal(rg)) + ' u' : ''}</td></tr>
       <tr class="tline"><td></td><td></td><td></td><td></td><td></td><td></td></tr>`}</tbody></table>
     <h4>Extra meegenomen materialen</h4>
     <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${extra.map((x, n) => invul ? `<tr><td><input class="pin" data-exo="${n}" value="${esc(x.omschr || '')}" aria-label="Omschrijving regel ${n + 1}"></td><td><input class="pin" data-exa="${n}" value="${esc(x.aantal || '')}" aria-label="Aantal regel ${n + 1}"></td><td><input class="pin" data-exe="${n}" value="${esc(x.eenheid || '')}" aria-label="Eenheid regel ${n + 1}"></td></tr>` : `<tr><td>${esc(x.omschr || '')}</td><td>${esc(x.aantal || '')}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>${invul ? '<div><button class="btn sm" data-act="explus">+ Regel</button></div>' : ''}
-    <h4>Opmerkingen</h4>${invul ? `<textarea class="pin" id="t_opm" rows="3" aria-label="Opmerkingen">${esc(rg.opmerking || '')}</textarea>` : `<table><tbody><tr><td style="height:46px">${esc(rg.opmerking || '')}</td></tr></tbody></table>`}
+    <h4>Opmerkingen</h4>${invul ? `<textarea class="pin" id="t_opm" rows="3" aria-label="Opmerkingen">${esc(rg.opmerking || '')}</textarea>` : `<table><tbody><tr><td class="wbopm">${esc(rg.opmerking || '')}</td></tr></tbody></table>`}
     <div class="foot"><span>VSVK · Werkbon ${esc(w.nummer)}</span><span>Lever deze bon na afloop in bij de planning</span></div>
   </div>`;
   }
@@ -416,14 +416,9 @@
       for (let n = 0; n < gesorteerd.length; n++) {
         const w = gesorteerd[n], canvas = await bonAlsBeeld(w, orders.get(w.woId), laag);
         if (n) pdf.addPage();
-        /* past de bon niet op één A4, dan over meerdere pagina's in stroken */
-        const mmPerPx = BW / canvas.width, pagPx = Math.floor((PH - 2 * M) / mmPerPx);
-        for (let y = 0, p = 0; y < canvas.height; y += pagPx, p++) {
-          const h = Math.min(pagPx, canvas.height - y), stuk = document.createElement('canvas'); stuk.width = canvas.width; stuk.height = h;
-          stuk.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-          if (p) pdf.addPage();
-          pdf.addImage(stuk.toDataURL('image/jpeg', 0.92), 'JPEG', M, M, BW, h * mmPerPx);
-        }
+        /* altijd één A4 per bon: is hij te lang, dan schaalt hij als geheel (gecentreerd) in plaats van over twee pagina's */
+        const hoogMm = canvas.height * (BW / canvas.width), f = pasFactor(hoogMm, PH - 2 * M), bw = BW * f;
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', M + (BW - bw) / 2, M, bw, hoogMm * f);
       }
       const bestand = (naam || (gesorteerd.length === 1 ? 'Werkbon ' + gesorteerd[0].nummer + (gesorteerd[0].mw ? ' ' + gesorteerd[0].mw : '') : 'Werkbonnen ' + korteDatum(gesorteerd[0].datum))).replace(/[\\/:*?"<>|]+/g, '-') + '.pdf';
       const blob = pdf.output('blob');
@@ -450,6 +445,16 @@
     order.__vol = true; data.orders.set(woId, order); return order;
   }
 
+  /* Werkbon op één A4: past hij (uitzonderlijk) niet, dan verkleinen we hem in zijn geheel in plaats van hem over twee pagina's te knippen. */
+  const A4_PRINT = { breedte: 733, hoogte: 1058 }; // A4 min 8 mm marge, in CSS-pixels (96 dpi)
+  const pasFactor = (hoogte, max) => !(hoogte > max) || !(max > 0) ? 1 : Math.floor((max / hoogte) * 1000) / 1000;
+  function pasOpEenPagina(laag) {
+    const oud = laag.getAttribute('style') || '';
+    laag.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${A4_PRINT.breedte}px;visibility:hidden`;
+    laag.querySelectorAll('.paper').forEach(p => { p.style.zoom = ''; const f = pasFactor(p.getBoundingClientRect().height, A4_PRINT.hoogte); if (f < 1) p.style.zoom = String(f); });
+    laag.setAttribute('style', oud);
+  }
+
   /* printen: de bonnen komen in een printlaag; de browser maakt er een PDF van (Opslaan als PDF) */
   async function printBonnen(slips) {
     if (!slips.length) return false;
@@ -460,9 +465,10 @@
     laag = document.createElement('div'); laag.className = 'printlaag';
     laag.innerHTML = gesorteerd.map(w => paperHTML(w, orders.get(w.woId))).join('');
     ctx.container.appendChild(laag);
+    pasOpEenPagina(laag);
     if (!document.getElementById('wb-print-css')) {
       const s = document.createElement('style'); s.id = 'wb-print-css';
-      s.textContent = '#werkbonnen-scherm .printlaag{display:none}@media print{body *{visibility:hidden}#werkbonnen-scherm .printlaag,#werkbonnen-scherm .printlaag *{visibility:visible}#werkbonnen-scherm .printlaag{display:block;position:absolute;left:0;top:0;width:100%}#werkbonnen-scherm .printlaag .paper{break-after:page;box-shadow:none;border:0}}';
+      s.textContent = '#werkbonnen-scherm .printlaag{display:none}@media print{body *{visibility:hidden}#werkbonnen-scherm .printlaag,#werkbonnen-scherm .printlaag *{visibility:visible}#werkbonnen-scherm .printlaag{display:block;position:absolute;left:0;top:0;width:100%}#werkbonnen-scherm .printlaag .paper{break-after:page;break-inside:avoid;box-shadow:none;border:0}}@page{size:A4;margin:8mm}';
       document.head.appendChild(s);
     }
     try { window.print(); } finally { setTimeout(() => { const l = ctx.container.querySelector('.printlaag'); if (l) l.remove(); }, 400); }
@@ -1917,6 +1923,6 @@
 
   window.VsvkWerkbonnen = {
     open,
-    model: { ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
+    model: { pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
   };
 }());
