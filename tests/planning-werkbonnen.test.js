@@ -174,7 +174,8 @@ test('werkbon past op één A4: compacte opbouw en verkleinen als geheel', () =>
   assert.match(html, /<div class="wbduo"><div><h4>Geplande materialen<\/h4>[\s\S]*<div><h4>Extra meegenomen materialen<\/h4>/, 'geplande en extra materialen naast elkaar');
   const extra = html.split('Extra meegenomen materialen')[1].split('<tbody>')[1].split('</tbody>')[0];
   assert.equal((extra.match(/<tr>/g) || []).length, 4, 'vier lege regels voor extra materialen');
-  assert.ok(!m.paperHTML(m.normSlip(lijstItem), null).includes('class="wbduo"'), 'zonder geplande materialen staat Extra over de volle breedte');
+  const zonder = m.paperHTML(m.normSlip(lijstItem), null);
+  assert.match(zonder, /<div class="wbduo"><div><h4>Geplande materialen<\/h4>[\s\S]*Geen materialen gepland[\s\S]*<div><h4>Extra meegenomen materialen<\/h4>/, 'ook zonder geplande materialen staan beide blokken naast elkaar');
 });
 
 test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, start en materieel-ID', () => {

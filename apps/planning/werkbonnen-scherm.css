@@ -598,3 +598,7 @@
 #werkbonnen-scherm .paper .matid{font:600 11px var(--f-mono,monospace);border:1px solid var(--beige,#d8d4cc);padding:0 4px;margin-left:4px;white-space:nowrap}
 #werkbonnen-scherm .paper tr.wblos td{color:var(--muted,#5d5a54)}
 @media (max-width:640px){#werkbonnen-scherm .paper .wbtop{grid-template-columns:1fr}}
+#werkbonnen-scherm .paper .wbduo{grid-template-columns:1fr 1fr}
+#werkbonnen-scherm .paper .wbduo h4{margin:3px 0 0}
+#werkbonnen-scherm .paper td.wbleeg{color:var(--muted,#5d5a54);font-style:italic}
+@media (max-width:640px){#werkbonnen-scherm .paper .wbduo{grid-template-columns:1fr}}
