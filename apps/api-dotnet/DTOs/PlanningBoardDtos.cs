@@ -35,7 +35,7 @@ public sealed record PlanningKlusRateDto(
 
 public sealed record PlanningBoardMaterialAssignmentDto(
   Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null, string? Behoefte = null,
-  Guid? InhuurmedewerkerId = null);
+  Guid? InhuurmedewerkerId = null, string? Kenteken = null, string? Zoeknaam = null);
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,

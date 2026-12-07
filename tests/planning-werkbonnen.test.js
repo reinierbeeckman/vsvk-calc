@@ -73,7 +73,7 @@ test('werkbon-voorbeeld bevat barcode, medewerker, klant, planning en uren', () 
       materieelInzetten: [{ materieel: 'Minigraver 3t', medewerkerId: 'm1' }] }]
   };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  for (const tekst of ['WERKBON', 'WB-0001-01', 'Jan de Vries', 'Gemeente', 'Herinrichting parkeerplaats', 'Oostpolder', 'Berkel', 'PO-1', 'wbkop', 'Ploeg op deze klus', 'Wat moet er gebeuren', 'Afzetten met hekken', 'Piet Bakker', 'Minigraver 3t', 'Jij', '<span>Vertrek VSVK</span><b class="wbptijd">06:30</b>', 'class="bc"'])
+  for (const tekst of ['WERKBON', 'WB-0001-01', 'Jan de Vries', 'Gemeente', 'Herinrichting parkeerplaats', 'Oostpolder', 'Berkel', 'PO-1', 'wbkop', 'Ploeg op deze klus', 'Wat moet er gebeuren', 'Afzetten met hekken', 'Piet Bakker', 'Minigraver 3t', '(jij)', '<span>Vertrek VSVK</span><b><span class="wbptijd">06:30</span>', 'class="bc"'])
     assert.ok(html.includes(tekst), tekst);
   assert.ok(m.paperHTML(m.normSlip(lijstItem), null).includes('WB-0001-01'), 'ook zonder werkopdracht-details');
 });
@@ -171,8 +171,35 @@ test('werkbon past op één A4: compacte opbouw en verkleinen als geheel', () =>
   assert.equal(m.pasFactor(NaN, 1058), 1);
   const order = { materialen: [{ omschrijving: 'Zand', aantal: 3, eenheid: 'm3' }], klussen: [{ id: 'k1', inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }], materieelInzetten: [{ materieel: 'Minigraver', medewerkerId: 'm1' }] }] };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  assert.match(html, /<div class="wbduo"><div><h4>Materieel<\/h4>[\s\S]*<div><h4>Geplande materialen<\/h4>/, 'materieel en materialen naast elkaar');
+  assert.match(html, /<div class="wbduo"><div><h4>Geplande materialen<\/h4>[\s\S]*<div><h4>Extra meegenomen materialen<\/h4>/, 'geplande en extra materialen naast elkaar');
   const extra = html.split('Extra meegenomen materialen')[1].split('<tbody>')[1].split('</tbody>')[0];
   assert.equal((extra.match(/<tr>/g) || []).length, 4, 'vier lege regels voor extra materialen');
-  assert.ok(!m.paperHTML(m.normSlip(lijstItem), null).includes('wbduo'), 'geen lege kolommen zonder materieel/materialen');
+  assert.ok(!m.paperHTML(m.normSlip(lijstItem), null).includes('class="wbduo"'), 'zonder geplande materialen staat Extra over de volle breedte');
+});
+
+test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, start en materieel-ID', () => {
+  const order = {
+    korteWerkomschrijving: 'Herinrichting', werkInhoud: 'Opbreken', werkadres: 'Oostpolder 1', werkPlaats: 'Berkel', ordernummers: ['PO-1'], bestellerNaam: 'R. de Groot',
+    klussen: [{ id: 'k1', startTijd: '07:00:00', reisHeen: '00:30:00', inzetten: [
+      { id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', startTijd: '07:00:00', werkbon: { nummer: 'WB-0001-01' } },
+      { id: 'i2', inhuurmedewerkerId: 'h1', inhuurmedewerker: 'Abdi M.', startTijd: '08:00:00', werkbon: null }],
+      materieelInzetten: [
+        { materieel: 'Minigraver 3t', medewerkerId: 'm1', zoeknaam: 'MG-12', kenteken: 'VK-123-B' },
+        { materieel: 'Aanhanger', inhuurmedewerkerId: 'h1', zoeknaam: 'Aanhanger', kenteken: null },
+        { materieel: 'Hoogwerker', zoeknaam: 'HW-01', kenteken: 'HW-01' }] }]
+  };
+  m.data.tel = new Map([['m1', '06 1234 5678']]);
+  const html = m.paperHTML(m.normSlip(lijstItem), order);
+  assert.equal(html.split('WB-0001-01').length - 1, 3, 'bonnummer alleen bij de streepjescode (aria-label + tekst) en in de voet');
+  assert.ok(!html.includes('wbnr'), 'geen tweede groot bonnummer');
+  assert.match(html, /<div class="wbtop">\s*<div class="box wbplan">[\s\S]*<div class="box wboms">/, 'klant & planning naast werkomschrijving');
+  assert.ok(!html.includes('<h4>Werkomschrijving'), 'werkomschrijving niet meer als losse tabel eronder');
+  assert.ok(!html.includes('<h4>Materieel</h4>'), 'geen aparte materieeltabel meer');
+  assert.match(html, /<th>Naam en telefoon<\/th><th class="num">Start<\/th><th>Materieel en ID<\/th>/);
+  assert.match(html, /<b>Jan de Vries<\/b> <small>\(jij\)<\/small><br><span class="tel"><a href="tel:0612345678">06 1234 5678<\/a><\/span>/);
+  assert.match(html, /<b class="wbptijd">07:00<\/b><br><small>vertrek 06:30<\/small>/);
+  assert.match(html, /Minigraver 3t <span class="matid">MG-12 · VK-123-B<\/span>/);
+  assert.match(html, /<b>Abdi M\.<\/b> <small>\(inhuur\)<\/small>[\s\S]*<b class="wbptijd">08:00<\/b>[\s\S]*<div class="wbmat">Aanhanger<\/div>/, 'ID gelijk aan de naam niet herhalen');
+  assert.match(html, /<tr class="wblos"><td><b>Nog geen bediener<\/b><\/td><td class="num">—<\/td><td><div class="wbmat">Hoogwerker <span class="matid">HW-01<\/span>/);
+  m.data.tel = new Map();
 });
