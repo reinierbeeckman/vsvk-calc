@@ -204,3 +204,14 @@ test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, star
   assert.match(html, /<tr class="wblos"><td><b>Nog geen bediener<\/b><\/td><td class="num">—<\/td><td><div class="wbmat">Hoogwerker <span class="matid">HW-01<\/span>/);
   m.data.tel = new Map();
 });
+
+test('werkbon: geplande materialen komen uit Wie en wat nodig van de klus', () => {
+  const order = { materialen: [{ omschrijving: 'Op werkopdracht', aantal: 1, eenheid: 'st' }], klussen: [{ id: 'k1',
+    inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }],
+    materialen: [{ id: 'a1', aantal: 12, omschrijving: 'Verkeersbord A1', eenheid: 'stuk' }] }] };
+  const html = m.paperHTML(m.normSlip(lijstItem), order);
+  assert.match(html, /<td>Verkeersbord A1<\/td><td>12<\/td><td>stuk<\/td>/);
+  assert.ok(!html.includes('Op werkopdracht'), 'klusmaterialen gaan voor');
+  order.klussen[0].materialen = [];
+  assert.match(m.paperHTML(m.normSlip(lijstItem), order), /<td>Op werkopdracht<\/td>/, 'zonder klusmaterialen die van de werkopdracht');
+});

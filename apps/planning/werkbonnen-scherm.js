@@ -335,7 +335,8 @@
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     /* materieel dat bij niemand in de ploeg hoort (losse verhuur of nog geen bediener) komt als eigen regel in dezelfde tabel */
     const los = matVanDag.filter(m => !ploeg.some(p => p.mat.includes(m)));
-    const materialen = order ? (order.materialen || []) : [];
+    /* geplande materialen komen uit 'Wie en wat nodig' van de klus; alleen als die leeg is, die van de werkopdracht zelf */
+    const materialen = j && (j.materialen || []).length ? j.materialen : order ? (order.materialen || []) : [];
     const o = order || {};
     const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;

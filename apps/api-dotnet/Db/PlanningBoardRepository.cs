@@ -48,7 +48,13 @@ public sealed class PlanningBoardRepository(
                 assignment.Id, assignment.Datum, assignment.MaterieelId,
                 assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken,
                 assignment.MedewerkerId, assignment.Behoefte, assignment.InhuurmedewerkerId,
-                assignment.Materieel.Kenteken, assignment.Materieel.Zoeknaam)).ToList(), null, null, null)).ToList(),
+                assignment.Materieel.Kenteken, assignment.Materieel.Zoeknaam)).ToList(),
+            // Materialen uit 'Wie en wat nodig' van de klus (voor werkbon en planbord); naam/eenheid uit het artikel als ze leeg zijn
+            job.Materialen.OrderBy(item => item.Omschrijving).Select(item => new PlanningKlusArticleDto(
+              item.Id, item.Aantal, item.ArtikelId,
+              item.Omschrijving ?? (item.Artikel != null ? item.Artikel.Naam : null),
+              item.Eenheid ?? (item.Artikel != null ? item.Artikel.Eenheid.Naam : null))).ToList(),
+            null, null)).ToList(),
         order.VestigingId, order.OptieTot, order.Soort, order.InternProjectnummer, order.BestellerId,
         order.BestellerNaam, order.BestellerTelefoon, order.BestellerEmail, order.OptieReden,
         order.WeekendOverslaan, order.VrijeDagen.Select(item => item.Datum).ToList(), order.Voorraad,
