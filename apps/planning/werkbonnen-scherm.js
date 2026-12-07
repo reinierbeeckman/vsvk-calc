@@ -536,9 +536,14 @@
   </div>`;
   }
 
+  /* Maken & printen: verwerkte bonnen zijn klaar en staan hier niet meer (wel in Verkoop en verder) */
+  const inMaken = w => w.status !== 'Verwerkt';
+  const maakLijst = () => data.slips.filter(inMaken);
+  const statusOptiesMaken = () => STATUS.filter(x => x !== 'Verwerkt');
   function lijstHTML() {
     const f = ui.filter, q = f.q.trim().toLowerCase();
-    const alle = [...data.slips].sort((a, b) => b.datum.localeCompare(a.datum) || nl(b.nummer, a.nummer));
+    if (f.status === 'Verwerkt') f.status = '';
+    const alle = [...maakLijst()].sort((a, b) => b.datum.localeCompare(a.datum) || nl(b.nummer, a.nummer));
     const rows = alle.filter(w => (!f.status || w.status === f.status) && (!f.mw || w.mw === f.mw) && (!q || [w.nummer, w.wo, w.klant, w.oms, w.mw, w.datum].join(' ').toLowerCase().includes(q)));
     const st = dagStand(), wbAlle = st === 'alle' || !!q;
     if (!wbAlle) {
@@ -569,7 +574,7 @@
     return `<div class="panel">
  ${dagBar(rows.length, rows.length === 1 ? 'bon' : 'bonnen', !!q)}
     ${wbAlle ? '' : maakStrook(st)}
-    <div class="filters wbfilt"><input type="search" id="wbq" placeholder="Zoek op nummer, klant, medewerker…" value="${esc(f.q)}" aria-label="Zoeken"><select id="wbst" aria-label="Status"><option value="">Alle statussen</option>${STATUS.map(x => `<option ${f.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><select id="wbmw" aria-label="Medewerker"><option value="">Alle medewerkers</option>${namen.map(m => `<option ${f.mw === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>${nSel ? `<button class="btn sm primary" data-act="wbverwerk" data-ids="${[...ui.sel].join(',')}">Verwerkt (${nSel})</button>` : retR.length ? '<span class="hint">Vink bonnen aan die binnen zijn om ze op Verwerkt te zetten</span>' : ''}<button class="btn sm wbfilt-r" data-act="achteraf" title="Voor werk dat niet ingepland was: maak een nieuwe werkopdracht">+ Werkbon achteraf (spoed)</button></div>
+    <div class="filters wbfilt"><input type="search" id="wbq" placeholder="Zoek op nummer, klant, medewerker…" value="${esc(f.q)}" aria-label="Zoeken"><select id="wbst" aria-label="Status"><option value="">Alle statussen</option>${statusOptiesMaken().map(x => `<option ${f.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><select id="wbmw" aria-label="Medewerker"><option value="">Alle medewerkers</option>${namen.map(m => `<option ${f.mw === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>${nSel ? `<button class="btn sm primary" data-act="wbverwerk" data-ids="${[...ui.sel].join(',')}">Verwerkt (${nSel})</button>` : retR.length ? '<span class="hint">Vink bonnen aan die binnen zijn om ze op Verwerkt te zetten</span>' : ''}<button class="btn sm wbfilt-r" data-act="achteraf" title="Voor werk dat niet ingepland was: maak een nieuwe werkopdracht">+ Werkbon achteraf (spoed)</button></div>
     ${rows.length ? `<div class="scroll"><table class="rijen wb wbt">${colgroup}<thead><tr><th class="c">Uitgereikt</th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
     ${rijGroep(rows, x => x.datum, 7, wbAlle, rij)}
     </tbody></table></div>` : `<div class="empty">${alle.length ? (wbAlle ? 'Geen werkbonnen gevonden met deze filters.' : 'Geen werkbonnen voor deze dag.') : 'Nog geen werkbonnen.'}</div>`}
@@ -578,7 +583,7 @@
 
   /* rijen voor "Printen voor de ploeg": bestaande bonnen en nog te maken bonnen van deze ronde */
   function printRijenVan(d) {
-    const rijen = [...data.slips.filter(w => w.status !== 'Vervallen' && ronde(w) === d), ...data.nieuw.filter(r => ronde(r) === d && !r.optie)];
+    const rijen = [...data.slips.filter(w => w.status !== 'Vervallen' && inMaken(w) && ronde(w) === d), ...data.nieuw.filter(r => ronde(r) === d && !r.optie)];
     return rijen.sort((a, b) => nl(a.mw, b.mw) || a.datum.localeCompare(b.datum) || (a.start ?? 0) - (b.start ?? 0));
   }
   function printenHTML() {
@@ -1912,6 +1917,6 @@
 
   window.VsvkWerkbonnen = {
     open,
-    model: { ronde, normSlip, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
+    model: { ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
   };
 }());

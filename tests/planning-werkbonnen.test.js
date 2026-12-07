@@ -147,3 +147,19 @@ test('bediener ontbreekt: materieel zonder bediener op de klus blokkeert, losse 
   assert.equal(B.ontbreekt({ materieel: [{ materieelId: 'x1', losseVerhuur: true }] }, job, new Map()).length, 0);
   assert.equal(B.tekst([{ naam: 'Kraan' }]), 'Bediener ontbreekt: Kraan');
 });
+
+test('Maken & printen: verwerkte werkbonnen staan er niet meer in', () => {
+  const oud = { slips: m.data.slips, nieuw: m.data.nieuw };
+  m.data.slips = [
+    { id: 'a', nummer: 'WB-1', status: 'Uitgereikt', datum: '2026-12-01', start: 7, mw: 'Jan' },
+    { id: 'b', nummer: 'WB-2', status: 'Verwerkt', datum: '2026-12-01', start: 7, mw: 'Piet' },
+    { id: 'c', nummer: 'WB-3', status: 'Retour', datum: '2026-12-01', start: 7, mw: 'Kees' }];
+  m.data.nieuw = [];
+  assert.deepEqual(plain(m.maakLijst().map(w => w.id)), ['a', 'c']);
+  assert.equal(m.inMaken({ status: 'Verwerkt' }), false);
+  assert.equal(m.inMaken({ status: 'Retour' }), true);
+  assert.equal(m.statusOptiesMaken().includes('Verwerkt'), false, 'filter heeft geen optie Verwerkt');
+  const dag = m.ronde(m.data.slips[0]);
+  assert.deepEqual(plain(m.printRijenVan(dag).map(w => w.id).sort()), ['a', 'c']);
+  Object.assign(m.data, oud);
+});
