@@ -1316,7 +1316,7 @@
       k.medewerkers.forEach(id => { mens += regel(true, esc((data.mw.find(x => x.id === id) || {}).functie || 'Medewerker'), `<b class="${id === mwId ? 'mijn' : ''}">${esc(mwNaam(id))}</b>`); });
       k.inhuur.forEach(x => { mens += regel(true, esc(x.rol || 'Inhuur'), `<b>${esc(x.naam)}</b> <small>(inhuur)</small>`); });
     }
-    const arts = (k.job.materialen || k.order.materialen || []).map(x => { const a = data.artikelen.find(y => y.id === x.artikelId); return `<span>${esc(String(+x.aantal || 0).replace('.', ','))} ${esc(x.eenheid || (a && a.eenheid) || '')} ${esc(x.omschrijving || (a && a.naam) || '')}</span>`; });
+    const arts = [...(k.job.materialen || []), ...(k.order.materialen || [])].map(x => { const a = data.artikelen.find(y => y.id === x.artikelId); return `<span>${esc(String(+x.aantal || 0).replace('.', ','))} ${esc(x.eenheid || (a && a.eenheid) || '')} ${esc(x.omschrijving || (a && a.naam) || '')}</span>`; });
     const instr = String(k.order.instructies || '').trim();
     const adres = [k.order.werkadres, k.order.werkPlaats].filter(Boolean).join(', ');
     return `<div class="hkkop" style="--kc:${esc(k.kleur)}">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span>` : ''}<b>${esc(k.klant)}</b>${kopVan(k) ? `<small>${esc(kopVan(k))}</small>` : ''}</div>

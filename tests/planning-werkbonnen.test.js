@@ -205,13 +205,19 @@ test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, star
   m.data.tel = new Map();
 });
 
-test('werkbon: geplande materialen komen uit Wie en wat nodig van de klus', () => {
-  const order = { materialen: [{ omschrijving: 'Op werkopdracht', aantal: 1, eenheid: 'st' }], klussen: [{ id: 'k1',
+test('werkbon: geplande materialen uit Wie en wat nodig, op het planbord gesleept materiaal bij Extra', () => {
+  const order = { materialen: [{ artikelId: 'x', aantal: 2.5, omschrijving: null, eenheid: null, artikelNaam: 'Zandzakken', artikelEenheid: 'stuk' }], klussen: [{ id: 'k1',
     inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }],
     materialen: [{ id: 'a1', aantal: 12, omschrijving: 'Verkeersbord A1', eenheid: 'stuk' }] }] };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  assert.match(html, /<td>Verkeersbord A1<\/td><td>12<\/td><td>stuk<\/td>/);
-  assert.ok(!html.includes('Op werkopdracht'), 'klusmaterialen gaan voor');
+  const [gepland, extra] = html.split('Extra meegenomen materialen');
+  assert.match(gepland, /<td>Verkeersbord A1<\/td><td>12<\/td><td>stuk<\/td>/);
+  assert.ok(!gepland.includes('Zandzakken'), 'gesleept materiaal niet bij gepland');
+  const body = extra.split('<tbody>')[1].split('</tbody>')[0];
+  assert.match(body, /^<tr><td>Zandzakken<\/td><td>2,5<\/td><td>stuk<\/td><\/tr>/);
+  assert.equal((body.match(/<tr>/g) || []).length, 4, 'gesleept materiaal plus lege regels om bij te schrijven');
   order.klussen[0].materialen = [];
-  assert.match(m.paperHTML(m.normSlip(lijstItem), order), /<td>Op werkopdracht<\/td>/, 'zonder klusmaterialen die van de werkopdracht');
+  assert.match(m.paperHTML(m.normSlip(lijstItem), order), /Geen materialen gepland/, 'geen terugval op werkopdrachtmateriaal bij gepland');
+  const invul = m.paperHTML(m.normSlip(lijstItem), order, true);
+  assert.match(invul, /data-exo="0" value="Zandzakken"/, 'bij digitaliseren staat het gesleepte materiaal al ingevuld');
 });

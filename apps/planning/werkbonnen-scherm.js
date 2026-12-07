@@ -335,12 +335,17 @@
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     /* materieel dat bij niemand in de ploeg hoort (losse verhuur of nog geen bediener) komt als eigen regel in dezelfde tabel */
     const los = matVanDag.filter(m => !ploeg.some(p => p.mat.includes(m)));
-    /* geplande materialen komen uit 'Wie en wat nodig' van de klus; alleen als die leeg is, die van de werkopdracht zelf */
-    const materialen = j && (j.materialen || []).length ? j.materialen : order ? (order.materialen || []) : [];
+    /* geplande materialen = 'Wie en wat nodig' van de klus; wat op het planbord extra op de klus is gesleept
+       (materiaal op de werkopdracht) staat bij Extra meegenomen materialen */
+    const materialen = j ? (j.materialen || []) : [];
+    const gesleept = order ? (order.materialen || []).map(x => ({ omschr: x.omschrijving || x.artikelNaam || '', aantal: x.aantal != null ? String(x.aantal).replace('.', ',') : '', eenheid: x.eenheid || x.artikelEenheid || '' })).filter(x => x.omschr) : [];
     const o = order || {};
     const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;
-    const extra = (rg.extra || []).slice(); while (extra.length < (invul ? Math.max(3, extra.length) : 4)) extra.push({});
+    const opgeslagen = regVan(w);
+    const extra = ((rg.extra && rg.extra.length) ? rg.extra : opgeslagen ? (opgeslagen.extra || []) : gesleept).slice();
+    const regels = invul ? Math.max(3, extra.length) : Math.max(4, extra.length + 2); // op papier altijd ruimte om bij te schrijven
+    while (extra.length < regels) extra.push({});
     const tel = t => t ? `<a href="tel:${esc(t.replace(/\s+/g, ''))}">${esc(t)}</a>` : '<span class="geen">geen nummer</span>';
     return `<div class="paper">
     <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b>${w.wo ? `<span>Werkopdracht <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.wo)}</b></span><br>` : ''}<span>${esc(langeDatum(w.datum))}</span></div></div>
