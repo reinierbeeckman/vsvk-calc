@@ -114,7 +114,7 @@ public static class PlanningBoardEndpoints
           item.KeuringGeldigTot, item.Standplaats == null ? null : item.Standplaats.Naam,
           db.MaterieelTariefKoppelingen.Where(link => link.MaterieelId == item.Id && link.Standaard && link.Tarief.Actief)
             .Select(link => new PlanningBoardEquipmentRateDto(link.Tarief.Omschrijving, link.Tarief.Eenheid, link.Tarief.Prijs))
-            .FirstOrDefault()))
+            .FirstOrDefault(), item.Zoeknaam))
         .ToListAsync(cancellationToken);
       http.Response.Headers.CacheControl = "private, no-store";
       return Results.Ok(new PlanningBoardAvailabilityDto(absences, equipment));

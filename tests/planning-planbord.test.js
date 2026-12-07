@@ -448,3 +448,15 @@ test('hoverkaart materieel toont de standaardprijs (tariefafspraak) van het stuk
   assert.match(m.hkMatHTML('t2'), /Geen standaardprijs/);
   m.data.mat = []; m.data.matInfo = new Map();
 });
+
+test('hoverkaart materieel: kop is kenteken en zoeknaam, kenteken niet dubbel', () => {
+  m.data.mat = [{ id: 't1', naam: 'VJJ-94-P - Bakwagen', omschrijving: 'Bakwagen', categorieId: 'c1', type: 'Bakwagen' },
+    { id: 't2', naam: 'Trilplaat', omschrijving: 'Trilplaat', type: 'Klein materieel' }];
+  m.data.matInfo = new Map([['t1', { id: 't1', kenteken: 'VJJ-94-P', zoeknaam: 'BW035', standplaats: 'Pijnacker' }], ['t2', { id: 't2', zoeknaam: 'TP01' }]]);
+  const kaart = m.hkMatHTML('t1');
+  assert.match(kaart, /<b>VJJ-94-P · BW035<\/b>/);
+  assert.equal((kaart.match(/VJJ-94-P/g) || []).length, 1, 'kenteken maar één keer');
+  assert.match(kaart, /<small>Bakwagen · Bakwagen · Pijnacker<\/small>/);
+  assert.match(m.hkMatHTML('t2'), /<b>TP01<\/b>/, 'zonder kenteken alleen de zoeknaam');
+  m.data.mat = []; m.data.matInfo = new Map();
+});

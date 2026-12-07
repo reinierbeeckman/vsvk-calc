@@ -477,7 +477,7 @@
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
-      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
+      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
       data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
@@ -1351,8 +1351,9 @@
   function hkMatHTML(id) {
     const t = data.mat.find(x => x.id === id); if (!t) return '';
     const info = data.matInfo.get(id) || {}, d = ui.datum, ks = dagKlussen(d).filter(k => k.materieel.some(x => x.id === id)).sort((a, b) => a.start - b.start), af = afwOp(id, d)[0], ks2 = keurSig(t, d);
-    const code = info.kenteken || info.serienummer || '';
-    return `<div class="hkkop" style="--kc:var(--k2)"><b>${code ? esc(code) + ' · ' : ''}${esc(t.naam)}</b><small>${esc([t.type, info.standplaats].filter(Boolean).join(' · '))}</small></div>
+    // kop: kenteken en zoeknaam (bijv. VJJ-94-P · BW035); daaronder omschrijving, categorie en standplaats
+    const kop = [info.kenteken, info.zoeknaam].filter(Boolean).join(' · ') || t.omschrijving || t.naam;
+    return `<div class="hkkop" style="--kc:var(--k2)"><b>${esc(kop)}</b><small>${esc([t.omschrijving || t.naam, t.type, info.standplaats].filter(Boolean).join(' · '))}</small></div>
       <div class="hktijd">${af ? `<b style="color:var(--danger)">Niet beschikbaar · ${esc(af.type)}</b>${af.opm ? ' · ' + esc(af.opm) : ''}` : ks.length ? `In gebruik op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${info.keuringTot ? `<br>Keuring t/m <b style="color:${ks2 && ks2.st === 'verlopen' ? 'var(--danger)' : ks2 ? 'var(--warn)' : 'inherit'}">${esc(datumKort(info.keuringTot))}</b>` : ''}</div>
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => { const x = k.materieel.find(y => y.id === id); return `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b> <small>${x && x.mw ? esc(bedienerNaam(x.mw)) : 'geen bediener'}</small></span></div>`; }).join('')}</div>` : ''}
       ${standaardPrijsHTML(info.standaardTarief)}

@@ -204,7 +204,7 @@ public sealed record PlanningBoardAbsenceDto(
 /// <param name="StandaardTarief">Actieve standaard-tariefafspraak van het stuk, of null.</param>
 public sealed record PlanningBoardEquipmentInfoDto(
   Guid Id, string? Kenteken, string? Serienummer, string? Merk, DateOnly? KeuringTot, string? Standplaats,
-  PlanningBoardEquipmentRateDto? StandaardTarief);
+  PlanningBoardEquipmentRateDto? StandaardTarief, string? Zoeknaam);
 
 /// <summary>Standaardprijs van een stuk voor de hoverkaart: omschrijving, eenheid en verkoopprijs van de afspraak.</summary>
 public sealed record PlanningBoardEquipmentRateDto(string Omschrijving, string Eenheid, decimal? Prijs);
