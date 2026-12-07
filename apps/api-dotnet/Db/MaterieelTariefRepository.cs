@@ -13,6 +13,38 @@ public sealed class MaterieelTariefRepository(NpgsqlDataSource dataSource)
 {
   public static readonly string[] Eenheden = ["uur", "dag", "week", "kilometer", "stuk"];
 
+  /// <summary>Alle afspraken (Lijsten › Materieeltarieven), met categorie en aantal gekoppelde stukken.</summary>
+  public async Task<List<MaterieelTariefLijstDto>> LijstAsync(Guid? id, CancellationToken cancellationToken)
+  {
+    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+    await using var command = new NpgsqlCommand("""
+      select t.id, t.actief, t.materieelcategorie_id, c.naam, t.code, t.omschrijving, t.eenheid, t.prijs, t.geldig_vanaf, t.version,
+             (select count(*)::int from materieel_tarief_koppeling k where k.tarief_id = t.id)
+      from materieel_tarieven t join materieelcategorie c on c.id = t.materieelcategorie_id
+      where @id::uuid is null or t.id = @id
+      order by c.naam, t.omschrijving, t.eenheid, t.code
+      """, connection);
+    command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = (object?)id ?? DBNull.Value });
+    var result = new List<MaterieelTariefLijstDto>();
+    await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+    while (await reader.ReadAsync(cancellationToken))
+      result.Add(new(reader.GetGuid(0), reader.GetBoolean(1), reader.GetGuid(2), reader.GetString(3),
+        reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5), reader.GetString(6),
+        reader.IsDBNull(7) ? null : reader.GetDecimal(7), reader.IsDBNull(8) ? null : reader.GetFieldValue<DateOnly>(8),
+        reader.GetInt64(9), reader.GetInt32(10)));
+    return result;
+  }
+
+  public async Task<List<MaterieelCategorieKeuzeDto>> CategorieenAsync(CancellationToken cancellationToken)
+  {
+    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+    await using var command = new NpgsqlCommand("select id, naam from materieelcategorie order by volgorde, naam", connection);
+    var result = new List<MaterieelCategorieKeuzeDto>();
+    await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+    while (await reader.ReadAsync(cancellationToken)) result.Add(new(reader.GetGuid(0), reader.GetString(1)));
+    return result;
+  }
+
   public async Task<MaterieelTarievenDto?> TarievenAsync(Guid materieelId, CancellationToken cancellationToken)
   {
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -127,13 +159,15 @@ public sealed class MaterieelTariefRepository(NpgsqlDataSource dataSource)
     if (!Geldig(request)) return new(VerkoopMutatie.Ongeldig, null);
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
     await using var command = new NpgsqlCommand("""
-      update materieel_tarieven set code = @code, omschrijving = @omschrijving, eenheid = @eenheid, prijs = @prijs,
+      update materieel_tarieven set materieelcategorie_id = coalesce(@categorie, materieelcategorie_id),
+        code = @code, omschrijving = @omschrijving, eenheid = @eenheid, prijs = @prijs,
         geldig_vanaf = @geldig, actief = @actief, version = version + 1, gewijzigd_op = now(), gewijzigd_door = @actor
       where id = @id and version = @version
       returning id, materieelcategorie_id, code, omschrijving, eenheid, prijs, geldig_vanaf, actief, version, false, false
       """, connection);
     command.Parameters.AddWithValue("id", tariefId);
     command.Parameters.AddWithValue("version", version);
+    command.Parameters.Add(new NpgsqlParameter("categorie", NpgsqlDbType.Uuid) { Value = (object?)request.CategorieId ?? DBNull.Value });
     Vul(command, request, actor);
     try
     {
@@ -143,6 +177,10 @@ public sealed class MaterieelTariefRepository(NpgsqlDataSource dataSource)
     catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UniqueViolation)
     {
       return new(VerkoopMutatie.BestaatAl, null, "Deze code bestaat al.");
+    }
+    catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+    {
+      return new(VerkoopMutatie.Ongeldig, null, "Deze categorie bestaat niet.");
     }
     await using var exists = new NpgsqlCommand("select 1 from materieel_tarieven where id = @id", connection);
     exists.Parameters.AddWithValue("id", tariefId);

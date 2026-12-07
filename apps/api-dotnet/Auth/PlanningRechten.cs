@@ -60,7 +60,7 @@ public static class PlanningRechten
     [
       new("l.medewerkers", "Medewerkers"), new("l.klanten", "Klanten"), new("l.materieel", "Materieel"),
       new("l.artikelen", "Artikelen"), new("l.ordernummers", "Ordernummers"), new("l.tarieven", "Arbeid"),
-      new("l.leveranciers", "Leveranciers"), new("l.instellingen", "Instellingen")
+      new("l.leveranciers", "Leveranciers"), new("l.materieeltarieven", "Materieeltarieven"), new("l.instellingen", "Instellingen")
     ])
   ];
 
@@ -83,13 +83,13 @@ public static class PlanningRechten
   /// <summary>Standaardrechten uit het klantontwerp, in de volgorde van <see cref="AlleOnderdelen"/>.</summary>
   private static readonly IReadOnlyDictionary<string, PlanningNiveau[]> StandaardTabel = new Dictionary<string, PlanningNiveau[]>
   {
-    //                  ov  wk  pb  maak binn inko verk prof self afw cert loon med kla mat art ord tar lev inst
-    ["planner"] =        [W, W, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
-    ["bonnen"] =         [G, G, G, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
-    ["bedrijfsleider"] = [K, K, G, G, G, W, W, G, G, W, W, W, W, W, W, W, W, W, W, W],
-    ["administratie"] =  [G, G, K, G, G, W, G, W, G, K, K, W, G, G, G, G, G, G, G, G],
-    ["hoofdadmin"] =     [K, K, K, K, K, K, K, W, W, K, K, K, K, K, K, K, K, K, K, K],
-    ["basis"] =          [G, G, K, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G]
+    //                  ov  wk  pb  maak binn inko verk prof self afw cert loon med kla mat art ord tar lev mtar inst
+    ["planner"] =        [W, W, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
+    ["bonnen"] =         [G, G, G, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
+    ["bedrijfsleider"] = [K, K, G, G, G, W, W, G, G, W, W, W, W, W, W, W, W, W, W, W, W],
+    ["administratie"] =  [G, G, K, G, G, W, G, W, G, K, K, W, G, G, G, G, G, G, G, G, G],
+    ["hoofdadmin"] =     [K, K, K, K, K, K, K, W, W, K, K, K, K, K, K, K, K, K, K, K, K],
+    ["basis"] =          [G, G, K, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G]
   };
 
   /// <summary>Standaardrechten voor een rol; een eigen rol staat overal op Bekijken.</summary>

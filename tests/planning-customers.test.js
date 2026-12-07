@@ -26,7 +26,7 @@ class Element {
 }
 
 /* Oude permissievlaggen in de fixtures omzetten naar planningrechten (Keycloak-rol → matrix). */
-const ONDERDELEN = ['ov.taken', 'wk.wo', 'pb.bord', 'wb.maak', 'wb.binnen', 'team.afw', 'team.cert', 'l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.instellingen'];
+const ONDERDELEN = ['ov.taken', 'wk.wo', 'pb.bord', 'wb.maak', 'wb.binnen', 'team.afw', 'team.cert', 'l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.materieeltarieven', 'l.instellingen'];
 function rechtenVoor(bffUser) {
   const p = bffUser?.permissions || {};
   if (p.canEditPlanningRecords || p.canManageSettings) return { rollen: ['Beheerder'], beheerder: true, rechten: {} };
@@ -36,7 +36,7 @@ function rechtenVoor(bffUser) {
 function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} }) {
   const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'robalk', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
-  const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'instellingen', 'huisstijl', 'rollen'].map(list => new Element({ list }));
+  const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'materieeltarieven', 'instellingen', 'huisstijl', 'rollen'].map(list => new Element({ list }));
   const sections = [new Element({ section: 'Lijsten' }), new Element({ section: 'Werkopdrachten' }), new Element({ section: 'Planbord' })];
   const close = new Element();
   const requests = [];
@@ -648,4 +648,32 @@ test('leveranciers: gekoppelde inhuurmedewerkers openen als subregels onder de l
   assert.equal(opnieuw.attributes['aria-expanded'], 'true');
   opnieuw.click();
   assert.equal(view.elements.body.children.length, 2);
+});
+
+test('materieeltarieven: lijst onder Lijsten met actief, categorie, prijs en aantal stukken; wijzigen met If-Match', async () => {
+  const afspraak = { id: 't1', actief: true, categorieId: 'c1', categorie: 'Bakwagen', code: 'BAKWAGEN-UUR', omschrijving: 'Bakwagen', eenheid: 'uur', prijs: 20.95, geldigVanaf: null, version: 4, eTag: '"4"', aantalStukken: 46 };
+  let saved;
+  const view = setup(async () => ({}), {
+    '/bff/user': { permissions: { canEditPlanningRecords: true } },
+    '/api/planning/materieel-tarieven': [afspraak],
+    '/api/planning/materieel-tarieven/categorieen': [{ id: 'c1', naam: 'Bakwagen' }, { id: 'c2', naam: 'Hoogwerker' }],
+    '/api/planning/materieel-tarieven/t1': options => { if (options?.method === 'PUT') { saved = options; return { ...afspraak, prijs: 21.5, version: 5, eTag: '"5"' }; } return afspraak; }
+  });
+  await flush();
+  view.lists.find(element => element.dataset.list === 'materieeltarieven').click();
+  await flush(); await flush();
+  assert(view.requests.includes('/api/planning/materieel-tarieven'));
+  assert.equal(view.elements.title.textContent, 'Materieeltarieven');
+  const regel = view.elements.body.children[0].textContent;
+  assert.match(regel, /Bakwagen/); assert.match(regel, /20,95/); assert.match(regel, /BAKWAGEN-UUR/); assert.match(regel, /46/);
+  view.elements.body.children[0].children.at(-1).children[0].click(); await flush(); await flush();
+  const nodes = descendants(view.elements['detail-body']);
+  const prijs = nodes.find(element => element.attributes['aria-label'] === 'Prijs');
+  assert.ok(prijs, 'prijsveld in het wijzigscherm');
+  assert.ok(nodes.find(element => element.attributes['aria-label'] === 'Actief'), 'actief-schakelaar in het wijzigscherm');
+  prijs.value = '21,50'; prijs.events.input();
+  view.elements['detail-save'].click(); await flush();
+  assert.equal(saved.headers['If-Match'], '"4"');
+  assert.equal(JSON.parse(saved.body).prijs, 21.5);
+  assert.equal(JSON.parse(saved.body).categorieId, 'c1');
 });

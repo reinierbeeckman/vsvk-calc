@@ -6,6 +6,7 @@
       artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Actief','actief'],['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief']] },
       tarieven: { title: 'Arbeid', singular: 'Arbeidstarief', description: 'Actuele standaardtarieven voor arbeid per functie. Klantspecifieke afwijkingen beheer je in het klantvenster.', path: '/api/planning/tarieven', columns: [['Actief','actief'],['Functie','functie'],['Prijs','prijs'],['Eenheid','eenheid'],['Geldig vanaf','geldigVanaf']] },
       leveranciers: { title: 'Leveranciers', singular: 'Leverancier', description: 'Leveranciersgegevens uit de bestaande leverancierstabel.', path: '/api/planning/leveranciers', columns: [['Actief','actief'],['Crediteurnr','crediteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats']] },
+      materieeltarieven: { title: 'Materieeltarieven', singular: 'Tariefafspraak', description: 'Tariefafspraken voor materieel, vastgelegd per categorie (bijv. Bakwagen per uur of per kilometer). Op de materieelkaart koppel je ze aan een stuk en kies je de standaard die Verkoop gebruikt.', path: '/api/planning/materieel-tarieven', columns: [['Actief','actief'],['Categorie','categorie'],['Omschrijving','omschrijving'],['Eenheid','eenheid'],['Prijs','prijs'],['Code','code'],['Stukken','aantalStukken']] },
       ordernummers: { title: 'Ordernummers', singular: 'Ordernummer', description: 'Ordernummers per klant met de projectleider die goedkeurt en het interne nummer van de klant. Ordernummers uit werkopdrachten komen er vanzelf bij. Bij proforma en factuur kies je hieruit; de factuur per ordernummer neemt projectleider en intern nummer mee.', path: '/api/planning/ordernummers', columns: [['Actief','actief'],['Ordernummer','nummer'],['Klant','klant'],['Projectleider','projectleider'],['Intern nummer klant','internNr'],['Werkopdrachten','werkopdrachten'],['Opmerking','opmerking']] }, instellingen: { title: 'Instellingen' }, huisstijl: { title: 'Huisstijl' }, rollen: { title: 'Rollen & rechten' }
     };
     const head = document.querySelector('#head');
@@ -56,7 +57,7 @@
     const SECTIE_ONDERDELEN = {
       Overzicht: ['ov.taken'], Werkopdrachten: ['wk.wo'], Planbord: ['pb.bord'],
       Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert', 'team.loon'],
-      Lijsten: ['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.instellingen']
+      Lijsten: ['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.materieeltarieven', 'l.instellingen']
     };
     const BEHEER = ['instellingen', 'huisstijl', 'rollen'];
     /* Huisstijl is naslag (altijd binnen Lijsten); Rollen & rechten alleen voor de beheerder. */
@@ -325,7 +326,7 @@
           return;
         }
         add.hidden = false;
-        if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers'].includes(list)) return;
+        if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'materieeltarieven'].includes(list)) return;
         add.disabled = false; add.title = '';
         document.querySelector('#list-hint').textContent = 'Import en export zijn nog niet beschikbaar.';
       });
@@ -377,6 +378,14 @@
         lijf.append(r);
       }
       tabel.append(kop, lijf); vak.append(tabel);
+    }
+    /* Velden van een tariefafspraak voor materieel (Lijsten › Materieeltarieven) */
+    function materieelTariefFields(categorieen) {
+      return [{ key: 'actief', label: 'Actief', type: 'boolean' },
+        { key: 'categorieId', label: 'Categorie', type: 'select', required: true, options: (categorieen || []).map(c => ({ value: c.id, label: c.naam })) },
+        { key: 'omschrijving', label: 'Omschrijving', required: true },
+        { key: 'eenheid', label: 'Eenheid', type: 'select', required: true, options: [['uur', 'Uur'], ['dag', 'Dag'], ['week', 'Week'], ['kilometer', 'Kilometer'], ['stuk', 'Stuk']].map(([value, label]) => ({ value, label })) },
+        { key: 'prijs', label: 'Prijs', type: 'number' }, { key: 'code', label: 'Code' }, { key: 'geldigVanaf', label: 'Geldig vanaf', type: 'date' }];
     }
     function cell(row, value) { const result = row.insertCell(); result.textContent = value == null || value === '' ? '—' : value; return result; }
     function displayValue(item, field) {
@@ -535,7 +544,7 @@
     }
     async function openCreate() {
       const list = current;
-      if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers'].includes(list) || !await lijstBewerken(list) || current !== list || currentSection !== 'Lijsten') return;
+      if (!['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'materieeltarieven'].includes(list) || !await lijstBewerken(list) || current !== list || currentSection !== 'Lijsten') return;
       const sequence = ++detailNumber;
       stopDetailLoading(); customerRatesDirty = false;
       detailSave.disabled = true; detailSave.onclick = null; detailSave.title = '';
@@ -577,6 +586,14 @@
             endpoint: '/api/planning/ordernummers', request,
             item: { actief: true, nummer: null, klantId: null, projectleider: null, internNr: null, opmerking: null },
             fields: ordernummerFields(klanten), isCurrent: () => sequence === detailNumber && detail.open,
+            onSaved: () => { detailDraft = null; detail.close(); if (current === list) load(list); } });
+        } else if (list === 'materieeltarieven') {
+          const categorieen = await request('/api/planning/materieel-tarieven/categorieen');
+          if (sequence !== detailNumber || !detail.open) return;
+          detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
+            endpoint: '/api/planning/materieel-tarieven', request,
+            item: { actief: true, categorieId: null, omschrijving: '', eenheid: 'uur', prijs: null, code: null, geldigVanaf: null },
+            fields: materieelTariefFields(categorieen), isCurrent: () => sequence === detailNumber && detail.open,
             onSaved: () => { detailDraft = null; detail.close(); if (current === list) load(list); } });
         } else if (list === 'tarieven') {
           detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
@@ -878,6 +895,35 @@
               addDetailSection(content, 'Aanvullende gegevens', 'Geen toegang tot aanvullende gegevens.');
             } else content.textContent = 'Leveranciersgegevens ophalen mislukt: ' + error.message;
           }
+        } finally { finishLoading(); }
+        return;
+      }
+      if (list === 'materieeltarieven') {
+        content.textContent = 'Tariefafspraak laden…';
+        detail.showModal();
+        const finishLoading = window.VsvkLoading.begin(); stopDetailLoading = finishLoading;
+        try {
+          const url = '/api/planning/materieel-tarieven/' + encodeURIComponent(item.id);
+          const [afspraak, canEdit, categorieen] = await Promise.all([request(url), lijstBewerken('materieeltarieven'), request('/api/planning/materieel-tarieven/categorieen')]);
+          if (sequence !== detailNumber || !detail.open) return;
+          document.querySelector('#detail-title').textContent = afspraak.omschrijving + ' per ' + afspraak.eenheid;
+          document.querySelector('#detail-subtitle').textContent = 'Materieeltarief · ' + (afspraak.categorie || '') + ' · ' + (canEdit ? 'wijzigen (geldt voor alle gekoppelde stukken)' : 'bekijken');
+          const fields = materieelTariefFields(categorieen);
+          if (canEdit) {
+            detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, endpoint: url, readEndpoint: url, request, item: afspraak, fields,
+              isCurrent: () => sequence === detailNumber && detail.open,
+              onSaved: saved => { Object.assign(item, saved, { categorie: (categorieen.find(c => c.id === saved.categorieId) || {}).naam || item.categorie }); render(); } });
+          } else {
+            const grid = document.createElement('div'); grid.className = 'fg';
+            for (const field of fields) {
+              const block = document.createElement('div'); block.className = 'field';
+              const name = document.createElement('strong'); name.textContent = field.label;
+              block.append(name, field.key === 'categorieId' ? Object.assign(document.createElement('span'), { textContent: afspraak.categorie || '—' }) : fieldValue(afspraak, field.key, field.label)); grid.append(block);
+            }
+            content.replaceChildren(grid);
+          }
+        } catch (error) {
+          if (sequence === detailNumber && detail.open) content.textContent = 'Gegevens ophalen mislukt: ' + error.message;
         } finally { finishLoading(); }
         return;
       }

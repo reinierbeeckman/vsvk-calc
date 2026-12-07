@@ -147,10 +147,53 @@ public static class VerkoopEndpoints
     }).WithSummary("Welke afspraken voor een stuk gelden en welke de standaard is, opslaan met If-Match")
       .Produces<MaterieelTarievenDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
+    // Lijsten › Materieeltarieven (eigen onderdeel in Rollen & rechten); wie Materieel mag bewerken, mag ook afspraken toevoegen op de kaart.
+    group.MapGet("/materieel-tarieven", async (ClaimsPrincipal user, HttpContext http, MaterieelTariefRepository repository,
+      CancellationToken cancellationToken) =>
+    {
+      if (!MagTarieven(user, PlanningNiveau.Bekijk)) return Results.Forbid();
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(await repository.LijstAsync(null, cancellationToken));
+    }).WithSummary("Alle tariefafspraken voor materieel met categorie en aantal gekoppelde stukken")
+      .Produces<List<MaterieelTariefLijstDto>>(200).Produces(401).Produces(403);
+
+    group.MapGet("/materieel-tarieven/categorieen", async (ClaimsPrincipal user, HttpContext http, MaterieelTariefRepository repository,
+      CancellationToken cancellationToken) =>
+    {
+      if (!MagTarieven(user, PlanningNiveau.Bekijk)) return Results.Forbid();
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(await repository.CategorieenAsync(cancellationToken));
+    }).WithSummary("Materieelcategorieën om een afspraak in vast te leggen")
+      .Produces<List<MaterieelCategorieKeuzeDto>>(200).Produces(401).Produces(403);
+
+    group.MapGet("/materieel-tarieven/{id:guid}", async (Guid id, ClaimsPrincipal user, HttpContext http, MaterieelTariefRepository repository,
+      CancellationToken cancellationToken) =>
+    {
+      if (!MagTarieven(user, PlanningNiveau.Bekijk)) return Results.Forbid();
+      var dto = (await repository.LijstAsync(id, cancellationToken)).SingleOrDefault();
+      if (dto is null) return Results.NotFound();
+      Etag(http, dto.Version);
+      return Results.Ok(dto);
+    }).WithSummary("Eén tariefafspraak voor materieel")
+      .Produces<MaterieelTariefLijstDto>(200).Produces(401).Produces(403).Produces(404);
+
+    group.MapPost("/materieel-tarieven", async (MaterieelTariefWriteRequest request, ClaimsPrincipal user,
+      HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!MagTarieven(user, PlanningNiveau.Bewerk)) return Results.Forbid();
+      if (request.CategorieId is not { } categorieId) return Results.BadRequest("Kies een categorie.");
+      var result = await repository.CreateAsync(categorieId, request, Actor(user), cancellationToken);
+      if (result.Status == VerkoopMutatie.BestaatAl) return Results.Conflict(result.Melding);
+      if (result.Status != VerkoopMutatie.Ok || result.Waarde is null) return Uitslag(result, http, dto => dto.Version);
+      Etag(http, result.Waarde.Version);
+      return Results.Created($"/api/planning/materieel-tarieven/{result.Waarde.Id}", result.Waarde);
+    }).WithSummary("Tariefafspraak toevoegen (categorie in de body)")
+      .Produces<MaterieelTariefDto>(201).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409);
+
     group.MapPost("/materieelcategorieen/{id:guid}/tarieven", async (Guid id, MaterieelTariefWriteRequest request, ClaimsPrincipal user,
       HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
     {
-      if (!VsvkRoles.HasPlanningRecht(user, "l.materieel", PlanningNiveau.Bewerk)) return Results.Forbid();
+      if (!MagTarieven(user, PlanningNiveau.Bewerk)) return Results.Forbid();
       var result = await repository.CreateAsync(id, request, Actor(user), cancellationToken);
       if (result.Status == VerkoopMutatie.BestaatAl) return Results.Conflict(result.Melding);
       if (result.Status != VerkoopMutatie.Ok || result.Waarde is null) return Uitslag(result, http, dto => dto.Version);
@@ -162,7 +205,7 @@ public static class VerkoopEndpoints
     group.MapPut("/materieel-tarieven/{id:guid}", async (Guid id, MaterieelTariefWriteRequest request, ClaimsPrincipal user,
       HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
     {
-      if (!VsvkRoles.HasPlanningRecht(user, "l.materieel", PlanningNiveau.Bewerk)) return Results.Forbid();
+      if (!MagTarieven(user, PlanningNiveau.Bewerk)) return Results.Forbid();
       var precondition = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
       var result = await repository.UpdateAsync(id, precondition.Version!.Value, request, Actor(user), cancellationToken);
@@ -173,6 +216,10 @@ public static class VerkoopEndpoints
 
     return app;
   }
+
+  /// <summary>Tariefafspraken: Lijsten › Materieeltarieven, of Lijsten › Materieel (op de materieelkaart).</summary>
+  private static bool MagTarieven(ClaimsPrincipal user, PlanningNiveau niveau) =>
+    VsvkRoles.HasPlanningRecht(user, "l.materieeltarieven", niveau) || VsvkRoles.HasPlanningRecht(user, "l.materieel", niveau);
 
   private static bool MagVerkoop(ClaimsPrincipal user) =>
     VsvkRoles.HasRequiredVestigingScope(user) && VsvkRoles.HasPlanningRecht(user, "wb.verkoop", PlanningNiveau.Bewerk) &&
