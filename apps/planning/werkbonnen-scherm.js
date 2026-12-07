@@ -335,10 +335,13 @@
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     /* materieel dat bij niemand in de ploeg hoort (losse verhuur of nog geen bediener) komt als eigen regel in dezelfde tabel */
     const los = matVanDag.filter(m => !ploeg.some(p => p.mat.includes(m)));
-    /* geplande materialen = 'Wie en wat nodig' van de klus; wat op het planbord extra op de klus is gesleept
-       (materiaal op de werkopdracht) staat bij Extra meegenomen materialen */
-    const materialen = j ? (j.materialen || []) : [];
-    const gesleept = order ? (order.materialen || []).map(x => ({ omschr: x.omschrijving || x.artikelNaam || '', aantal: x.aantal != null ? String(x.aantal).replace('.', ',') : '', eenheid: x.eenheid || x.artikelEenheid || '' })).filter(x => x.omschr) : [];
+    /* gepland = Wie & wat nodig van de werkopdracht plus de materialen in het klusvenster;
+       op het planbord extra op deze klus gesleept = Extra meegenomen materialen */
+    const opdrMat = order ? (order.materialen || []) : [];
+    const materialen = [...opdrMat.filter(x => !x.extra), ...(j ? (j.materialen || []) : [])].map(x => ({ ...x, omschrijving: x.omschrijving || x.artikelNaam || '', eenheid: x.eenheid || x.artikelEenheid || '' }));
+    const klusIds = new Set(((order && order.klussen) || []).map(k => k.id));
+    // bestaat de klus niet meer (opnieuw opgebouwd), dan op elke bon van de werkopdracht tonen in plaats van kwijtraken
+    const gesleept = opdrMat.filter(x => x.extra && (!x.klusId || !j || x.klusId === j.id || !klusIds.has(x.klusId))).map(x => ({ omschr: x.omschrijving || x.artikelNaam || '', aantal: x.aantal != null ? String(x.aantal).replace('.', ',') : '', eenheid: x.eenheid || x.artikelEenheid || '' })).filter(x => x.omschr);
     const o = order || {};
     const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;

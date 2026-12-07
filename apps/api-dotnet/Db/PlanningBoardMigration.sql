@@ -826,3 +826,7 @@ create unique index if not exists uq_materieel_tarief_standaard on materieel_tar
 create index if not exists ix_materieel_tarief_koppeling_tarief on materieel_tarief_koppeling (tarief_id);
 -- versie van de koppelingen per stuk (If-Match), los van de versie van de materieelgegevens
 alter table materieel add column if not exists tarieven_version bigint not null default 1;
+
+-- Materiaal dat op het planbord extra op een klus is gesleept: op de werkbon bij Extra meegenomen materialen
+alter table werkopdracht_materialen add column if not exists extra boolean not null default false;
+alter table werkopdracht_materialen add column if not exists klus_id uuid null;

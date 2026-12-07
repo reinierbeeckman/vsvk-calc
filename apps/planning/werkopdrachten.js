@@ -141,7 +141,8 @@
       pauze: d.pauzeMinuten ?? 30, multi: !!d.meerdereDiensten,
       mensen: (d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens').map(n => ({ id: uid(), aantal: n.aantal, rol: n.rol || '', skill: n.skill || '' })),
       materieel: (d.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur })),
-      artikelen: (d.materialen || []).map(m => ({ id: m.artikelId || '', aantal: m.aantal, oms: m.omschrijving || '', eenheid: m.eenheid || '', cat: '' })),
+      artikelen: (d.materialen || []).filter(m => !m.extra).map(m => ({ id: m.artikelId || '', aantal: m.aantal, oms: m.omschrijving || '', eenheid: m.eenheid || '', cat: '' })),
+      _extraMat: (d.materialen || []).filter(m => m.extra), // op het planbord gesleept: niet in dit formulier, wel bewaren
       aanwezig: start ?? 7, werkuren: start != null && eind != null ? (((eind - start) % 24) + 24) % 24 || 24 : 8,
       reisHeen: eerste ? urenVan(eerste.reisHeen) ?? .5 : .5, reisTerug: eerste ? urenVan(eerste.reisTerug) ?? .5 : .5,
       _reisBron: eerste ? 'zoals eerder opgeslagen' : 'standaard reistijd', _basis: clone(d)
@@ -196,7 +197,7 @@
       })),
       materialen: (w.artikelen || []).filter(a => a.id || String(a.oms || '').trim()).map(a => ({
         aantal: +a.aantal || 0, artikelId: a.id || null, omschrijving: a.id ? null : String(a.oms || '').trim(), eenheid: a.id ? null : String(a.eenheid || '').trim() || null
-      })),
+      })).concat((w._extraMat || []).map(m => ({ aantal: +m.aantal || 0, artikelId: m.artikelId || null, omschrijving: m.omschrijving || null, eenheid: m.eenheid || null, extra: true, klusId: m.klusId || null }))),
       diensten: w.multi && w.diensten.length ? w.diensten.map(D => ({ naam: D.naam || 'Dienst', start: apiTijd(D.aanwezig), eind: apiTijd(D.aanwezig + D.werk) })) : null
     };
     if (nk) value.nieuweKlant = { bedrijfsnaam: String(nk.bedrijf || '').trim(), straat: [nk.straat, nk.huisnr, nk.toev].map(x => String(x || '').trim()).filter(Boolean).join(' ') || null, postcode: String(nk.postcode || '').trim() || null, plaats: String(nk.plaats || '').trim() || null, telefoon: String(nk.telefoon || '').trim() || null, email: String(nk.email || '').trim() || null };

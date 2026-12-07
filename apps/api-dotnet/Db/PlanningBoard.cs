@@ -100,6 +100,10 @@ public sealed class WerkopdrachtMateriaal
   public Artikel? Artikel { get; set; }
   public string? Omschrijving { get; set; }
   public string? Eenheid { get; set; }
+  /// <summary>Op het planbord extra op een klus gesleept (werkbon: Extra meegenomen materialen) in plaats van gepland bij Wie &amp; wat nodig.</summary>
+  public bool Extra { get; set; }
+  /// <summary>De klus waarop het extra materiaal is gesleept (geen FK: klussen kunnen bij opslaan opnieuw worden opgebouwd).</summary>
+  public Guid? KlusId { get; set; }
   /// <summary>Volgorde waarin het materiaal is toegevoegd.</summary>
   public int Sorteervolgorde { get; set; }
 }

@@ -205,19 +205,21 @@ test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, star
   m.data.tel = new Map();
 });
 
-test('werkbon: geplande materialen uit Wie en wat nodig, op het planbord gesleept materiaal bij Extra', () => {
-  const order = { materialen: [{ artikelId: 'x', aantal: 2.5, omschrijving: null, eenheid: null, artikelNaam: 'Zandzakken', artikelEenheid: 'stuk' }], klussen: [{ id: 'k1',
-    inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }],
-    materialen: [{ id: 'a1', aantal: 12, omschrijving: 'Verkeersbord A1', eenheid: 'stuk' }] }] };
+test('werkbon: gepland uit Wie & wat nodig, op het planbord gesleept materiaal bij Extra', () => {
+  const order = { materialen: [
+      { artikelId: 'g', aantal: 3, omschrijving: null, eenheid: null, artikelNaam: 'Zand', artikelEenheid: 'm3', extra: false },
+      { artikelId: 'x', aantal: 2.5, omschrijving: null, eenheid: null, artikelNaam: 'Zandzakken', artikelEenheid: 'stuk', extra: true, klusId: 'k1' },
+      { artikelId: 'y', aantal: 1, artikelNaam: 'Andere klus', extra: true, klusId: 'k2' }],
+    klussen: [{ id: 'k1', inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }],
+      materialen: [{ id: 'a1', aantal: 12, omschrijving: 'Verkeersbord A1', eenheid: 'stuk' }] }, { id: 'k2', inzetten: [] }] };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
   const [gepland, extra] = html.split('Extra meegenomen materialen');
-  assert.match(gepland, /<td>Verkeersbord A1<\/td><td>12<\/td><td>stuk<\/td>/);
+  assert.match(gepland, /<td>Zand<\/td><td>3<\/td><td>m3<\/td>/, 'Wie & wat nodig van de werkopdracht');
+  assert.match(gepland, /<td>Verkeersbord A1<\/td><td>12<\/td><td>stuk<\/td>/, 'materialen uit het klusvenster');
   assert.ok(!gepland.includes('Zandzakken'), 'gesleept materiaal niet bij gepland');
   const body = extra.split('<tbody>')[1].split('</tbody>')[0];
   assert.match(body, /^<tr><td>Zandzakken<\/td><td>2,5<\/td><td>stuk<\/td><\/tr>/);
+  assert.ok(!body.includes('Andere klus'), 'alleen wat op deze klus is gesleept');
   assert.equal((body.match(/<tr>/g) || []).length, 4, 'gesleept materiaal plus lege regels om bij te schrijven');
-  order.klussen[0].materialen = [];
-  assert.match(m.paperHTML(m.normSlip(lijstItem), order), /Geen materialen gepland/, 'geen terugval op werkopdrachtmateriaal bij gepland');
-  const invul = m.paperHTML(m.normSlip(lijstItem), order, true);
-  assert.match(invul, /data-exo="0" value="Zandzakken"/, 'bij digitaliseren staat het gesleepte materiaal al ingevuld');
+  assert.match(m.paperHTML(m.normSlip(lijstItem), order, true), /data-exo="0" value="Zandzakken"/, 'bij digitaliseren staat het gesleepte materiaal al ingevuld');
 });

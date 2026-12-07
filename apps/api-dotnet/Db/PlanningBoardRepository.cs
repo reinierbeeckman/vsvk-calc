@@ -71,7 +71,8 @@ public sealed class PlanningBoardRepository(
           .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId)).ToList(),
         order.Materialen.OrderBy(item => item.Sorteervolgorde).Select(item => new PlanningWorkMaterialWriteDto(
           item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid,
-          item.Artikel != null ? item.Artikel.Naam : null, item.Artikel != null ? item.Artikel.Eenheid.Naam : null)).ToList()))
+          item.Artikel != null ? item.Artikel.Naam : null, item.Artikel != null ? item.Artikel.Eenheid.Naam : null,
+          item.Extra, item.KlusId)).ToList()))
       .ToListAsync(cancellationToken);
     return items.Select(WithStatus).ToList();
   }
@@ -641,7 +642,8 @@ public sealed class PlanningBoardRepository(
       order.Materialen.Add(new WerkopdrachtMateriaal
       {
         Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Aantal = material.Aantal, Sorteervolgorde = volgorde,
-        ArtikelId = material.ArtikelId, Omschrijving = material.Omschrijving, Eenheid = material.Eenheid
+        ArtikelId = material.ArtikelId, Omschrijving = material.Omschrijving, Eenheid = material.Eenheid,
+        Extra = material.Extra, KlusId = material.Extra ? material.KlusId : null
       });
   }
 

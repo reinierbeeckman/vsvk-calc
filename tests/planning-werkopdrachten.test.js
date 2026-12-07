@@ -92,3 +92,15 @@ test('oude materieelbehoefte op een groep blijft staan tot hij een categorie kri
   const uit = m.naarApi(m.uitApi(nieuw, refs), refs);
   assert.equal(uit.materieel[0].materieelCategorieId, 'g1');
 });
+
+test('werkopdracht opslaan bewaart op het planbord gesleept extra materiaal, zonder het in het formulier te tonen', () => {
+  const d = { ...detail, materialen: [
+    { aantal: 2, artikelId: 'a1', omschrijving: null, eenheid: null, extra: false },
+    { aantal: 1, artikelId: 'a2', omschrijving: null, eenheid: null, extra: true, klusId: 'k9', artikelNaam: 'Zandzakken' }] };
+  const w = m.uitApi(d, refs);
+  assert.deepEqual(plain(w.artikelen.map(a => a.id)), ['a1']);
+  const out = m.naarApi(w, refs);
+  assert.deepEqual(plain(out.materialen), [
+    { aantal: 2, artikelId: 'a1', omschrijving: null, eenheid: null },
+    { aantal: 1, artikelId: 'a2', omschrijving: null, eenheid: null, extra: true, klusId: 'k9' }]);
+});

@@ -227,6 +227,8 @@ public sealed class VsvkDbContext : DbContext
     materials.Property(item => item.ArtikelId).HasColumnName("artikel_id");
     materials.Property(item => item.Omschrijving).HasColumnName("omschrijving").HasMaxLength(500);
     materials.Property(item => item.Eenheid).HasColumnName("eenheid").HasMaxLength(50);
+    materials.Property(item => item.Extra).HasColumnName("extra");
+    materials.Property(item => item.KlusId).HasColumnName("klus_id");
     materials.HasOne(item => item.Werkopdracht).WithMany(item => item.Materialen)
       .HasForeignKey(item => item.WerkopdrachtId).OnDelete(DeleteBehavior.Cascade);
     materials.HasOne(item => item.Artikel).WithMany().HasForeignKey(item => item.ArtikelId).OnDelete(DeleteBehavior.Restrict);

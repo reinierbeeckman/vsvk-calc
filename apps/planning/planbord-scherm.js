@@ -660,8 +660,9 @@
     const art = data.artikelen.find(a => a.id === artId); if (!art) return;
     return wijzig(k.werkId, order => {
       order.materialen = order.materialen || [];
-      const bestaand = order.materialen.find(m => m.artikelId === artId);
-      if (bestaand) bestaand.aantal = (+bestaand.aantal || 0) + 1; else order.materialen.push({ aantal: 1, artikelId: artId, omschrijving: null, eenheid: null });
+      // op het planbord gesleept = extra op deze klus (werkbon: Extra meegenomen materialen), los van wat bij Wie & wat nodig gepland is
+      const bestaand = order.materialen.find(m => m.extra && m.klusId === k.id && m.artikelId === artId);
+      if (bestaand) bestaand.aantal = (+bestaand.aantal || 0) + 1; else order.materialen.push({ aantal: 1, artikelId: artId, omschrijving: null, eenheid: null, extra: true, klusId: k.id });
       return '';
     }, art.naam + ' toegevoegd aan ' + k.klant + '.');
   }
@@ -781,7 +782,11 @@
     }, matNaam(matId) + ' van ' + k.klant + ' gehaald.');
   }
   function haalMateriaal(k, artId) {
-    return wijzig(k.werkId, order => { order.materialen = (order.materialen || []).filter(m => m.artikelId !== artId); return ''; }, 'Materiaal van ' + k.klant + ' gehaald.');
+    return wijzig(k.werkId, order => {
+      const lijst = order.materialen || [], extra = lijst.filter(m => m.extra && m.klusId === k.id && m.artikelId === artId);
+      order.materialen = extra.length ? lijst.filter(m => !extra.includes(m)) : lijst.filter(m => m.artikelId !== artId);
+      return '';
+    }, 'Materiaal van ' + k.klant + ' gehaald.');
   }
   function zetTijden(k, start, duur) {
     const aanw = start + k.rh, eind = start + duur - k.rt;

@@ -123,7 +123,7 @@ public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGro
   bool LosseVerhuur = false, Guid? MaterieelCategorieId = null);
 /// <summary>Materiaal op de werkopdracht. ArtikelNaam/ArtikelEenheid zijn alleen-lezen (voor de werkbon) en worden bij opslaan genegeerd.</summary>
 public sealed record PlanningWorkMaterialWriteDto(decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid,
-  string? ArtikelNaam = null, string? ArtikelEenheid = null);
+  string? ArtikelNaam = null, string? ArtikelEenheid = null, bool Extra = false, Guid? KlusId = null);
 public sealed record PlanningInlineCustomerWriteDto(
   string? Bedrijfsnaam, string? Straat, string? Postcode, string? Plaats, string? Telefoon, string? Email);
 public sealed record PlanningInlineContactWriteDto(string? Naam, string? Telefoon, string? Email);
