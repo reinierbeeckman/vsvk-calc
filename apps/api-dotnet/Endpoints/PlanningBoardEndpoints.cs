@@ -20,12 +20,13 @@ public static class PlanningBoardEndpoints
     var group = app.MapGroup("/api/planning").RequireAuthorization("planning-lijsten");
 
     group.MapGet("/planbord/werkopdrachten", async (
-      DateOnly van, DateOnly tot, string? zoom, ClaimsPrincipal user,
+      DateOnly van, DateOnly tot, string? zoom, Guid? vestigingId, ClaimsPrincipal user,
       VsvkDbContext context, PlanningTimelineService timeline, CancellationToken cancellationToken) =>
     {
       if (tot < van || tot.DayNumber - van.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
       zoom = zoom is "dag" or "maand" ? zoom : "week";
-      Guid? branchId = null;
+      // vestigingkeuze in de header: wie alle vestigingen mag zien, filtert op de gekozen vestiging
+      Guid? branchId = VsvkRoles.HasOrganizationWideAccess(user) ? vestigingId : null;
       if (!VsvkRoles.HasOrganizationWideAccess(user))
       {
         var branch = VsvkRoles.GetVestiging(user);
@@ -62,10 +63,10 @@ public static class PlanningBoardEndpoints
       .Produces<List<PlanningStockOrderDto>>(200).Produces(401).Produces(403);
 
     group.MapGet("/overzicht/signalen", async (
-      DateOnly van, DateOnly tot, ClaimsPrincipal user, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
+      DateOnly van, DateOnly tot, Guid? vestigingId, ClaimsPrincipal user, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
     {
       if (tot < van || tot.DayNumber - van.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
-      Guid? branchId = null;
+      Guid? branchId = VsvkRoles.HasOrganizationWideAccess(user) ? vestigingId : null;
       if (!VsvkRoles.HasOrganizationWideAccess(user))
       {
         var branch = VsvkRoles.GetVestiging(user);
@@ -262,13 +263,16 @@ public static class PlanningBoardEndpoints
       .Produces<PlanningBoardReferencesDto>(200).Produces(401).Produces(403);
 
     group.MapGet("/werkbonnen", async (
-      ClaimsPrincipal user, VsvkDbContext db, CancellationToken cancellationToken) =>
+      Guid? vestigingId, ClaimsPrincipal user, VsvkDbContext db, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
       var branch = VsvkRoles.HasOrganizationWideAccess(user)
         ? null : VsvkRoles.GetVestiging(user);
+      // vestigingkeuze in de header (alleen voor wie alle vestigingen mag zien)
+      var gekozen = branch == null ? vestigingId : null;
       var slips = await db.Werkbonnen.AsNoTracking()
         .Where(slip => branch == null || slip.Inzet.Klus.Werkopdracht.Vestiging!.Naam == branch)
+        .Where(slip => gekozen == null || slip.Inzet.Klus.Werkopdracht.VestigingId == gekozen)
         .OrderByDescending(slip => slip.Inzet.Datum).ThenByDescending(slip => slip.Nummer)
         .Select(slip => new PlanningWorkSlipListDto(
           slip.Id, slip.Nummer, slip.Status, slip.GewijzigdNaUitgifte,
@@ -298,6 +302,12 @@ public static class PlanningBoardEndpoints
       return Results.Ok(slips);
     }).WithSummary("Werkbonnen met werkopdracht- en personeelscontext ophalen")
       .Produces<List<PlanningWorkSlipListDto>>(200).Produces(401).Produces(403);
+
+    group.MapGet("/vestigingen", async (VsvkDbContext db, CancellationToken cancellationToken) =>
+      Results.Ok(await db.Vestigingen.AsNoTracking().OrderBy(item => item.Naam)
+        .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken)))
+      .WithSummary("Vestigingen voor de vestigingkeuze in de header")
+      .Produces<List<PlanningBoardLookupDto>>(200).Produces(401).Produces(403);
 
     group.MapGet("/werkopdrachten/form-referenties", async (
       PlanningBoardRepository repository, CancellationToken cancellationToken) =>

@@ -127,3 +127,37 @@ test('breedvullend: knop wisselt heen en weer, standaard uit, en onthoudt de keu
   terug.window.VsvkHeader.setAccount('piet', ['planning']);
   assert.equal(terug.classes.has('vsvk-breed'), false);
 });
+
+test('vestigingkeuze: standaard de eigen vestiging, keuze per gebruiker bewaard, oranje kader bij een andere', () => {
+  const view = renderHeader({ application: 'planning', external: true });
+  view.window.VsvkHeader.setAccount('Jan', ['planning']);
+  const V = view.window.VsvkVestiging;
+  const lijst = [{ id: 'v2', naam: 'Rotterdam' }, { id: 'v1', naam: 'Berkel' }];
+  assert.equal(V.init(lijst, 'v1'), 'v1');
+  assert.equal(V.get(), 'v1');
+  assert.equal(V.isAnders(), false);
+  assert.equal(view.classes.has('vsvk-andere-vest'), false);
+  assert.deepEqual(V.lijst().map(x => x.naam), ['Berkel', 'Rotterdam']);
+  const gezien = [];
+  V.onChange(id => gezien.push(id));
+  V.set('v2');
+  assert.equal(V.get(), 'v2');
+  assert.equal(V.isAnders(), true);
+  assert.equal(view.classes.has('vsvk-andere-vest'), true, 'oranje kader');
+  assert.equal(view.opslag.get('vsvk-vest:jan'), 'v2');
+  V.set('onbekend');
+  assert.equal(V.get(), 'v2', 'onbekende vestiging wordt genegeerd');
+  V.set('alle');
+  assert.deepEqual(gezien, ['v2', 'alle']);
+  V.set('v1');
+  assert.equal(view.classes.has('vsvk-andere-vest'), false);
+  // opnieuw laden: bewaarde keuze terug
+  const view2 = renderHeader({ application: 'planning', external: true, opslag: view.opslag });
+  view2.window.VsvkHeader.setAccount('jan', []);
+  view.opslag.set('vsvk-vest:jan', 'v2');
+  assert.equal(view2.window.VsvkVestiging.init(lijst, 'v1'), 'v2');
+  // zonder eigen vestiging: alle vestigingen, geen kader
+  const view3 = renderHeader({ application: 'planning', external: true });
+  assert.equal(view3.window.VsvkVestiging.init(lijst, null), 'alle');
+  assert.equal(view3.classes.has('vsvk-andere-vest'), false);
+});

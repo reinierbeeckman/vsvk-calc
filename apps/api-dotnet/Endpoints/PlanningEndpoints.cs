@@ -225,10 +225,10 @@ public static class PlanningEndpoints
       .WithSummary("Afwijkende klanttarieven opslaan met If-Match")
       .Produces<PlanningCustomerRatesDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
-    lists.MapGet("/medewerkers", async (ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
+    lists.MapGet("/medewerkers", async (Guid? vestigingId, bool? alle, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
-      return Results.Ok(await repository.ListEmployeesAsync(Branch(user), cancellationToken));
+      return Results.Ok(await repository.ListEmployeesAsync(Branch(user) ?? (alle == true ? null : vestigingId?.ToString()), cancellationToken));
     }).Produces<List<PlanningEmployeeDto>>(200).Produces(401).Produces(403);
 
     group.MapGet("/medewerkers/{id:guid}", async (Guid id, HttpContext context, PlanningRepository repository, CancellationToken cancellationToken) =>
@@ -256,10 +256,10 @@ public static class PlanningEndpoints
       return Results.Ok(updated);
     }).Produces<PlanningEmployeeDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
-    lists.MapGet("/materieel", async (ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
+    lists.MapGet("/materieel", async (Guid? vestigingId, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
-      return Results.Ok(await repository.ListEquipmentAsync(Branch(user), cancellationToken));
+      return Results.Ok(await repository.ListEquipmentAsync(Branch(user) ?? vestigingId?.ToString(), cancellationToken));
     }).Produces<List<PlanningMaterieelDto>>(200).Produces(401).Produces(403);
 
     return app;

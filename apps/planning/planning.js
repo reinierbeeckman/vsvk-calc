@@ -17,6 +17,7 @@
     const detailSave = document.querySelector('#detail-save');
     let current = 'medewerkers';
     let currentSection = window.VsvkPlanningPages ? 'Overzicht' : 'Lijsten';
+    let vestWacht = null; // eerste laadronde wacht tot de vestigingkeuze bekend is
     let rows = [];
     /* Leveranciers: gekoppelde inhuurmedewerkers (inhuurmedewerkers.leverancier_id) als subregels */
     let inhuurPerLeverancier = null;
@@ -79,6 +80,14 @@
     Promise.all([currentUser, mijnRechten]).then(([user, rechten]) => {
       if (user) window.VsvkHeader?.setAccount(user.username || user.name, rechten?.rollen || []);
     });
+    /* vestigingkeuze voor de hele site (header): lijst + eigen vestiging; bij wisselen het huidige scherm opnieuw laden */
+    if (window.VsvkVestiging) vestWacht = Promise.all([currentUser, mijnRechten, request('/api/planning/vestigingen').catch(() => [])])
+      .then(([, rechten, lijst]) => { window.VsvkVestiging?.init(lijst || [], rechten?.vestigingId || null); })
+      .catch(() => {});
+    window.VsvkVestiging?.onChange(() => {
+      if (typeof navTellers === 'function') navTellers(true);
+      showSection(currentSection, { list: current });
+    });
     /* Balk "Alleen bekijken" bovenaan, zoals in het ontwerp (Werkbonnen en Instellingen tonen hem zelf). */
     function alleenLezenBalk(section, list) {
       const balk = document.querySelector('#robalk');
@@ -116,8 +125,19 @@
     const saving = new Set();
     const countVersions = new Map();
     window.addEventListener('beforeunload', event => { if (drafts.size || customerRatesDirty || detailDraft?.dirty) { event.preventDefault(); event.returnValue = ''; } });
+    /* vestigingkeuze in de header: elke GET naar de planning- en team-API krijgt de gekozen vestiging mee
+       (de API gebruikt die alleen voor wie alle vestigingen mag zien; anders blijft het de eigen vestiging) */
+    function metVestiging(path, options) {
+      const methode = String((options && options.method) || 'GET').toUpperCase(), V = window.VsvkVestiging;
+      if (methode !== 'GET' || !V || typeof path !== 'string') return path;
+      const v = V.get();
+      if (!v || v === 'alle' || /[?&](vestigingId|vestiging|alle)=/.test(path)) return path;
+      const naam = path.startsWith('/api/planning/') ? 'vestigingId' : path.startsWith('/api/team/') ? 'vestiging' : null;
+      return naam ? path + (path.includes('?') ? '&' : '?') + naam + '=' + encodeURIComponent(v) : path;
+    }
     async function request(path, options) {
-      const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options });
+      if (vestWacht && typeof path === 'string' && /^\/api\/(planning|team)\//.test(path) && !/^\/api\/planning\/(vestigingen|rechten\/mij)/.test(path)) await vestWacht;
+      const response = await fetch(metVestiging(path, options), { credentials: 'same-origin', cache: 'no-store', ...options });
       if (!response.ok) {
         let detail = '';
         if (response.json) {

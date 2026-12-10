@@ -157,7 +157,7 @@
   /* telefoonnummers voor de ploeg op de bon: eigen medewerkers en inhuur */
   async function laadTelefoons() {
     try {
-      const [mws, ihs] = await Promise.all([ctx.request('/api/planning/medewerkers').catch(() => []), ctx.request('/api/planning/inhuurmedewerkers').catch(() => [])]);
+      const [mws, ihs] = await Promise.all([ctx.request('/api/planning/medewerkers?alle=true').catch(() => []), ctx.request('/api/planning/inhuurmedewerkers').catch(() => [])]);
       data.tel = new Map([...(mws || []).map(m => [m.id, m.telefoon || '']), ...(ihs || []).map(m => ['ih:' + m.id, m.telefoon || ''])]);
     } catch { /* zonder nummers toont de bon een streepje */ }
   }
@@ -196,7 +196,9 @@
       data.slips = (slips || []).map(normSlip);
       /* een open venster volgt de bon op nummer, ook als de server een nieuwe versie teruggeeft */
       if (ui.modal && ui.modal.slip) { const nu = data.slips.find(w => w.nummer === ui.modal.slip.nummer); if (nu) ui.modal.slip = nu; }
-      data.orders = new Map((orders || []).map(o => [o.id, o]));
+      /* vestigingkeuze in de header: alleen opdrachten van die vestiging (en zonder vestiging) */
+      const vest = window.VsvkVestiging ? window.VsvkVestiging.get() : 'alle';
+      data.orders = new Map((orders || []).filter(o => !vest || vest === 'alle' || !o.vestigingId || o.vestigingId === vest).map(o => [o.id, o]));
       data.groepen = window.VsvkBediener.groepVan(refs);
       data.afw = await ctx.request('/api/planning/planbord/beschikbaarheid?from=' + van + '&to=' + tot).then(r => (r && r.afwezigheden) || []).catch(() => []);
       if (seq !== loadSeq) return;

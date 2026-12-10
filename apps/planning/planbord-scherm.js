@@ -479,7 +479,7 @@
     refsKlaar = (async () => {
       const [form, mw, arbeid, bord] = await Promise.all([
         ctx.request('/api/planning/werkopdrachten/form-referenties'),
-        ctx.request('/api/planning/medewerkers').catch(() => []),
+        ctx.request('/api/planning/medewerkers?alle=true').catch(() => []),
         ctx.request('/api/planning/tarieven').catch(() => null),
         ctx.request('/api/planning/planbord/referenties').catch(() => null)
       ]);
@@ -525,7 +525,8 @@
   }
 
   /* ---------- vestiging: standaard die van de gebruiker; andere vestiging of alle vestigingen te kiezen ---------- */
-  const vestKeuze = () => ui.vest || data.mijnVest || 'alle';
+  // de vestiging kies je in de header (geldt voor de hele site); zonder header de eigen vestiging
+  const vestKeuze = () => window.VsvkVestiging && window.VsvkVestiging.lijst().length ? window.VsvkVestiging.get() : (ui.vest || data.mijnVest || 'alle');
   const geenRecht = () => ctx && ctx.andereVest && ctx.basisEdit ? 'Je bekijkt een andere vestiging. Kies je eigen vestiging om te wijzigen.' : 'Je hebt geen rechten om de planning te wijzigen.';
   function pasVestigingToe() {
     const v = vestKeuze();
@@ -545,9 +546,8 @@
     data.mat = data.alleMat.filter(t => t.standplaatsId === v || matOpKlus.has(t.id));
   }
   function vestKeuzeHTML() {
-    if (data.vestigingen.length < 2) return '';
-    const v = vestKeuze();
-    return `${ctx && ctx.andereVest && ctx.basisEdit ? '<span class="pastchip" title="Wijzigen kan alleen op je eigen vestiging">Andere vestiging · alleen bekijken</span>' : ''}<label class="pbvest" title="Welke vestiging het planbord toont"><span class="sr">Vestiging</span><select data-pbvest="1" aria-label="Vestiging">${data.vestigingen.map(x => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.naam)}${x.id === data.mijnVest ? ' (eigen)' : ''}</option>`).join('')}<option value="alle" ${v === 'alle' ? 'selected' : ''}>Alle vestigingen</option></select></label>`;
+    // de keuzelijst zit in de header; hier alleen de melding als je een andere vestiging bekijkt
+    return ctx && ctx.andereVest && ctx.basisEdit ? '<span class="pastchip" title="Wijzigen kan alleen op je eigen vestiging. Kies je eigen vestiging rechtsboven.">Andere vestiging · alleen bekijken</span>' : '';
   }
 
   /* ---------- memo's per plandag (1-op-1 prototype): open memo's blijven staan tot ze zijn afgevinkt ---------- */
@@ -2204,7 +2204,6 @@
       const t = e.target; if (!t || !t.dataset) return;
       if (t.id === 'poolsoort') { ui.mensen = t.value; bewaar('vsvk-pb-mensen', ui.mensen); render(); return; }
       if (t.dataset.mpaf) { const klaar = t.checked; memoWijzig(t.dataset.mpaf, m => ctx.request('/api/planning/planbord/memos/' + encodeURIComponent(m.id) + '/klaar', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': m.eTag }, body: JSON.stringify({ klaar }) })); return; }
-      if (t.dataset.pbvest) { ui.vest = t.value; ui.sel = null; ui.snel = null; pasVestigingToe(); render(); laadMemos().then(render); return; }
       const dr = ui.drawer;
       if (dr && t.dataset.kwField) {
         const key = t.dataset.kwField, draft = dr.draft;
