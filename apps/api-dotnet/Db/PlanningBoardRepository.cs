@@ -266,6 +266,7 @@ public sealed class PlanningBoardRepository(
     context.Werkopdrachten.Add(order);
     await context.SaveChangesAsync(cancellationToken);
     await SchrijfVoorraadBehoeftenAsync(order.Id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(order.Id, request, cancellationToken);
     var saved = await GetAsync(order.Id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -403,6 +404,7 @@ public sealed class PlanningBoardRepository(
         drop table tmp_wb_reg_extra;
         """, cancellationToken);
     await SchrijfVoorraadBehoeftenAsync(id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(id, request, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -576,6 +578,48 @@ public sealed class PlanningBoardRepository(
   }
 
   /// <summary>Behoeftesleutel van het planbord opschonen: leeg wordt null, nooit langer dan de kolom.</summary>
+  /// <summary>
+  /// Wie &amp; wat nodig › Specifiek maken: een specifiek gekozen medewerker staat meteen ingepland op elke (komende) klus
+  /// van de werkopdracht, vastgezet op zijn regel. Alleen bij opslaan vanuit het werkopdrachtformulier; wie niet meer
+  /// specifiek gevraagd wordt en nog geen werkbon heeft, gaat er weer af.
+  /// </summary>
+  private async Task ZetSpecifiekeMedewerkersAsync(Guid orderId, PlanningBoardWorkOrderWriteDto request, CancellationToken cancellationToken)
+  {
+    if (request.Werkvoorraad) return;
+    var gevraagd = (request.Behoeften ?? [])
+      .Where(need => need.MedewerkerId.HasValue && (string.IsNullOrEmpty(need.Soort) || need.Soort == "mens"))
+      .GroupBy(need => need.MedewerkerId!.Value).Select(group => group.First()).ToList();
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
+      .Select(job => new { job.Id, Datum = job.Datum ?? job.StartDatum, job.StartTijd, job.EindTijd })
+      .ToListAsync(cancellationToken);
+    if (jobs.Count == 0) return;
+    var jobIds = jobs.Select(job => job.Id).ToList();
+    var gevraagdeIds = gevraagd.Select(need => need.MedewerkerId!.Value).ToList();
+    // eerder automatisch gezet, nu niet meer specifiek gevraagd en nog zonder werkbon: weghalen
+    await context.Inzetten.Where(item => jobIds.Contains(item.KlusId) && item.MedewerkerId.HasValue &&
+        item.Behoefte != null && item.Behoefte.Contains("|mw:") && !gevraagdeIds.Contains(item.MedewerkerId.Value) &&
+        item.Werkbon == null)
+      .ExecuteDeleteAsync(cancellationToken);
+    if (gevraagd.Count == 0) return;
+    var alGepland = await context.Inzetten.AsNoTracking()
+      .Where(item => jobIds.Contains(item.KlusId) && item.Actief && item.MedewerkerId.HasValue)
+      .Select(item => new { item.KlusId, MedewerkerId = item.MedewerkerId!.Value }).ToListAsync(cancellationToken);
+    foreach (var job in jobs)
+      foreach (var need in gevraagd)
+      {
+        if (alGepland.Any(item => item.KlusId == job.Id && item.MedewerkerId == need.MedewerkerId)) continue;
+        var sleutel = PlanningKlusWindowRepository.RegelSleutel(new PlanningJobNeedDto(
+          need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null, need.MedewerkerId));
+        context.Inzetten.Add(new Inzet
+        {
+          Id = Guid.NewGuid(), KlusId = job.Id, Datum = job.Datum, MedewerkerId = need.MedewerkerId,
+          StartTijd = job.StartTijd, EindTijd = job.EindTijd, Behoefte = BehoefteSleutel(sleutel), Actief = true
+        });
+      }
+    await context.SaveChangesAsync(cancellationToken);
+  }
+
   internal static string? BehoefteSleutel(string? value)
   {
     var trimmed = value?.Trim();
