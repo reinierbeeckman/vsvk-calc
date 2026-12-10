@@ -175,7 +175,11 @@ public sealed class PlanningBoardRepository(
       .ToListAsync(cancellationToken);
     var branches = await context.Vestigingen.AsNoTracking().OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
-    var functions = await context.PlanningFuncties.AsNoTracking().Where(item => item.Aan)
+    // Functies voor 'Wie & wat nodig' = de lijst Arbeid: actieve functies met een geldend standaardtarief
+    // (de tabel functies bevat ook competenties van inhuurmedewerkers zonder arbeidstarief).
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var functions = await context.PlanningFuncties.AsNoTracking()
+      .Where(item => item.Aan && context.PlanningStandaardTarieven.Any(rate => rate.FunctieId == item.Id && rate.GeldigVanaf <= vandaag))
       .OrderBy(item => item.Naam).Select(item => item.Naam).ToListAsync(cancellationToken);
     // "Types" in Wie & wat nodig zijn de materieelcategorieën (hoofdindeling), niet de materieelgroepen uit de import.
     var equipmentTypes = await context.MaterieelCategorieen.AsNoTracking().OrderBy(item => item.Volgorde).ThenBy(item => item.Naam)
