@@ -68,7 +68,7 @@ public sealed class PlanningBoardRepository(
           .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null, need.MedewerkerId)).ToList(),
         order.Klussen.Where(job => job.Sorteervolgorde == 0).SelectMany(job => job.Behoeften)
           .Where(need => need.Soort == "materieel")
-          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId)).ToList(),
+          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId, null)).ToList(),
         order.Materialen.OrderBy(item => item.Sorteervolgorde).Select(item => new PlanningWorkMaterialWriteDto(
           item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid,
           item.Artikel != null ? item.Artikel.Naam : null, item.Artikel != null ? item.Artikel.Eenheid.Naam : null,

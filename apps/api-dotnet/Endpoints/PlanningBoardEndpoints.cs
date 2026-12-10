@@ -316,11 +316,11 @@ public static class PlanningBoardEndpoints
           item.Klussen.Select(job => job.BenodigdeMedewerkers).Max(),
           item.Klussen.SelectMany(job => job.Behoeften)
             .Where(need => need.Soort == "mens").Select(need => new PlanningJobNeedDto(
-              need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
+              need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null, null)).ToList(),
           item.Klussen.SelectMany(job => job.Behoeften)
             .Where(need => need.Soort == "materieel").Select(need => new PlanningJobNeedDto(
               need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel",
-              need.MaterieelCategorieId)).ToList()))
+              need.MaterieelCategorieId, null)).ToList()))
         .ToListAsync(cancellationToken)))
       .WithSummary("Laatste vier werkopdrachten van klant voor snel starten ophalen")
       .Produces<List<PlanningRecentWorkOrderDto>>(200).Produces(401).Produces(403);
