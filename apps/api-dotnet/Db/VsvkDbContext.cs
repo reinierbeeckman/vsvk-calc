@@ -127,6 +127,7 @@ public sealed class VsvkDbContext : DbContext
     jobNeed.Property(item => item.Skill).HasColumnName("skill").HasMaxLength(200);
     jobNeed.Property(item => item.Soort).HasColumnName("soort").HasMaxLength(20);
     jobNeed.Property(item => item.MaterieelId).HasColumnName("materieel_id");
+    jobNeed.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
     jobNeed.Property(item => item.MaterieelGroepId).HasColumnName("materieelgroep_id");
     jobNeed.Property(item => item.LosseVerhuur).HasColumnName("losse_verhuur");
     jobNeed.HasIndex(item => item.KlusId);

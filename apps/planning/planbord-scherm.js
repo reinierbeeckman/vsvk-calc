@@ -243,15 +243,16 @@
   const gelijk = (a, b) => String(a || '').toLocaleLowerCase('nl') === String(b || '').toLocaleLowerCase('nl');
   /* Sleutel van een behoefteregel (gelijk aan RegelSleutel in de API): zo onthoudt een inzet op welk vak hij bewust is gezet */
   const regelSleutel = l => [!l.soort || l.soort === 'mens' ? 'mens' : 'materieel', String(l.rol || '').trim().toLowerCase(), String(l.skill || '').trim().toLowerCase(),
-    l.materieelId || '', l.materieelGroepId || '', l.materieelCategorieId || ''].join('|');
+    l.materieelId || '', l.materieelGroepId || '', l.materieelCategorieId || ''].join('|') + (l.medewerkerId ? '|mw:' + l.medewerkerId : '');
   function mwPast(id, l, datum) {
     const m = data.mw.find(x => x.id === id); if (!m) return false;
+    if (l.medewerkerId) return l.medewerkerId === id; // Specifiek maken: alleen deze medewerker
     return (!l.rol || gelijk(l.rol, m.functie)) && (!l.skill || (m.skills || []).some(s => gelijk(s.naam, l.skill) && (!s.geldigTot || s.geldigTot >= datum)));
   }
   /* Inhuur: past alleen als de gevraagde functie in zijn functies (inhuurmedewerker_functies) staat; vaardigheden kennen we niet */
   const ihFuncties = id => ((data.ihPool || []).find(x => x.id === id) || {}).functies || [];
   function ihPast(id, l) {
-    return (!l.rol || ihFuncties(id).some(f => gelijk(f, l.rol))) && !l.skill;
+    return !l.medewerkerId && (!l.rol || ihFuncties(id).some(f => gelijk(f, l.rol))) && !l.skill;
   }
   function matPast(id, l) {
     const t = data.mat.find(x => x.id === id); if (!t) return false;
@@ -354,6 +355,7 @@
       const soort = resource.soort === 'materieel' || resource.soort === 'mat' ? 'materieel' : 'mens';
       if (soort !== regel.soort) return false;
       if (soort === 'mens') {
+        if (regel.behoefte.medewerkerId) return regel.behoefte.medewerkerId === resource.id;
         return (!regel.behoefte.rol || regel.behoefte.rol.toLocaleLowerCase() === String(resource.functie || '').toLocaleLowerCase())
           && (!regel.behoefte.skill || (resource.skills || []).some(skill =>
             String(skill).toLocaleLowerCase() === String(regel.behoefte.skill).toLocaleLowerCase()));

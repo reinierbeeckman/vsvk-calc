@@ -265,7 +265,7 @@ test('nieuwe werkopdracht in vijf stappen wordt met POST aangemaakt', async () =
   assert.equal(post.body.omschrijving, 'Bebording evenement');
   assert.equal(post.body.werkadres, 'Stadhuisplein 1');
   assert.equal(post.body.startOpLocatie, '07:00:00');
-  assert.deepEqual(post.body.behoeften, [{ aantal: 2, rol: 'Verkeersregelaar', skill: null, soort: 'mens' }]);
+  assert.deepEqual(post.body.behoeften, [{ aantal: 2, rol: 'Verkeersregelaar', skill: null, soort: 'mens', medewerkerId: null }]);
   assert.deepEqual(post.body.klussen, []);
   assert.equal(post.headers['If-Match'], undefined);
 });

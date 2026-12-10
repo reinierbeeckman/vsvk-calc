@@ -598,7 +598,8 @@ public sealed class PlanningKlusWindowRepository(
             var person = employees.FirstOrDefault(item => item.Id == assignment.MedewerkerId.Value);
             var functie = person?.Functie ?? assignment.Functie;
             var reden = RedenMens(need, functie, person?.Skills, true, date);
-            var past = (string.IsNullOrWhiteSpace(need.Rol) || string.Equals(need.Rol, functie, StringComparison.OrdinalIgnoreCase))
+            var past = (need.MedewerkerId is null || need.MedewerkerId == assignment.MedewerkerId)
+              && (string.IsNullOrWhiteSpace(need.Rol) || string.Equals(need.Rol, functie, StringComparison.OrdinalIgnoreCase))
               && (string.IsNullOrWhiteSpace(need.Skill) || (person?.Skills ?? []).Any(skill =>
                 string.Equals(skill.Naam, need.Skill, StringComparison.OrdinalIgnoreCase) &&
                 (!skill.GeldigTot.HasValue || skill.GeldigTot.Value >= date)));
@@ -608,7 +609,7 @@ public sealed class PlanningKlusWindowRepository(
           else
           {
             var functies = FunctiesVan(assignment.InhuurmedewerkerId);
-            var past = (string.IsNullOrWhiteSpace(need.Rol) || functies.Any(functie =>
+            var past = need.MedewerkerId is null && (string.IsNullOrWhiteSpace(need.Rol) || functies.Any(functie =>
                 string.Equals(functie, need.Rol, StringComparison.OrdinalIgnoreCase)))
               && string.IsNullOrWhiteSpace(need.Skill);
             filled.Add(new(id.Value, assignment.Inhuurmedewerker ?? "Inhuur",
@@ -629,7 +630,8 @@ public sealed class PlanningKlusWindowRepository(
           var role = person?.Functie ?? (externalFunctionNames.Count > 0 ? string.Join(", ", externalFunctionNames) : assignment.Functie);
           var skills = person?.Skills ?? [];
           // Inhuur: volledige match als de gevraagde functie in inhuurmedewerker_functies staat; vaardigheden zijn niet bekend.
-          var matches = externalId.HasValue
+          // een specifiek gevraagde medewerker: alleen die persoon vult deze plek
+          var matches = need.MedewerkerId is { } gevraagd ? assignment.MedewerkerId == gevraagd : externalId.HasValue
             ? (string.IsNullOrWhiteSpace(need.Rol) || externalFunctionNames.Any(functie =>
                 string.Equals(functie, need.Rol, StringComparison.OrdinalIgnoreCase)))
               && string.IsNullOrWhiteSpace(need.Skill)
@@ -644,10 +646,11 @@ public sealed class PlanningKlusWindowRepository(
             filled.Add(new(id.Value, name, role, null, Inhuur: externalId.HasValue));
         }
         var suggestions = employees.Where(item => item.Actief && !assignedEmployeeIds.Contains(item.Id) &&
+            (need.MedewerkerId is { } gekozen ? item.Id == gekozen :
             (string.IsNullOrWhiteSpace(need.Rol) || string.Equals(need.Rol, item.Functie, StringComparison.OrdinalIgnoreCase)) &&
             (string.IsNullOrWhiteSpace(need.Skill) || item.Skills.Any(skill =>
               string.Equals(skill.Naam, need.Skill, StringComparison.OrdinalIgnoreCase) &&
-              (!skill.GeldigTot.HasValue || skill.GeldigTot.Value >= date))))
+              (!skill.GeldigTot.HasValue || skill.GeldigTot.Value >= date)))))
           .Select(item => new
           {
             Item = item,
@@ -664,7 +667,7 @@ public sealed class PlanningKlusWindowRepository(
             item.Item.Id, item.Item.Naam, item.Item.Functie,
             item.Absence?.Type ?? (item.Busy ? "al gepland" : null))).ToList();
         // Inhuur na de eigen mensen: alleen wie de gevraagde functie bezit; vaardigheden van inhuur zijn niet bekend.
-        if (string.IsNullOrWhiteSpace(need.Skill))
+        if (string.IsNullOrWhiteSpace(need.Skill) && need.MedewerkerId is null)
         {
           suggestions.AddRange(externals.Where(item => item.Actief && !assignedExternalIds.Contains(item.Id) &&
               (string.IsNullOrWhiteSpace(need.Rol) || item.Functies.Any(functie =>
@@ -683,7 +686,10 @@ public sealed class PlanningKlusWindowRepository(
                 .Where(part => !string.IsNullOrWhiteSpace(part))),
               item.Busy ? "al gepland" : null, Inhuur: true)));
         }
-        var regelMens = new PlanningKlusWindowNeedDto("mens", LijnNaam(need), count, filled.Count, filled, suggestions);
+        var lijnNaam = LijnNaam(need);
+        if (need.MedewerkerId is { } specifiek)
+          lijnNaam += " · " + (employees.FirstOrDefault(item => item.Id == specifiek)?.Naam ?? "specifieke medewerker");
+        var regelMens = new PlanningKlusWindowNeedDto("mens", lijnNaam, count, filled.Count, filled, suggestions);
         result.Add(regelMens); bron[regelMens] = need;
       }
     }
@@ -752,7 +758,9 @@ public sealed class PlanningKlusWindowRepository(
   internal static string RegelSleutel(PlanningJobNeedDto need) => string.Join("|",
     string.IsNullOrEmpty(need.Soort) || need.Soort == "mens" ? "mens" : "materieel",
     (need.Rol ?? "").Trim().ToLowerInvariant(), (need.Skill ?? "").Trim().ToLowerInvariant(),
-    need.MaterieelId?.ToString() ?? "", need.MaterieelGroepId?.ToString() ?? "", need.MaterieelCategorieId?.ToString() ?? "");
+    need.MaterieelId?.ToString() ?? "", need.MaterieelGroepId?.ToString() ?? "", need.MaterieelCategorieId?.ToString() ?? "")
+    // specifieke medewerker alleen toevoegen als die er is: bestaande sleutels (vastgezette plekken) blijven gelijk
+    + (need.MedewerkerId is { } mw ? "|mw:" + mw : "");
 
   /// <summary>Waarom een inhuurmedewerker niet precies bij de regel past: zijn functies tegenover de gevraagde functie.</summary>
   private static string RedenInhuur(PlanningJobNeedDto need, List<string> functies)

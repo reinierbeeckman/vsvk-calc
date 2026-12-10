@@ -477,3 +477,9 @@ test('werkbon achteraf (spoed): een klus in het verleden blijft planbaar', () =>
   k.order.achteraf = true;
   assert.equal(m.klusStatus(k), 'gepland');
 });
+
+test('Specifiek maken: een regel voor een bepaalde medewerker heeft een eigen sleutel; bestaande sleutels blijven gelijk', () => {
+  const basis = { soort: 'mens', rol: 'Grondwerker', skill: null };
+  assert.equal(m.regelSleutel(basis), 'mens|grondwerker||||');
+  assert.equal(m.regelSleutel({ ...basis, medewerkerId: 'mw1' }), 'mens|grondwerker|||||mw:mw1');
+});

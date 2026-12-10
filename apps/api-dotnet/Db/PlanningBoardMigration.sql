@@ -833,3 +833,6 @@ alter table werkopdracht_materialen add column if not exists klus_id uuid null;
 
 -- Werkbon achteraf (spoed): werkopdracht mag in het verleden liggen
 alter table werkopdrachten add column if not exists achteraf boolean not null default false;
+
+-- Wie & wat nodig › Specifiek maken: een plek voor een bepaalde medewerker
+alter table klus_behoeften add column if not exists medewerker_id uuid null;

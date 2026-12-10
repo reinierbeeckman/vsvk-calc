@@ -121,3 +121,32 @@ test('werkbon achteraf (spoed): optie in Wanneer; alleen dan mag een datum in he
   assert.equal(m.naarApi(m.uitApi({ ...detail }, refs), refs).achteraf, false);
   assert.equal(m.datumMin(w), '', 'bestaande opdracht: datum blijft vrij (kan al begonnen zijn)');
 });
+
+test('Specifiek maken: één regel per persoon/stuk, met gekozen medewerker; opslaan bundelt weer', () => {
+  const d = { ...detail,
+    behoeften: [{ aantal: 3, rol: 'Grondwerker', skill: null, soort: 'mens' }, { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-jan' }],
+    materieel: [{ aantal: 2, rol: 'Graafmachine', materieelCategorieId: 'g1', materieelId: null, losseVerhuur: false }] };
+  const w = m.uitApi(d, refs);
+  assert.equal(w.mensen.length, 4, '3 + 1 grondwerkers = 4 regels');
+  assert.ok(w.mensen.every(l => l.aantal === 1 && l.rol === 'Grondwerker'));
+  assert.deepEqual(plain(w.mensen.map(l => l.mw)), ['', '', '', 'mw-jan']);
+  assert.equal(w.materieel.length, 2, '2 graafmachines = 2 regels');
+  w.mensen[1].mw = 'mw-piet'; w.materieel[0].mid = 'gm-07';
+  const out = m.naarApi(w, refs);
+  assert.deepEqual(plain(out.behoeften), [
+    { aantal: 2, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: null },
+    { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-piet' },
+    { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-jan' }]);
+  assert.deepEqual(plain(out.materieel.map(x => [x.aantal, x.materieelId])), [[1, 'gm-07'], [1, null]]);
+  assert.equal(out.materieel.reduce((a, x) => a + x.aantal, 0), 2);
+});
+
+test('Specifiek maken: medewerker kiezen via label, onbekende tekst = niemand', () => {
+  const mw = [{ id: 'a', naam: 'Jan de Vries', functie: 'Grondwerker' }, { id: 'b', naam: 'Piet Bakker', functie: null }];
+  assert.equal(m.mwLabel(mw[0]), 'Jan de Vries · Grondwerker');
+  assert.equal(m.mwLabel(mw[1]), 'Piet Bakker');
+  assert.equal(m.mwVanTekst(mw, 'jan de vries · grondwerker'), 'a');
+  assert.equal(m.mwVanTekst(mw, 'Piet Bakker'), 'b');
+  assert.equal(m.mwVanTekst(mw, 'Jan'), '', 'alleen volledige naam of label');
+  assert.equal(m.mwVanTekst(mw, ''), '');
+});

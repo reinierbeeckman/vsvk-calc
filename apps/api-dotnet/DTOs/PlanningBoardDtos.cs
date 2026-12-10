@@ -39,7 +39,7 @@ public sealed record PlanningBoardMaterialAssignmentDto(
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,
-  Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null);
+  Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null, Guid? MedewerkerId = null);
 
 public sealed record PlanningBoardWorkOrderDto(
   Guid Id, string Nummer, int KlantId, string Klant, string Omschrijving,
@@ -118,7 +118,8 @@ public sealed record PlanningBoardWorkOrderWriteDto(
 public sealed record PlanningServiceWriteDto(string Naam, TimeOnly Start, TimeOnly Eind);
 
 public sealed record PlanningJobNeedWriteDto(int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null,
-  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null);
+  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null,
+  Guid? MedewerkerId = null);
 public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type,
   bool LosseVerhuur = false, Guid? MaterieelCategorieId = null);
 /// <summary>Materiaal op de werkopdracht. ArtikelNaam/ArtikelEenheid zijn alleen-lezen (voor de werkbon) en worden bij opslaan genegeerd.</summary>
@@ -144,7 +145,9 @@ public sealed record PlanningWorkOrderFormReferencesDto(
   List<PlanningBoardLookupDto> Vestigingen,
   List<string> Functies,
   List<PlanningMaterialLookupDto> MaterieelTypes, List<PlanningEquipmentLookupDto> Materieel,
-  List<PlanningArticleLookupDto> Artikelen);
+  List<PlanningArticleLookupDto> Artikelen, List<PlanningWorkOrderEmployeeLookupDto>? Medewerkers = null);
+/// <summary>Actieve eigen medewerker voor 'Specifiek maken' in Wie &amp; wat nodig.</summary>
+public sealed record PlanningWorkOrderEmployeeLookupDto(Guid Id, string Naam, string? Functie);
 public sealed record PlanningMaterialLookupDto(Guid Id, string Naam);
 public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null, string? Kenteken = null);
 public sealed record PlanningArticleLookupDto(Guid Id, string Naam, string Categorie, string Eenheid);

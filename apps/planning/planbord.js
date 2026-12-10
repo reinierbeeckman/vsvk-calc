@@ -544,7 +544,7 @@
       startOpLocatie: apiTime(order.startOpLocatie), eindOpLocatie: apiTime(order.eindOpLocatie),
       pauzeMinuten: Number(order.pauzeMinuten ?? 30), meerdereDiensten: !!order.meerdereDiensten, diensten: null,
       ordernummers: (order.ordernummers || []).filter(Boolean),
-      behoeften: (order.behoeften || []).map(need => ({ aantal: need.aantal, rol: need.rol ?? null, skill: need.skill ?? null, soort: 'mens' })),
+      behoeften: (order.behoeften || []).map(need => ({ aantal: need.aantal, rol: need.rol ?? null, skill: need.skill ?? null, soort: 'mens', medewerkerId: need.medewerkerId ?? null })),
       materieel: (order.materieel || []).map(need => ({
         aantal: need.aantal, materieelGroepId: need.materieelGroepId ?? null, materieelCategorieId: need.materieelCategorieId ?? null, materieelId: need.materieelId ?? null,
         type: need.type ?? need.rol ?? null, losseVerhuur: !!need.losseVerhuur

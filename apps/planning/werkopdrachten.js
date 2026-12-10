@@ -114,6 +114,24 @@
   /* werkbon achteraf (spoed): alleen dan mag een nieuwe werkopdracht in het verleden beginnen */
   const datumMin = w => w._isNew && !w.achteraf ? vandaag() : '';
   const verledenFout = w => !w.voorraad && !w.achteraf && !!w.van && w._isNew !== false && w.van < vandaag();
+  /* Wie & wat nodig › Specifiek maken: in het formulier staat elke persoon/elk stuk op een eigen regel (aantal 1),
+     zodat je per plek een medewerker of één bepaald stuk kunt kiezen; bij opslaan bundelen we gelijke regels weer. */
+  const perStuk = (lijst, specifiek) => (lijst || []).flatMap(l => {
+    const n = Math.max(1, Math.round(+l.aantal || 0));
+    return l[specifiek] ? [{ ...l, id: uid(), aantal: 1 }] : Array.from({ length: n }, () => ({ ...l, id: uid(), aantal: 1 }));
+  });
+  function bundel(lijst, sleutel) {
+    const uit = [], per = new Map();
+    for (const l of lijst || []) { if (!(+l.aantal > 0)) continue; const k = sleutel(l), x = per.get(k); if (x) x.aantal += Math.round(+l.aantal); else { const n = { ...l, aantal: Math.round(+l.aantal) }; per.set(k, n); uit.push(n); } }
+    return uit;
+  }
+  const mwLabel = m => (m.naam || 'Medewerker') + (m.functie ? ' · ' + m.functie : '');
+  const mwVanTekst = (lijst, tekst) => {
+    const t = String(tekst || '').trim().toLowerCase(); if (!t) return '';
+    const m = (lijst || []).find(x => mwLabel(x).toLowerCase() === t) || (lijst || []).find(x => String(x.naam || '').toLowerCase() === t);
+    return m ? m.id : '';
+  };
+  const stukLabel = t => (t.naam || 'Materieel') + (t.kenteken && t.kenteken !== t.naam ? ' · ' + t.kenteken : '');
   function nieuwConcept(refs, opties) {
     const t = vandaag();
     return {
@@ -142,8 +160,8 @@
       besteller: { naam: d.bestellerNaam || '', telefoon: d.bestellerTelefoon || '', email: d.bestellerEmail || '', _keuze: d.bestellerId != null ? String(d.bestellerId) : (d.bestellerNaam ? '_ander' : '') },
       ordernrs: (d.ordernummers || []).length ? d.ordernummers.slice() : [''],
       pauze: d.pauzeMinuten ?? 30, multi: !!d.meerdereDiensten,
-      mensen: (d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens').map(n => ({ id: uid(), aantal: n.aantal, rol: n.rol || '', skill: n.skill || '' })),
-      materieel: (d.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur })),
+      mensen: perStuk((d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens').map(n => ({ aantal: n.aantal, rol: n.rol || '', skill: n.skill || '', mw: n.medewerkerId || '' })), 'mw'),
+      materieel: perStuk((d.materieel || []).map(n => ({ aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur })), 'mid'),
       artikelen: (d.materialen || []).filter(m => !m.extra).map(m => ({ id: m.artikelId || '', aantal: m.aantal, oms: m.omschrijving || '', eenheid: m.eenheid || '', cat: '' })),
       _extraMat: (d.materialen || []).filter(m => m.extra), // op het planbord gesleept: niet in dit formulier, wel bewaren
       aanwezig: start ?? 7, werkuren: start != null && eind != null ? (((eind - start) % 24) + 24) % 24 || 24 : 8,
@@ -194,8 +212,8 @@
       startOpLocatie: w.multi && w.diensten.length ? apiTijd(w.diensten[0].aanwezig) : apiTijd(T.aanwezig),
       eindOpLocatie: w.multi && w.diensten.length ? apiTijd(w.diensten[0].aanwezig + w.diensten[0].werk) : apiTijd(T.eindLoc),
       pauzeMinuten: Math.max(0, Math.round(+w.pauze || 0)), meerdereDiensten: !!w.multi, ordernummers: orders,
-      behoeften: (w.mensen || []).filter(l => +l.aantal > 0).map(l => ({ aantal: Math.round(+l.aantal), rol: l.rol || null, skill: l.skill || null, soort: 'mens' })),
-      materieel: (w.materieel || []).filter(l => +l.aantal > 0).map(l => ({
+      behoeften: bundel(w.mensen, l => [l.rol || '', l.skill || '', l.mw || ''].join('|')).map(l => ({ aantal: l.aantal, rol: l.rol || null, skill: l.skill || null, soort: 'mens', medewerkerId: l.mw || null })),
+      materieel: bundel(w.materieel, l => [l.type || '', l.grp || '', l.oudGrp || '', l.mid || '', l.verhuur ? 1 : 0].join('|')).map(l => ({
         aantal: Math.round(+l.aantal), materieelCategorieId: l.grp || groep(l.type), materieelGroepId: (l.grp || groep(l.type)) ? null : (l.oudGrp || null), materieelId: l.mid || null, type: l.type || null, losseVerhuur: !!l.verhuur
       })),
       materialen: (w.artikelen || []).filter(a => a.id || String(a.oms || '').trim()).map(a => ({
@@ -257,7 +275,8 @@
     const form = await ctx.request('/api/planning/werkopdrachten/form-referenties');
     data.refs = {
       klanten: form.klanten || [], vestigingen: form.vestigingen || [], functies: form.functies || [],
-      materieelTypes: form.materieelTypes || [], materieel: form.materieel || [], artikelen: form.artikelen || []
+      materieelTypes: form.materieelTypes || [], materieel: form.materieel || [], artikelen: form.artikelen || [],
+      medewerkers: form.medewerkers || []
     };
     return data.refs;
   }
@@ -354,6 +373,10 @@
   };
 
   function klantVan(w) { return data.refs.klanten.find(k => k.id === Number(w.klantId)) || null; }
+  /* doorzoekbare keuzelijst (zelfde opbouw en gedrag als het klantveld, zie AGENTS.md › Searchable Dropdowns) */
+  function comboHTML({ id, attr, idx, waarde, opties, gekozen, leeg, label }) {
+    return `<span class="kcombo"><input id="${id}" data-${attr}="${idx}" role="combobox" aria-expanded="false" aria-controls="${id}_lijst" aria-autocomplete="list" autocomplete="off" aria-label="${esc(label)}" placeholder="${esc(leeg)}" value="${esc(waarde)}" class="${waarde ? '' : 'leeg'}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle opties tonen">▾</button><ul id="${id}_lijst" class="kcombo-lijst" role="listbox" aria-label="${esc(label)}" hidden><li role="option" data-kwaarde="" aria-selected="${!gekozen}" class="kcombo-geen">${esc(leeg)}</li>${opties.map(o => `<li role="option" data-kwaarde="${esc(o)}" aria-selected="${o === gekozen}">${esc(o)}</li>`).join('')}<li class="kcombo-leeg" hidden>Niets gevonden</li></ul></span>`;
+  }
   function klantLabel(k) { return (k.naam || 'Klant') + (k.plaats ? ' · ' + k.plaats : ''); }
   function woCapaciteit(w) {
     const refs = data.refs, cap = ui.cap || { mens: {}, mat: {}, totMens: null, totMat: null };
@@ -387,7 +410,9 @@
     const tabsHTML = `<nav class="wtabs" role="tablist" aria-label="Onderdelen van de werkopdracht">${STAP.map(([k, l], i) => `<button type="button" role="tab" data-wtab="${k}" aria-selected="${k === tab}"><i class="${groen(k) ? 'ok' : ''}">${groen(k) ? '✓' : i + 1}</i><b>${esc(l)}</b></button>`).join('')}<button type="button" role="tab" class="wtabsave" data-wtab="opslaan" aria-selected="${tab === 'opslaan'}"><i class="${STAP.every(([k]) => groen(k)) ? 'ok' : ''}">${STAP.every(([k]) => groen(k)) ? '✓' : '6'}</i><b>Controleren &amp; opslaan</b></button></nav>`;
     const navHTML = i => `<div class="wtabnav">${i > 0 ? `<button type="button" class="btn" data-wtab="${TABS[i - 1]}">← Vorige</button>` : '<span></span>'}${i < TABS.length - 1 ? `<button type="button" class="btn ${i === TABS.length - 2 ? 'primary' : ''}" data-wtab="${TABS[i + 1]}" data-wvan="${TABS[i]}">${i === TABS.length - 2 ? 'Controleren &amp; opslaan →' : 'Volgende →'}</button>` : ''}</div>`;
     const pauze = w.pauze !== '' && w.pauze != null ? +w.pauze : 30;
-    const functies = [...new Set([...refs.functies, ...(w.mensen || []).map(l => l.rol)].filter(Boolean))];
+    const nSpec = (w.mensen || []).filter(l => l.mw).length + (w.materieel || []).filter(l => l.mid).length;
+    // medewerkers met de gevraagde functie eerst, daarna de rest
+    const mwKeuze = rol => { const r = String(rol || '').toLowerCase(); const alle = refs.medewerkers || []; return r ? [...alle.filter(m => String(m.functie || '').toLowerCase() === r), ...alle.filter(m => String(m.functie || '').toLowerCase() !== r)] : alle; };
     const types = [...new Set([...refs.materieelTypes.map(t => t.naam), ...(w.materieel || []).map(l => l.type)].filter(Boolean))];
     const arts = refs.artikelen;
     const eerder = kl && w._isNew ? (ui.eerder || []) : [];
@@ -483,17 +508,14 @@
       ${w._mensFout && !nMens ? '<p class="foutmelding">Minstens 1 persoon nodig.</p>' : ''}
       <div class="capkolom"><div class="capgroep"><h3>Mensen <span>${nMens}</span><em class="captot" title="${esc(cap.mensTot.uitleg)}">${cap.mensTot.cap ? `${cap.mensTot.gevraagd} van ${cap.mensTot.cap} mensen gevraagd` : `${nMens} ${nMens === 1 ? 'mens' : 'mensen'} gevraagd`}</em></h3><div class="capgrid">${cap.mens.map(c => tegel('mens', c.key, c.lbl, c)).join('')}</div></div>
       <div class="capgroep"><h3>Materieel <span>${nMat}</span><em class="captot" title="${esc(cap.matTot.uitleg)}">${cap.matTot.cap ? `${cap.matTot.gevraagd} van ${cap.matTot.cap} stuks gevraagd` : `${nMat} ${nMat === 1 ? 'stuk' : 'stuks'} gevraagd`}</em></h3><div class="capgrid">${cap.mat.map(c => tegel('mat', c.key, c.lbl, c)).join('') || '<span class="hint">Nog geen materieel in de lijsten.</span>'}</div></div></div>
-      <details class="wnodig weisen" ${w._eisenOpen ? 'open' : ''}><summary><h3>Eisen &amp; specifiek materieel</h3><span class="hint">bijv. certificaat of één bepaald stuk · optioneel</span></summary>
-        ${(w.mensen || []).map((l, i) => `<div class="nrow"><input type="number" class="num" min="1" max="50" id="wm_a_${l.id}" data-ml="${i}" data-f="aantal" value="${esc(l.aantal)}" aria-label="Aantal">
-          <select id="wm_r_${l.id}" class="${l.rol ? '' : 'leeg'}" data-ml="${i}" data-f="rol" aria-label="Functie"><option value="">Elke functie</option>${functies.map(f => `<option ${f === l.rol ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
-          <input id="wm_s_${l.id}" class="${l.skill ? '' : 'leeg'}" data-ml="${i}" data-f="skill" value="${esc(l.skill || '')}" placeholder="Geen eis (bijv. VCA)" aria-label="Vaardigheid">
-          <button class="btn ghost" data-mldel="${i}" aria-label="Verwijder regel">✕</button></div>`).join('')}
-        <button class="btn sm" data-act="mlplus">+ Regel mensen</button>
-        ${(w.materieel || []).map((l, i) => { const stuks = refs.materieel.filter(t => (!l.type || (refs.materieelTypes.find(g => g.id === t.categorieId) || {}).naam === l.type)); return `<div class="nrow"><input type="number" class="num" min="1" max="50" id="wt_a_${l.id}" data-tl="${i}" data-f="aantal" value="${esc(l.aantal)}" aria-label="Aantal">
-          <select id="wt_t_${l.id}" class="${l.type ? '' : 'leeg'}" data-tl="${i}" data-f="type" aria-label="Type"><option value="">Kies type…</option>${types.map(f => `<option ${f === l.type ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
-          <select id="wt_m_${l.id}" class="${l.mid ? '' : 'leeg'}" data-tl="${i}" data-f="mid" aria-label="Materieel"><option value="">Elk stuk</option>${stuks.map(t => `<option value="${esc(t.id)}" ${t.id === l.mid ? 'selected' : ''}>${esc(t.naam)}</option>`).join('')}</select>
-          <button class="btn ghost" data-tldel="${i}" aria-label="Verwijder regel">✕</button></div>`; }).join('')}
-        <button class="btn sm" data-act="tlplus" ${refs.materieelTypes.length ? '' : 'disabled'}>+ Regel materieel</button>
+      <details class="wnodig weisen" ${w._eisenOpen ? 'open' : ''}><summary><h3>Specifiek maken</h3><span class="hint">${nSpec ? nSpec + ' gekozen · ' : ''}optioneel: kies per plek een medewerker of één bepaald stuk</span></summary>
+        ${!(w.mensen || []).length && !(w.materieel || []).length ? '<p class="hint">Kies hierboven eerst hoeveel mensen en welk materieel er nodig zijn; elke persoon en elk stuk krijgt hier een eigen regel.</p>' : ''}
+        ${(w.mensen || []).map((l, i) => { const bezet = new Set(w.mensen.filter((x, j) => j !== i && x.mw).map(x => x.mw)); const keuze = mwKeuze(l.rol).filter(m => !bezet.has(m.id) || m.id === l.mw); const gekozen = refs.medewerkers.find(m => m.id === l.mw);
+          return `<div class="nrow srow"><span class="slabel">${esc(l.rol || 'Elke functie')}</span>${comboHTML({ id: 'wm_s_' + l.id, attr: 'mwzoek', idx: i, waarde: gekozen ? mwLabel(gekozen) : (l.mw ? 'Onbekende medewerker' : ''), opties: keuze.map(mwLabel), gekozen: gekozen ? mwLabel(gekozen) : '', leeg: 'Geen voorkeur', label: 'Medewerker voor ' + (l.rol || 'deze plek') })}
+          <button class="btn ghost" data-mldel="${i}" aria-label="Verwijder deze plek">✕</button></div>`; }).join('')}
+        ${(w.materieel || []).map((l, i) => { const stuks = refs.materieel.filter(t => (!l.type || (refs.materieelTypes.find(g => g.id === t.categorieId) || {}).naam === l.type)); const bezet = new Set(w.materieel.filter((x, j) => j !== i && x.mid).map(x => x.mid)); const gekozen = refs.materieel.find(t => t.id === l.mid);
+          return `<div class="nrow srow"><span class="slabel">${esc(l.type || 'Materieel')}</span>${comboHTML({ id: 'wt_m_' + l.id, attr: 'stukzoek', idx: i, waarde: gekozen ? stukLabel(gekozen) : '', opties: stuks.filter(t => !bezet.has(t.id) || t.id === l.mid).map(stukLabel), gekozen: gekozen ? stukLabel(gekozen) : '', leeg: 'Elk stuk', label: 'Stuk voor ' + (l.type || 'deze plek') })}
+          <button class="btn ghost" data-tldel="${i}" aria-label="Verwijder dit stuk">✕</button></div>`; }).join('')}
       </details>
       <details class="wnodig wmat" ${(w.artikelen || []).length ? 'open' : ''}><summary><h3>Materialen</h3><span class="hint">${(w.artikelen || []).length ? (w.artikelen.length + ' regel' + (w.artikelen.length === 1 ? '' : 's')) : 'optioneel'}</span></summary>
         ${(w.artikelen || []).map((x, i) => { const a = arts.find(z => z.id === x.id), vrij = !x.id && (x.vrij || x.oms), cat = x.cat != null && x.cat !== '' ? x.cat : (a && a.categorie) || '', cats = [...new Set([...arts.map(z => z.categorie).filter(Boolean), cat].filter(Boolean))].sort((p, q) => p.localeCompare(q, 'nl')), keuze = arts.filter(z => !cat || z.categorie === cat);
@@ -613,21 +635,21 @@
     if (x.werkadres) { w.locatie = x.werkadres; w._wpc = x.werkPostcode || null; w._wpl = x.werkPlaats || null; }
     const a = urenVan(x.startOpLocatie), e = urenVan(x.eindOpLocatie);
     if (a != null) { w.aanwezig = a; if (e != null) w.werkuren = (((e - a) % 24) + 24) % 24 || 24; }
-    w.mensen = (x.behoeften || []).map(n => ({ id: uid(), aantal: n.aantal, rol: n.rol || '', skill: n.skill || '' }));
-    w.materieel = (x.materieel || []).map(n => ({ id: uid(), aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur }));
+    w.mensen = perStuk((x.behoeften || []).map(n => ({ aantal: n.aantal, rol: n.rol || '', skill: n.skill || '', mw: '' })), 'mw');
+    w.materieel = perStuk((x.materieel || []).map(n => ({ aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur })), 'mid');
     w._mensFout = false; render(); toast('Overgenomen van ' + (x.nummer || 'eerdere opdracht') + ' · datum en ordernummer vul je zelf in');
   }
 
   function kapCap(soort, key, delta) {
     const w = ui.edit, ls = soort === 'mens' ? w.mensen : w.materieel;
     const past = l => soort === 'mens' ? (key === '_elk' ? !l.rol : l.rol === key) : l.type === key;
+    // elke klik = één regel bij Specifiek maken (één persoon of één stuk)
     if (delta > 0) {
-      const l = ls.find(x => past(x) && !(soort === 'mens' ? x.skill : x.mid));
-      if (l) l.aantal = (+l.aantal || 0) + 1;
-      else ls.push(soort === 'mens' ? { id: uid(), aantal: 1, rol: key === '_elk' ? '' : key, skill: '' } : { id: uid(), aantal: 1, type: key, grp: (data.refs.materieelTypes.find(t => t.naam === key) || {}).id || null, mid: '', verhuur: false });
+      ls.push(soort === 'mens' ? { id: uid(), aantal: 1, rol: key === '_elk' ? '' : key, skill: '', mw: '' } : { id: uid(), aantal: 1, type: key, grp: (data.refs.materieelTypes.find(t => t.naam === key) || {}).id || null, mid: '', verhuur: false });
       w._mensFout = false;
     } else {
-      const kand = ls.filter(past), l = kand.find(x => !(soort === 'mens' ? x.skill : x.mid)) || kand[kand.length - 1]; if (!l) return;
+      // eerst een plek zonder gekozen medewerker/stuk weghalen, anders de laatste
+      const kand = ls.filter(past), vrij = kand.filter(x => !(soort === 'mens' ? x.mw : x.mid)), l = vrij[vrij.length - 1] || kand[kand.length - 1]; if (!l) return;
       l.aantal = (+l.aantal || 0) - 1; if (l.aantal <= 0) ls.splice(ls.indexOf(l), 1);
     }
     render();
@@ -687,6 +709,12 @@
     if (d.wverhuur != null) { (w.materieel || []).filter(l => l.type === d.wverhuur).forEach(l => { l.verhuur = t.checked; }); return true; }
     if (d.ordnr != null) { w.ordernrs[+d.ordnr] = t.value; return false; }
     if (d.nk) { w._nk[d.nk] = t.value; return false; }
+    if (d.mwzoek != null) { const l = w.mensen[+d.mwzoek]; if (!l) return false; l.mw = mwVanTekst(data.refs.medewerkers, t.value); return true; }
+    if (d.stukzoek != null) {
+      const l = w.materieel[+d.stukzoek]; if (!l) return false;
+      const tekst = t.value.trim().toLowerCase(), m = tekst ? data.refs.materieel.find(x => stukLabel(x).toLowerCase() === tekst) || data.refs.materieel.find(x => String(x.naam).toLowerCase() === tekst) : null;
+      l.mid = m ? m.id : ''; return true;
+    }
     if (d.ml != null) { const l = w.mensen[+d.ml]; if (!l) return false; l[d.f] = d.f === 'aantal' ? Math.max(1, parseInt(t.value) || 1) : t.value; return d.f !== 'skill'; }
     if (d.tl != null) {
       const l = w.materieel[+d.tl]; if (!l) return false;
@@ -886,49 +914,50 @@
     container.addEventListener('keydown', e => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-act=wdag]')) { e.preventDefault(); klik(e.target); }
     });
-    /* klantkeuze: dropdown openen (▾ of klikken in het veld) én filteren door te typen */
-    const combo = () => container.querySelector('.kcombo');
+    /* doorzoekbare keuzelijsten (klant, medewerker, stuk): openen met ▾ of klikken in het veld, filteren door te typen */
+    const comboVan = el => el && el.closest ? el.closest('.kcombo') : null;
     const comboOpties = c => [...c.querySelectorAll('li[data-kwaarde]')];
-    function comboToon(alles) {
-      const c = combo(); if (!c) return;
+    function comboToon(c, alles) {
+      if (!c) return;
       const inp = c.querySelector('input'), lijst = c.querySelector('ul'), q = alles ? '' : inp.value.trim().toLowerCase();
       let n = 0;
-      for (const li of comboOpties(c)) { const zie = !q || li.dataset.kwaarde.toLowerCase().includes(q); li.hidden = !zie; li.classList.remove('actief'); if (zie) n++; }
+      for (const li of comboOpties(c)) { const zie = !q || (li.dataset.kwaarde !== '' && li.dataset.kwaarde.toLowerCase().includes(q)); li.hidden = !zie; li.classList.remove('actief'); if (zie) n++; }
       c.querySelector('.kcombo-leeg').hidden = n > 0;
       lijst.hidden = false; inp.setAttribute('aria-expanded', 'true');
       const gekozen = comboOpties(c).find(li => !li.hidden && li.getAttribute('aria-selected') === 'true') || comboOpties(c).find(li => !li.hidden);
       if (gekozen) { gekozen.classList.add('actief'); gekozen.scrollIntoView({ block: 'nearest' }); }
     }
-    function comboDicht() { const c = combo(); if (!c) return; c.querySelector('ul').hidden = true; c.querySelector('input').setAttribute('aria-expanded', 'false'); }
-    function comboKies(li) {
-      const inp = combo().querySelector('input'); inp.value = li.dataset.kwaarde; comboDicht();
+    function comboDicht(c) { if (!c || !c.isConnected) return; c.querySelector('ul').hidden = true; c.querySelector('input').setAttribute('aria-expanded', 'false'); }
+    function comboKies(c, li) {
+      const inp = c.querySelector('input'); inp.value = li.dataset.kwaarde; comboDicht(c);
       inp.dispatchEvent(new Event('change', { bubbles: true }));
     }
     container.addEventListener('mousedown', e => {
       const li = e.target.closest && e.target.closest('.kcombo li[data-kwaarde]');
-      if (li) { e.preventDefault(); comboKies(li); return; }
+      if (li) { e.preventDefault(); comboKies(comboVan(li), li); return; }
       const knop = e.target.closest && e.target.closest('[data-kcombo]');
-      if (knop) { e.preventDefault(); const c = combo(); if (c.querySelector('ul').hidden) { comboToon(true); c.querySelector('input').focus(); } else comboDicht(); return; }
-      if (e.target.matches && e.target.matches('.kcombo input') && combo().querySelector('ul').hidden) comboToon(true);
+      if (knop) { e.preventDefault(); const c = comboVan(knop); if (c.querySelector('ul').hidden) { comboToon(c, true); c.querySelector('input').focus(); } else comboDicht(c); return; }
+      if (e.target.matches && e.target.matches('.kcombo input') && comboVan(e.target).querySelector('ul').hidden) comboToon(comboVan(e.target), true);
     });
-    container.addEventListener('input', e => { if (e.target.matches && e.target.matches('.kcombo input')) comboToon(false); });
+    container.addEventListener('input', e => { if (e.target.matches && e.target.matches('.kcombo input')) comboToon(comboVan(e.target), false); });
     container.addEventListener('keydown', e => {
       if (!(e.target.matches && e.target.matches('.kcombo input'))) return;
-      const c = combo(), lijst = c.querySelector('ul'), zicht = comboOpties(c).filter(li => !li.hidden), i = zicht.findIndex(li => li.classList.contains('actief'));
+      const c = comboVan(e.target), lijst = c.querySelector('ul'), zicht = comboOpties(c).filter(li => !li.hidden), i = zicht.findIndex(li => li.classList.contains('actief'));
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault(); if (lijst.hidden) { comboToon(!e.target.value); return; }
+        e.preventDefault(); if (lijst.hidden) { comboToon(c, !e.target.value); return; }
         const j = Math.max(0, Math.min(zicht.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
         zicht.forEach(li => li.classList.remove('actief')); if (zicht[j]) { zicht[j].classList.add('actief'); zicht[j].scrollIntoView({ block: 'nearest' }); }
-      } else if (e.key === 'Enter' && !lijst.hidden) { e.preventDefault(); if (zicht[i] || zicht[0]) comboKies(zicht[i] || zicht[0]); }
-      else if (e.key === 'Escape' && !lijst.hidden) { e.preventDefault(); comboDicht(); }
+      } else if (e.key === 'Enter' && !lijst.hidden) { e.preventDefault(); if (zicht[i] || zicht[0]) comboKies(c, zicht[i] || zicht[0]); }
+      else if (e.key === 'Escape' && !lijst.hidden) { e.preventDefault(); comboDicht(c); }
     });
-    container.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('.kcombo input')) setTimeout(comboDicht, 120); });
+    container.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('.kcombo input')) { const c = comboVan(e.target); setTimeout(() => comboDicht(c), 120); } });
     ['input', 'change'].forEach(soort => container.addEventListener(soort, e => {
       const t = e.target; if (!t || !t.matches) return;
       if (t.id === 'werkq') { if (soort === 'input') { ui.q = t.value; clearTimeout(capTimer); capTimer = setTimeout(() => { laadLijst(); render(); }, 300); } return; }
       if (!ui.edit) return;
-      if (soort === 'input' && (t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.klantzoek)) return;
-      if (soort === 'change' && !(t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.wt || t.dataset.dt || t.dataset.klantzoek)) { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, 0); return; }
+      const zoek = t.dataset.klantzoek || t.dataset.mwzoek != null || t.dataset.stukzoek != null;
+      if (soort === 'input' && (t.matches('select') || t.type === 'checkbox' || t.type === 'date' || zoek)) return;
+      if (soort === 'change' && !(t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.wt || t.dataset.dt || zoek)) { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, 0); return; }
       const opnieuw = invoer(t);
       if (opnieuw) render(); else { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, soort === 'input' ? 250 : 0); planCapaciteitSoms(t); }
     }));
@@ -954,6 +983,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
+    model: { mwLabel, mwVanTekst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());
