@@ -196,9 +196,9 @@
       data.slips = (slips || []).map(normSlip);
       /* een open venster volgt de bon op nummer, ook als de server een nieuwe versie teruggeeft */
       if (ui.modal && ui.modal.slip) { const nu = data.slips.find(w => w.nummer === ui.modal.slip.nummer); if (nu) ui.modal.slip = nu; }
-      /* vestigingkeuze in de header: alleen opdrachten van die vestiging (en zonder vestiging) */
+      /* vestigingkeuze in de header: alleen opdrachten van precies die vestiging */
       const vest = window.VsvkVestiging ? window.VsvkVestiging.get() : 'alle';
-      data.orders = new Map((orders || []).filter(o => !vest || vest === 'alle' || !o.vestigingId || o.vestigingId === vest).map(o => [o.id, o]));
+      data.orders = new Map((orders || []).filter(o => !vest || vest === 'alle' || o.vestigingId === vest).map(o => [o.id, o]));
       data.groepen = window.VsvkBediener.groepVan(refs);
       data.afw = await ctx.request('/api/planning/planbord/beschikbaarheid?from=' + van + '&to=' + tot).then(r => (r && r.afwezigheden) || []).catch(() => []);
       if (seq !== loadSeq) return;
