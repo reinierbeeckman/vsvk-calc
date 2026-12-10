@@ -522,6 +522,16 @@
   const wijzHTML = w => verstuurdGewijzigd(w) ? `<div class="wbwijz">⚠ Gewijzigd na versturen — <b>opnieuw printen of sturen</b></div>` : '';
   const wkLabel = m => `Week ${weeknr(m)} <span>${esc(datumKort(m))} – ${esc(datumKort(addDays(m, 6)))}</span>`;
   const gepland = w => w.start != null ? tijd(w.start) + '–' + tijdD(w.eind ?? w.start) : '—';
+  /* Vertrek VSVK in de lijsten: starttijd van de medewerker min de reistijd heen van zijn klus */
+  function vertrekUur(w) {
+    if (w.start == null) return null;
+    if (w._nieuw) {
+      const o = data.orders.get(w.orderId), j = o && (o.klussen || []).find(k => k.id === w.klusId);
+      return w.start - (uur(j && j.reisHeen) || 0);
+    }
+    return vertrekVan(w, data.orders.get(w.woId));
+  }
+  const vertrekCel = w => { const v = vertrekUur(w); return `<td class="nw num wbvert"${v != null && v !== w.start ? ` title="Vertrek VSVK: ${tijd(v)} · reistijd ${Math.round((w.start - v) * 60)} min"` : ''}>${v != null ? tijd(v) : '—'}</td>`; };
 
   function dagBar(n, woord, zoek, zonderAlle) {
     const st = dagStand(), alle = st === 'alle' || zoek, d = alle ? vandaag() : st, gt = tijd(GRENS);
@@ -537,6 +547,7 @@
     return rows.map(r => { const m = maandag(datumVan(r)); const h = m !== last ? (last = m, `<tr class="wkrij" style="display:table-row"><td colspan="${cols}"><div class="wkkop"><h3>${wkLabel(m)}</h3><b>${tel.get(m)}</b></div></td></tr>`) : ''; return h + rij(r); }).join('');
   }
   const colgroup = '<colgroup><col class="k-c"><col class="k-nr"><col class="k-mw"><col><col class="k-gp"><col class="k-st"><col class="k-ac"></colgroup>';
+  const colgroupVert = '<colgroup><col class="k-c"><col class="k-nr"><col class="k-mw"><col><col class="k-vt"><col class="k-gp"><col class="k-st"><col class="k-ac"></colgroup>';
   const klantCel = r => `${r.wo ? `<span class="wonr">${esc(r.wo)}</span> · ` : ''}${esc(r.klant)}${r.oms ? ` <span class="hint">· ${esc(r.oms)}</span>` : ''}`;
 
   const openRetour = () => data.slips.filter(w => (w.status === 'Aangemaakt' || w.status === 'Uitgereikt') && ronde(w) <= vandaag());
@@ -584,7 +595,7 @@
     const namen = [...new Set(data.slips.map(w => w.mw).filter(Boolean))].sort(nl);
     const nSel = [...ui.sel].length, magMaak = stapRecht('maak') === 'bewerk';
     const rij = w => {
-      if (w._nieuw) return `<tr class="wbnieuw ${geblokt(w) ? 'wbgeblokt' : ''}"><td class="c"></td><td class="nw">${geblokt(w) ? mistChip(w) : '<span class="chip wbv-nieuw">nog te maken</span>'}</td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}${mistRegel(w)}</td><td class="nw num">${gepland(w)}</td><td></td><td></td></tr>`;
+      if (w._nieuw) return `<tr class="wbnieuw ${geblokt(w) ? 'wbgeblokt' : ''}"><td class="c"></td><td class="nw">${geblokt(w) ? mistChip(w) : '<span class="chip wbv-nieuw">nog te maken</span>'}</td><td class="nw">${esc(w.mw)}</td><td class="ell">${klantCel(w)}${mistRegel(w)}</td>${vertrekCel(w)}<td class="nw num">${gepland(w)}</td><td></td><td></td></tr>`;
       const open = w.status === 'Aangemaakt' || w.status === 'Uitgereikt';
       return `<tr class="wbst-${w.status} ${verstuurdGewijzigd(w) ? 'wbherrij' : ''}">
         <td class="c">${w.status === 'Retour' ? `<input type="checkbox" class="wbvink" data-wbsel="${w.id}" ${ui.sel.has(w.id) ? 'checked' : ''} aria-label="${esc(w.nummer)} aanvinken voor verwerken">`
@@ -592,6 +603,7 @@
         <td class="nw num"><b>${esc(w.nummer)}</b></td>
         <td class="nw">${esc(w.mw)}</td>
         <td class="ell">${klantCel(w)}${wijzHTML(w)}${open ? mistRegel(w) : ''}</td>
+        ${vertrekCel(w)}
         <td class="nw num">${wbAlle ? `<small class="gpdag">${datumKort(w.datum)}</small>` : ''}${gepland(w)}</td>
         <td class="nw">${chip(w)}</td>
         <td class="nw acties"><button class="btn sm" data-wbview="${w.id}">Bekijk</button>${open && geblokt(w) ? koppelKnop(w) : open ? pdfKnop(w.id) : ''}${w.status === 'Retour' ? `<button class="btn sm" data-act="wbverwerk" data-ids="${w.id}" title="Uren verwerkt en gefactureerd">Verwerkt</button>` : ''}${open ? `<button class="btn sm ghost" data-wbdel="${w.id}" aria-label="Vervallen" title="Bon laten vervallen (nummer blijft bewaard)">✕</button>` : ''}</td>
@@ -601,7 +613,7 @@
  ${dagBar(rows.length, rows.length === 1 ? 'bon' : 'bonnen', !!q)}
     ${wbAlle ? '' : maakStrook(st)}
     <div class="filters wbfilt"><input type="search" id="wbq" placeholder="Zoek op nummer, klant, medewerker…" value="${esc(f.q)}" aria-label="Zoeken"><select id="wbst" aria-label="Status"><option value="">Alle statussen</option>${statusOptiesMaken().map(x => `<option ${f.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><select id="wbmw" aria-label="Medewerker"><option value="">Alle medewerkers</option>${namen.map(m => `<option ${f.mw === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>${nSel ? `<button class="btn sm primary" data-act="wbverwerk" data-ids="${[...ui.sel].join(',')}">Verwerkt (${nSel})</button>` : retR.length ? '<span class="hint">Vink bonnen aan die binnen zijn om ze op Verwerkt te zetten</span>' : ''}</div>
-    ${rows.length ? `<div class="scroll"><table class="rijen wb wbt">${colgroup}<thead><tr><th class="c">Uitgereikt</th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rows.length ? `<div class="scroll"><table class="rijen wb wbt">${colgroupVert}<thead><tr><th class="c">Uitgereikt</th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th title="Tijd waarop de medewerker bij VSVK vertrekt (start min reistijd)">Vertrek VSVK</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
     ${rijGroep(rows, x => x.datum, 7, wbAlle, rij)}
     </tbody></table></div>` : `<div class="empty">${alle.length ? (wbAlle ? 'Geen werkbonnen gevonden met deze filters.' : 'Geen werkbonnen voor deze dag.') : 'Nog geen werkbonnen.'}</div>`}
   </div>`;
@@ -626,8 +638,8 @@
     const strook = `<div class="wbstrook ${klaar ? 'klaar' : 'open'}"><span>${!rijen.length ? 'Niemand ingepland in deze ronde' : klaar ? '<b>✓ Alle bonnen van deze dag zijn uitgereikt</b>' : `<b>${nTe} nog niet uitgereikt</b>${nNieuw ? ` · ${nNieuw} nog te maken (gebeurt bij printen)` : ''}${nOud ? ` · <b class="wbherp">⚠ ${nOud} gewijzigd · opnieuw printen</b>` : ''}${nMist ? ` · <b class="wbherp">⚠ ${nMist} geblokkeerd · ${[rijen.some(r => geblokt(r) && ziekVan(r)) ? 'ziek gemeld' : '', rijen.some(r => geblokt(r) && !ziekVan(r)) ? 'bediener ontbreekt' : ''].filter(Boolean).join(' / ')}</b>` : ''} <span class="hint">· ${nGeprint} van ${rijen.length} uitgereikt</span>`}</span>
     <button class="btn" data-act="printsel" ${nSel ? '' : 'disabled'}>Aangevinkte printen (${nSel})</button><button class="btn ${klaar ? '' : 'primary'}" data-act="printdag" ${nKan ? '' : 'disabled'}>Alle bonnen printen (${nKan})</button></div>`;
     const filt = rijen.length ? `<div class="wbfilt"><span class="hint">Aanvinken:</span><button class="btn sm" data-act="pselset" data-v="alle">Alles</button><button class="btn sm" data-act="pselset" data-v="ongeprint">Nog niet uitgereikt</button><button class="btn sm" data-act="pselset" data-v="verouderd">Gewijzigd</button><button class="btn sm ghost" data-act="pselset" data-v="geen" ${nSel ? '' : 'disabled'}>Niets</button><span class="hint wbfilt-r">Eén PDF, gesorteerd per medewerker · Uitgereikt vink je aan in de lijst Werkbonnen</span></div>` : '';
-    const tabel = rijen.length ? `<div class="scroll"><table class="rijen wbt">${colgroup}<thead><tr><th class="c"><input type="checkbox" class="wbvink" data-pselall="1" ${alleAan ? 'checked' : ''} aria-label="Alles aanvinken"></th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
-    ${rijen.map(r => `<tr class="prow ${sel.has(r.id) ? 'gekozen' : ''} ${!r._nieuw && r.status !== 'Aangemaakt' && !verstuurdGewijzigd(r) ? 'klaar' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-psel="${r.id}" ${sel.has(r.id) ? 'checked' : ''} ${geblokt(r) ? 'disabled title="Bediener ontbreekt: eerst koppelen"' : ''} aria-label="${esc(r.mw)} aanvinken"></td><td class="nw num"><b>${r._nieuw ? '—' : esc(r.nummer)}</b></td><td class="nw">${esc(r.mw)}</td><td class="ell">${klantCel(r)}${mistRegel(r)}</td><td class="nw num">${gepland(r)}</td><td class="nw">${geblokt(r) ? mistChip(r) : r._nieuw ? '<span class="chip wbv-nieuw">nog te maken</span>' : chip(r)}</td><td class="nw acties">${r._nieuw ? '' : `<button class="btn sm" data-wbview="${r.id}">Bekijk</button>`}</td></tr>`).join('')}
+    const tabel = rijen.length ? `<div class="scroll"><table class="rijen wbt">${colgroupVert}<thead><tr><th class="c"><input type="checkbox" class="wbvink" data-pselall="1" ${alleAan ? 'checked' : ''} aria-label="Alles aanvinken"></th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th title="Tijd waarop de medewerker bij VSVK vertrekt (start min reistijd)">Vertrek VSVK</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rijen.map(r => `<tr class="prow ${sel.has(r.id) ? 'gekozen' : ''} ${!r._nieuw && r.status !== 'Aangemaakt' && !verstuurdGewijzigd(r) ? 'klaar' : ''}"><td class="c"><input type="checkbox" class="wbvink" data-psel="${r.id}" ${sel.has(r.id) ? 'checked' : ''} ${geblokt(r) ? 'disabled title="Bediener ontbreekt: eerst koppelen"' : ''} aria-label="${esc(r.mw)} aanvinken"></td><td class="nw num"><b>${r._nieuw ? '—' : esc(r.nummer)}</b></td><td class="nw">${esc(r.mw)}</td><td class="ell">${klantCel(r)}${mistRegel(r)}</td>${vertrekCel(r)}<td class="nw num">${gepland(r)}</td><td class="nw">${geblokt(r) ? mistChip(r) : r._nieuw ? '<span class="chip wbv-nieuw">nog te maken</span>' : chip(r)}</td><td class="nw acties">${r._nieuw ? '' : `<button class="btn sm" data-wbview="${r.id}">Bekijk</button>`}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Er staat niemand ingepland in deze ronde.</div>';
     return `<div class="panel">${dagBar(rijen.length, rijen.length === 1 ? 'bon' : 'bonnen', false, true)}${strook}${filt}${tabel}</div>`;
   }
@@ -1942,6 +1954,6 @@
 
   window.VsvkWerkbonnen = {
     open,
-    model: { pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
+    model: { vertrekUur, pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
   };
 }());

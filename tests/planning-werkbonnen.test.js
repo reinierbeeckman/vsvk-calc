@@ -238,3 +238,12 @@ test('werkbon: "Wat moet er gebeuren" is intern en staat niet op de bon of in he
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8');
   assert.doesNotMatch(bron, /o\.werkInhoud/, 'werkInhoud wordt nergens in werkbonnen gebruikt');
 });
+
+test('Maken & printen: kolom Vertrek VSVK = start min reistijd van de klus', () => {
+  m.data.orders = new Map([['w1', { id: 'w1', klussen: [{ id: 'k1', reisHeen: '00:30:00', inzetten: [{ id: 'i1', werkbon: { nummer: 'WB-0001-01' } }] }] }]]);
+  assert.equal(m.vertrekUur({ _nieuw: true, orderId: 'w1', klusId: 'k1', start: 7 }), 6.5);
+  assert.equal(m.vertrekUur({ nummer: 'WB-0001-01', woId: 'w1', start: 8 }), 7.5, 'eigen starttijd van de medewerker');
+  assert.equal(m.vertrekUur({ _nieuw: true, orderId: 'onbekend', klusId: 'x', start: 7 }), 7, 'zonder reistijd gelijk aan start');
+  assert.equal(m.vertrekUur({ start: null }), null);
+  m.data.orders = new Map();
+});

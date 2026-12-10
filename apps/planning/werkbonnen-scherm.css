@@ -602,3 +602,5 @@
 #werkbonnen-scherm .paper .wbduo h4{margin:3px 0 0}
 #werkbonnen-scherm .paper td.wbleeg{color:var(--muted,#5d5a54);font-style:italic}
 @media (max-width:640px){#werkbonnen-scherm .paper .wbduo{grid-template-columns:1fr}}
+#werkbonnen-scherm table.wbt col.k-vt{width:110px}
+#werkbonnen-scherm table.wbt td.wbvert{font-weight:700}
