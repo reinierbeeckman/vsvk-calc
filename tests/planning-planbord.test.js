@@ -258,6 +258,35 @@ test('overzicht: taken en signalen per groep zoals het prototype, uit de API-geg
   assert.ok(vraag.some(u => u.startsWith('/api/planning/overzicht/signalen?van=' + D)));
 });
 
+test('overzicht volgt de vestigingkeuze in de header; dubbel geboekt kijkt over vestigingen heen', async () => {
+  const D = '2030-03-05';
+  const job = (id, start, eind, inzetten, extra = {}) => ({ id, datum: D, startDatum: D, eindDatum: D, startTijd: start, eindTijd: eind, inzetten, materieelInzetten: [], ...extra });
+  const orders = [
+    { id: 'w1', vestigingId: 'v1', nummer: 'WO-30-0001', klantId: 1, klant: 'Gemeente', isOptie: false, klussen: [job('k1', '07:00:00', '15:00:00',
+      [{ datum: D, medewerkerId: 'm1', medewerker: 'Jan', werkbon: { nummer: 'WB1', status: 'uitgereikt' } }, { datum: D, medewerkerId: 'm2', medewerker: 'Piet' }],
+      { behoeften: [{ aantal: 3, soort: 'mens' }] })] },
+    { id: 'w2', vestigingId: 'v2', nummer: 'WO-30-0002', klantId: 2, klant: 'BAM', isOptie: false, klussen: [job('k2', '10:00:00', '12:00:00',
+      [{ datum: D, medewerkerId: 'm1', medewerker: 'Jan', werkbon: { nummer: 'WB2', status: 'uitgereikt', gewijzigdNaUitgifte: true } }])] }
+  ];
+  const antwoorden = {
+    '/api/planning/werkopdrachten/form-referenties': { klanten: [], materieelTypes: [], materieel: [], artikelen: [] },
+    '/api/planning/medewerkers': [{ id: 'm1', naam: 'Jan', actief: true, skills: [{ naam: 'VCA', geldigTot: '2030-01-01' }] }, { id: 'm2', naam: 'Piet', actief: true, skills: [] }],
+    '/api/planning/planbord/beschikbaarheid': { afwezigheden: [{ id: 'a1', soort: 'mw', wie: 'm2', type: 'Ziek', van: D, tot: D, hele: true }], materieel: [] },
+    '/api/planning/overzicht/signalen': { werkvoorraad: [{ id: 'w9', nummer: 'WO-30-0009', klant: 'Utrecht', kop: 'Maaien', prioriteit: 'normaal' }],
+      info: [{ werkopdrachtId: 'w2', nummer: 'WO-30-0002', klant: 'BAM', klantId: 2, kop: '', startDatum: D, geenBesteller: true, adresOnvolledig: false }] }
+  };
+  const vraag = [];
+  const request = async url => { vraag.push(url); return url.startsWith('/api/planning/planbord?') ? orders : antwoorden[url.split('?')[0]]; };
+  window.VsvkVestiging = { get: () => 'v1', lijst: () => [{ id: 'v1', naam: 'Berkel' }, { id: 'v2', naam: 'Rotterdam' }] };
+  try {
+    const res = await window.VsvkPlanbord.overzicht({ request, van: D, tot: D });
+    const per = g => plain(res.taken.filter(t => t.groep === g).map(t => t.tekst));
+    assert.deepEqual(plain(res.dagen), [{ datum: D, klussen: 1, mensen: 2 }], 'alleen de klus van Berkel');
+    assert.ok(per('fout').includes('Jan staat dubbel geboekt'), 'conflict met de klus in Rotterdam blijft zichtbaar');
+    assert.deepEqual(per('wb'), ['1 werkbon nog maken'], 'werkbon van Rotterdam telt niet mee');
+  } finally { delete window.VsvkVestiging; }
+});
+
 test('mensenlijst: filter op intern, extern of alles', () => {
   const mw = [{ id: 'm1', naam: 'Jan' }], inhuur = [{ id: 'h1', naam: 'Henk', lev: 'Inhuur Oost' }];
   const ids = soort => { const r = m.mensenPool(soort, mw, inhuur); return [...r.intern, ...r.extern].map(x => x.id); };

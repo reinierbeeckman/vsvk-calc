@@ -2357,6 +2357,7 @@
     ['vr', 'Werkvoorraad · inplannen als er ruimte is', 'k7', 'Opvulwerk voor klanten zonder vaste datum.'], ['info', 'Ter info', 'k8', 'Gegevens om aan te vullen.']];
   async function overzicht({ request, van, tot }) {
     if (!ctx) ctx = { container: null, request, canEdit: false, navigate: () => {} };
+    else if (request) ctx.request = request; // altijd de request van de aanroeper (bijv. Overzicht met de vestigingkeuze)
     ++loadSeq; // een lopende planbordlading mag dit niet overschrijven; het planbord laadt opnieuw bij openen
     const [orders, sig] = await Promise.all([
       ctx.request('/api/planning/planbord?from=' + addDays(van, -1) + '&to=' + addDays(tot, 1)),
@@ -2366,13 +2367,17 @@
     data.orders = new Map((orders || []).map(o => [o.id, o]));
     data.klussen = maakKlussen(orders || []);
     data.van = addDays(van, -1); data.tot = addDays(tot, 1);
+    // vestigingkeuze in de header: taken alleen voor klussen van die vestiging; dubbel geboekt kijkt wel naar alle klussen
+    const vest = window.VsvkVestiging ? window.VsvkVestiging.get() : 'alle';
+    const inVest = k => !vest || vest === 'alle' || (k.order && k.order.vestigingId === vest);
+    const vestKlussen = d => dagKlussen(d).filter(inVest);
     const groepen = new Map(data.mat.map(m => [m.id, m.groepId]));
     const abs = k => ({ a: absMs(k.datum, k.start), b: absMs(k.datum, k.start + k.duur) });
     const raakt = (x, y) => { const p = abs(x), q = abs(y); return p.a < q.b - 1 && q.a < p.b - 1; };
     const afwRaakt = (a, k) => { const iv = afwInterval(a, k.datum); return !!iv && iv[0] < Math.min(24, k.start + k.duur) - 1e-9 && Math.max(0, k.start) < iv[1] - 1e-9; };
     const out = [], dub = new Set(), certAgg = new Map(), wbAgg = new Map(), dagen = [];
     for (let d = van; d <= tot; d = addDays(d, 1)) dagen.push(d);
-    for (const d of dagen) for (const k of dagKlussen(d)) {
+    for (const d of dagen) for (const k of vestKlussen(d)) {
       const naam = k.klant + (kopVan(k) ? ' · ' + kopVan(k) : ''), nr = k.order.nummer ? k.order.nummer + ' · ' : '';
       const base = { datum: d, klusId: k.id, werkId: k.werkId, wie: nr + naam, tijd: tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur), voorbij: klusStatus(k) === 'voorbij' };
       // dubbel geboekt
@@ -2429,7 +2434,7 @@
     for (const w of (sig && sig.werkvoorraad) || []) taken.push({ datum: '', groep: 'vr', werkId: w.id, tekst: w.kop || 'Opvulwerk', wie: (w.nummer ? w.nummer + ' · ' : '') + w.klant,
       sub: [w.uiterlijkKlaar ? 'uiterlijk klaar ' + korteDatum(w.uiterlijkKlaar) : '', w.geschatteUren ? '± ' + w.geschatteUren + ' uur' : '', w.prioriteit && w.prioriteit !== 'normaal' ? 'prioriteit ' + w.prioriteit : ''].filter(Boolean).join(' · '),
       tijd: '', acties: [['Inplannen', 'werkopdracht', 'primary']] });
-    const dagInfo = dagen.map(d => { const ks = dagKlussen(d); return { datum: d, klussen: ks.length, mensen: new Set(ks.flatMap(k => k.medewerkers)).size }; });
+    const dagInfo = dagen.map(d => { const ks = vestKlussen(d); return { datum: d, klussen: ks.length, mensen: new Set(ks.flatMap(k => k.medewerkers)).size }; });
     return { dagen: dagInfo, taken, groepen: TGROEP };
   }
   const korteDatum = s => { const d = parseD(s); return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear(); };

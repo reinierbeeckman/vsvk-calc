@@ -131,9 +131,12 @@
       const methode = String((options && options.method) || 'GET').toUpperCase(), V = window.VsvkVestiging;
       if (methode !== 'GET' || !V || typeof path !== 'string') return path;
       const v = V.get();
-      if (!v || v === 'alle' || /[?&](vestigingId|vestiging|alle)=/.test(path)) return path;
+      if (!v || /[?&](vestigingId|vestiging|alle|alleVestigingen)=/.test(path)) return path;
+      const plak = extra => path + (path.includes('?') ? '&' : '?') + extra;
+      // 'Alle vestigingen' expliciet meegeven: de lijsten tonen dan alles, ook voor wie standaard alleen de eigen vestiging ziet
+      if (v === 'alle') return path.startsWith('/api/planning/') ? plak('alleVestigingen=true') : path;
       const naam = path.startsWith('/api/planning/') ? 'vestigingId' : path.startsWith('/api/team/') ? 'vestiging' : null;
-      return naam ? path + (path.includes('?') ? '&' : '?') + naam + '=' + encodeURIComponent(v) : path;
+      return naam ? plak(naam + '=' + encodeURIComponent(v)) : path;
     }
     async function request(path, options) {
       if (vestWacht && typeof path === 'string' && /^\/api\/(planning|team)\//.test(path) && !/^\/api\/planning\/(vestigingen|rechten\/mij)/.test(path)) await vestWacht;
