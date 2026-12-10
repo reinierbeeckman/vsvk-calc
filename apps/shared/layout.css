@@ -77,3 +77,6 @@ header.top .account-vest{border-top:1px solid var(--header-line);padding-top:6px
 header.top .account-vest-lbl{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--head-muted);margin-bottom:1px}
 header.top .account-vest select{border:0;border-bottom:2px solid var(--head-ink);padding:3px 22px 3px 0;background-color:transparent;font:700 12px var(--f-body);letter-spacing:.03em;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 9px) 52%,calc(100% - 4px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
 html.vsvk-andere-vest header.top .account-vest select{border:0;border-bottom:2px solid var(--brand-orange,#ff4e02);background-color:var(--brand-orange,#ff4e02);color:#fff;padding-left:6px}
+/* zonder label "Vestiging": de keuzelijst direct onder de lijn */
+header.top .account{row-gap:4px}
+header.top .account-vest{padding-top:4px}
