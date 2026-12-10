@@ -794,3 +794,6 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm #snelkaart .mwchip small.skvak{display:inline;margin:0 0 0 6px;padding:0;background:none;border:0;min-width:0;color:var(--muted);font:600 10px var(--f-body)}
 #planbord-scherm #snelkaart .mwchip small.skvak.afw{color:var(--warning, #9a6400)}
 #planbord-scherm #snelkaart .skvak.afw{color:var(--warning, #9a6400)}
+/* Memo-knop: vaste breedte was te smal voor de '+n' (open memo's van eerdere dagen); groeit nu mee */
+#planbord-scherm .memoknop{width:auto;min-width:118px}
+#planbord-scherm .memoknop i{margin-left:-2px}
