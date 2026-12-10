@@ -604,3 +604,4 @@
 @media (max-width:640px){#werkbonnen-scherm .paper .wbduo{grid-template-columns:1fr}}
 #werkbonnen-scherm table.wbt col.k-vt{width:110px}
 #werkbonnen-scherm table.wbt td.wbvert{font-weight:700}
+#werkbonnen-scherm .paper .wbwo{font:600 12.5px var(--f-mono)}

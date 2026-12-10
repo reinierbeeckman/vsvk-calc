@@ -191,7 +191,7 @@ test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, star
   };
   m.data.tel = new Map([['m1', '06 1234 5678']]);
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  assert.equal(html.split('WB-0001-01').length - 1, 3, 'bonnummer alleen bij de streepjescode (aria-label + tekst) en in de voet');
+  assert.equal(html.split('WB-0001-01').length - 1, 4, 'bonnummer bij de streepjescode (aria-label + tekst), rechtsboven en in de voet');
   assert.ok(!html.includes('wbnr'), 'geen tweede groot bonnummer');
   assert.match(html, /<div class="wbtop">\s*<div class="box wbplan">[\s\S]*<div class="box wboms">/, 'klant & planning naast werkomschrijving');
   assert.ok(!html.includes('<h4>Werkomschrijving'), 'werkomschrijving niet meer als losse tabel eronder');
@@ -246,4 +246,11 @@ test('Maken & printen: kolom Vertrek VSVK = start min reistijd van de klus', () 
   assert.equal(m.vertrekUur({ _nieuw: true, orderId: 'onbekend', klusId: 'x', start: 7 }), 7, 'zonder reistijd gelijk aan start');
   assert.equal(m.vertrekUur({ start: null }), null);
   m.data.orders = new Map();
+});
+
+test('werkbon: rechtsboven het werkbonnummer, werkopdrachtnummer onder de klant', () => {
+  const html = m.paperHTML(m.normSlip(lijstItem), { klussen: [] });
+  assert.match(html, /<div class="t"><b>WERKBON<\/b><span>Werkbon <b[^>]*>WB-0001-01<\/b><\/span>/);
+  assert.ok(!/<div class="t">[^]*Werkopdracht <b/.test(html.split('class="wbkop"')[0]), 'geen werkopdracht meer rechtsboven');
+  assert.match(html, /<span>Klant<\/span><b>[^<]*<\/b>\s*<span>Werkopdracht<\/span><b class="wbwo">WO-26-0001<\/b>/);
 });

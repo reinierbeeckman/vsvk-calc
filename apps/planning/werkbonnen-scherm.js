@@ -353,12 +353,13 @@
     while (extra.length < regels) extra.push({});
     const tel = t => t ? `<a href="tel:${esc(t.replace(/\s+/g, ''))}">${esc(t)}</a>` : '<span class="geen">geen nummer</span>';
     return `<div class="paper">
-    <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b>${w.wo ? `<span>Werkopdracht <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.wo)}</b></span><br>` : ''}<span>${esc(langeDatum(w.datum))}</span></div></div>
+    <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span>Werkbon <b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.nummer)}</b></span><br><span>${esc(langeDatum(w.datum))}</span></div></div>
     <div class="wbkop"><span class="wbnaam">${esc(w.mw)}</span></div>
     <div class="wbtop">
       <div class="box wbplan"><span class="lbl">Klant &amp; planning</span>
         <div class="wbpgrid">
           <span>Klant</span><b>${esc(w.klant)}</b>
+          ${w.wo ? `<span>Werkopdracht</span><b class="wbwo">${esc(w.wo)}</b>` : ''}
           ${o.bestellerNaam ? `<span>Besteller</span><b>${esc(o.bestellerNaam)}</b>` : ''}
           <span>Vertrek VSVK</span><b><span class="wbptijd">${vertrek != null ? tijdD(vertrek) : '—'}</span><span class="wbpsub">aankomst locatie <span class="wbptijd">${start != null ? tijdD(start) : '—'}</span></span></b>
           <span>Werkadres</span><b>${esc([o.werkadres, [o.werkPostcode, o.werkPlaats].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '—')}${adres || o.gpsLocatie ? ` <a class="mapslink" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adres || o.gpsLocatie)}" target="_blank" rel="noopener">📍 Route</a>` : ''}</b>
