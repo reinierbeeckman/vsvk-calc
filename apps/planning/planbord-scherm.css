@@ -802,3 +802,9 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .pi small.pibeschr{font-weight:600}
 #planbord-scherm .pi small.pibeschr.vrij{color:var(--ok)}
 #planbord-scherm .pi small.pibeschr.bezet{color:var(--danger)}
+/* zoeknaam en omschrijving op één regel: "BW-07 - Bakwagen met kraan" */
+#planbord-scherm .pi small.pizoekrij{color:var(--muted)}
+#planbord-scherm .pi .pizoekrij .pizoek{font:600 11px var(--f-mono);color:var(--ink)}
+#planbord-scherm .pi .pizoekrij .pibeschr{font-weight:600}
+#planbord-scherm .pi .pizoekrij .pibeschr.vrij{color:var(--ok)}
+#planbord-scherm .pi .pizoekrij .pibeschr.bezet{color:var(--danger)}

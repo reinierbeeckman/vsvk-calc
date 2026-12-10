@@ -1019,7 +1019,7 @@
       items = data.mat.filter(t => match([t.naam, t.type, t.zoeknaam, (data.matInfo.get(t.id) || {}).kenteken].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(t => {
         const used = ks.filter(k => k.materieel.some(x => x.id === t.id)), st = matStand(t, d), af = afwOp(t.id, d)[0], ks2 = keurSig(t, d);
         const kaart = matKaart(t, st), uitleg = [kaart.vrij ? 'Beschikbaar' : st.txt, matCat(t)].filter(Boolean).join(' · ');
-        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(uitleg)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(kaart.titel)}</b>${kaart.zoek ? `<small class="pizoek">${esc(kaart.zoek)}</small>` : ''}<small class="pibeschr ${kaart.vrij ? 'vrij' : 'bezet'}">${esc(kaart.beschr || matCat(t) || '')}</small></div>`;
+        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(uitleg)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(kaart.titel)}</b><small class="pizoekrij">${kaart.zoek ? `<span class="pizoek">${esc(kaart.zoek)}</span> - ` : ''}<span class="pibeschr ${kaart.vrij ? 'vrij' : 'bezet'}">${esc(kaart.beschr || matCat(t) || '')}</span></small></div>`;
       }).join('');
     }
     const lbl = {
