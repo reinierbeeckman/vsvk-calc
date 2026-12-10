@@ -55,7 +55,7 @@ public sealed record PlanningBoardWorkOrderDto(
   TimeOnly? StartOpLocatie = null, TimeOnly? EindOpLocatie = null, int PauzeMinuten = 30,
   bool MeerdereDiensten = false, List<string>? Ordernummers = null,
   List<PlanningJobNeedDto>? Behoeften = null, List<PlanningJobNeedDto>? Materieel = null,
-  List<PlanningWorkMaterialWriteDto>? Materialen = null)
+  List<PlanningWorkMaterialWriteDto>? Materialen = null, bool Achteraf = false)
 {
   public string ETag => StrongEtag.Format(Version);
 }
@@ -113,7 +113,7 @@ public sealed record PlanningBoardWorkOrderWriteDto(
   List<PlanningWorkMaterialWriteDto>? Materialen = null,
   PlanningInlineCustomerWriteDto? NieuweKlant = null,
   PlanningInlineContactWriteDto? NieuweBesteller = null,
-  List<PlanningServiceWriteDto>? Diensten = null);
+  List<PlanningServiceWriteDto>? Diensten = null, bool Achteraf = false);
 
 public sealed record PlanningServiceWriteDto(string Naam, TimeOnly Start, TimeOnly Eind);
 

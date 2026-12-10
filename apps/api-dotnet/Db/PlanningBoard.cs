@@ -25,6 +25,8 @@ public sealed class Werkopdracht
   public string? BestellerEmail { get; set; }
   public string? OptieReden { get; set; }
   public bool WeekendOverslaan { get; set; } = true;
+  /// <summary>Werkbon achteraf (spoed): werk dat niet ingepland was en achteraf wordt vastgelegd; datum in het verleden mag.</summary>
+  public bool Achteraf { get; set; }
   public int? GeschatteUren { get; set; }
   public DateOnly? UiterlijkKlaar { get; set; }
   public string Prioriteit { get; set; } = "normaal";

@@ -470,3 +470,10 @@ test('lijst links: geen tab Klanten meer; een bewaarde keuze "klanten" valt teru
   assert.doesNotMatch(bron, /[Ss]leep een klant/);
   assert.doesNotMatch(bron, /data-drag="klant"/);
 });
+
+test('werkbon achteraf (spoed): een klus in het verleden blijft planbaar', () => {
+  const k = { datum: '2020-01-06', start: 7, duur: 8, order: {} };
+  assert.equal(m.klusStatus(k), 'voorbij');
+  k.order.achteraf = true;
+  assert.equal(m.klusStatus(k), 'gepland');
+});

@@ -104,3 +104,20 @@ test('werkopdracht opslaan bewaart op het planbord gesleept extra materiaal, zon
     { aantal: 2, artikelId: 'a1', omschrijving: null, eenheid: null },
     { aantal: 1, artikelId: 'a2', omschrijving: null, eenheid: null, extra: true, klusId: 'k9' }]);
 });
+
+test('werkbon achteraf (spoed): optie in Wanneer; alleen dan mag een datum in het verleden', () => {
+  const vandaag = new Date().toISOString().slice(0, 10);
+  const nieuw = m.nieuwConcept(refs, { van: vandaag });
+  assert.equal(nieuw.achteraf, false);
+  assert.equal(m.datumMin(nieuw), vandaag, 'zonder optie: niet vóór vandaag');
+  assert.equal(m.verledenFout({ ...nieuw, van: '2020-01-01' }), true);
+  nieuw.achteraf = true;
+  assert.equal(m.datumMin(nieuw), '', 'met optie: ook in het verleden');
+  assert.equal(m.verledenFout({ ...nieuw, van: '2020-01-01' }), false);
+  assert.equal(m.verledenFout({ ...nieuw, achteraf: false, voorraad: true, van: '' }), false, 'werkvoorraad heeft geen datum');
+  const w = m.uitApi({ ...detail, achteraf: true }, refs);
+  assert.equal(w.achteraf, true);
+  assert.equal(m.naarApi(w, refs).achteraf, true);
+  assert.equal(m.naarApi(m.uitApi({ ...detail }, refs), refs).achteraf, false);
+  assert.equal(m.datumMin(w), '', 'bestaande opdracht: datum blijft vrij (kan al begonnen zijn)');
+});

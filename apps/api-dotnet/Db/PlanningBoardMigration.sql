@@ -830,3 +830,6 @@ alter table materieel add column if not exists tarieven_version bigint not null 
 -- Materiaal dat op het planbord extra op een klus is gesleept: op de werkbon bij Extra meegenomen materialen
 alter table werkopdracht_materialen add column if not exists extra boolean not null default false;
 alter table werkopdracht_materialen add column if not exists klus_id uuid null;
+
+-- Werkbon achteraf (spoed): werkopdracht mag in het verleden liggen
+alter table werkopdrachten add column if not exists achteraf boolean not null default false;

@@ -72,7 +72,7 @@ public sealed class PlanningBoardRepository(
         order.Materialen.OrderBy(item => item.Sorteervolgorde).Select(item => new PlanningWorkMaterialWriteDto(
           item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid,
           item.Artikel != null ? item.Artikel.Naam : null, item.Artikel != null ? item.Artikel.Eenheid.Naam : null,
-          item.Extra, item.KlusId)).ToList()))
+          item.Extra, item.KlusId)).ToList(), order.Achteraf))
       .ToListAsync(cancellationToken);
     return items.Select(WithStatus).ToList();
   }
@@ -242,7 +242,7 @@ public sealed class PlanningBoardRepository(
       InternProjectnummer = request.InternProjectnummer, BestellerId = request.BestellerId,
       BestellerNaam = request.BestellerNaam, BestellerTelefoon = request.BestellerTelefoon,
       BestellerEmail = request.BestellerEmail, OptieReden = request.OptieReden,
-      WeekendOverslaan = request.WeekendOverslaan, GeschatteUren = request.GeschatteUren,
+      WeekendOverslaan = request.WeekendOverslaan, Achteraf = request.Achteraf, GeschatteUren = request.GeschatteUren,
       UiterlijkKlaar = request.UiterlijkKlaar, Prioriteit = request.Prioriteit,
       KorteWerkomschrijving = request.KorteWerkomschrijving, WerkInhoud = request.WerkInhoud,
       Instructies = request.Instructies, Werkadres = request.Werkadres, WerkPostcode = request.WerkPostcode,
@@ -289,6 +289,7 @@ public sealed class PlanningBoardRepository(
         .SetProperty(order => order.BestellerEmail, request.BestellerEmail)
         .SetProperty(order => order.OptieReden, request.OptieReden)
         .SetProperty(order => order.WeekendOverslaan, request.WeekendOverslaan)
+        .SetProperty(order => order.Achteraf, request.Achteraf)
         .SetProperty(order => order.GeschatteUren, request.GeschatteUren)
         .SetProperty(order => order.UiterlijkKlaar, request.UiterlijkKlaar)
         .SetProperty(order => order.Prioriteit, request.Prioriteit)

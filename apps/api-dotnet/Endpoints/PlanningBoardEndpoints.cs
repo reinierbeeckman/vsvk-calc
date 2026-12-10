@@ -211,7 +211,7 @@ public static class PlanningBoardEndpoints
       var departureTime = TimeOnly.MinValue.AddMinutes((departureMinutes % 1440 + 1440) % 1440);
       var departureLocal = departureDate.ToDateTime(departureTime);
       var departureInstant = new DateTimeOffset(departureLocal, zone.GetUtcOffset(departureLocal));
-      if (current.Status == "gepland" && departureInstant <= TeamScheduleRules.NetherlandsNow)
+      if (current.Status == "gepland" && !current.Werkopdracht.Achteraf && departureInstant <= TeamScheduleRules.NetherlandsNow)
         return Results.Conflict($"Plannen in het verleden kan niet. Kies een tijd na {TeamScheduleRules.NetherlandsNow:HH:mm}.");
 
       var result = await repository.SaveAsync(id, precondition.Version!.Value, request, cancellationToken);
@@ -599,6 +599,9 @@ public static class PlanningBoardEndpoints
     if (!isUpdate)
     {
       if (request.Soort == "aangenomen" && string.IsNullOrWhiteSpace(request.InternProjectnummer)) return "Aangenomen werk heeft een intern projectnummer nodig.";
+      if (!request.Achteraf && !request.Werkvoorraad &&
+          request.StartDatum < TeamScheduleRules.NetherlandsToday)
+        return "Een datum in het verleden kan alleen met 'Werkbon achteraf (spoed)'.";
       var richCreate = request.KorteWerkomschrijving is not null || request.Behoeften is not null ||
         request.Materialen is not null || request.NieuweKlant is not null;
       if (richCreate && string.IsNullOrWhiteSpace(request.Werkadres) && string.IsNullOrWhiteSpace(request.GpsLocatie)) return "Vul een werkadres of gps-locatie in.";

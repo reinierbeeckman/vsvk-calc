@@ -416,6 +416,7 @@
     return { klussen: klussen.length, groepen };
   }
   function klusStatus(k) {
+    if (k.order && k.order.achteraf) return 'gepland'; // werkbon achteraf (spoed): bewust in het verleden, blijft planbaar
     const st = absMs(k.datum, k.start), e = st + (+k.duur || 0) * 36e5, n = Date.now();
     return n >= e ? 'voorbij' : n >= st ? 'bezig' : 'gepland';
   }

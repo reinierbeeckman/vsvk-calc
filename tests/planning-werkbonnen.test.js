@@ -223,3 +223,8 @@ test('werkbon: gepland uit Wie & wat nodig, op het planbord gesleept materiaal b
   assert.equal((body.match(/<tr>/g) || []).length, 4, 'gesleept materiaal plus lege regels om bij te schrijven');
   assert.match(m.paperHTML(m.normSlip(lijstItem), order, true), /data-exo="0" value="Zandzakken"/, 'bij digitaliseren staat het gesleepte materiaal al ingevuld');
 });
+
+test('Maken & printen heeft geen knop Werkbon achteraf meer (zit nu bij de werkopdracht)', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8');
+  assert.doesNotMatch(bron, /data-act="achteraf"/);
+});

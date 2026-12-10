@@ -109,7 +109,8 @@ public sealed class PlanningKlusWindowRepository(
     var humanNeed = job.Behoeften?.Where(item => item.Soort == "mens").Sum(item => item.Aantal)
       ?? job.BenodigdeMedewerkers;
     var assignedPeople = job.Inzetten.Count(item => item.MedewerkerId.HasValue || item.InhuurmedewerkerId.HasValue);
-    var status = GetStatus(windowInterval);
+    // werkbon achteraf (spoed): de klus ligt bewust in het verleden en blijft planbaar
+    var status = order.Achteraf ? "gepland" : GetStatus(windowInterval);
     return new(job.Id, order.Id, order.Version, date, status, order, job, customer,
       warnings, needs, humanNeed > 0 && assignedPeople >= humanNeed, references,
       new PlanningKlusWindowRightsDto(canEdit));

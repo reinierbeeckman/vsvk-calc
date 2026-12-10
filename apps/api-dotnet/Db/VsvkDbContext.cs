@@ -72,6 +72,7 @@ public sealed class VsvkDbContext : DbContext
     workOrder.Property(item => item.BestellerEmail).HasColumnName("besteller_email");
     workOrder.Property(item => item.OptieReden).HasColumnName("optie_reden");
     workOrder.Property(item => item.WeekendOverslaan).HasColumnName("weekend_overslaan");
+    workOrder.Property(item => item.Achteraf).HasColumnName("achteraf");
     workOrder.Property(item => item.GeschatteUren).HasColumnName("geschatte_uren");
     workOrder.Property(item => item.UiterlijkKlaar).HasColumnName("uiterlijk_klaar").HasColumnType("date");
     workOrder.Property(item => item.Prioriteit).HasColumnName("prioriteit");

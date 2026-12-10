@@ -598,7 +598,7 @@
     return `<div class="panel">
  ${dagBar(rows.length, rows.length === 1 ? 'bon' : 'bonnen', !!q)}
     ${wbAlle ? '' : maakStrook(st)}
-    <div class="filters wbfilt"><input type="search" id="wbq" placeholder="Zoek op nummer, klant, medewerker…" value="${esc(f.q)}" aria-label="Zoeken"><select id="wbst" aria-label="Status"><option value="">Alle statussen</option>${statusOptiesMaken().map(x => `<option ${f.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><select id="wbmw" aria-label="Medewerker"><option value="">Alle medewerkers</option>${namen.map(m => `<option ${f.mw === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>${nSel ? `<button class="btn sm primary" data-act="wbverwerk" data-ids="${[...ui.sel].join(',')}">Verwerkt (${nSel})</button>` : retR.length ? '<span class="hint">Vink bonnen aan die binnen zijn om ze op Verwerkt te zetten</span>' : ''}<button class="btn sm wbfilt-r" data-act="achteraf" title="Voor werk dat niet ingepland was: maak een nieuwe werkopdracht">+ Werkbon achteraf (spoed)</button></div>
+    <div class="filters wbfilt"><input type="search" id="wbq" placeholder="Zoek op nummer, klant, medewerker…" value="${esc(f.q)}" aria-label="Zoeken"><select id="wbst" aria-label="Status"><option value="">Alle statussen</option>${statusOptiesMaken().map(x => `<option ${f.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><select id="wbmw" aria-label="Medewerker"><option value="">Alle medewerkers</option>${namen.map(m => `<option ${f.mw === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>${nSel ? `<button class="btn sm primary" data-act="wbverwerk" data-ids="${[...ui.sel].join(',')}">Verwerkt (${nSel})</button>` : retR.length ? '<span class="hint">Vink bonnen aan die binnen zijn om ze op Verwerkt te zetten</span>' : ''}</div>
     ${rows.length ? `<div class="scroll"><table class="rijen wb wbt">${colgroup}<thead><tr><th class="c">Uitgereikt</th><th>Werkbon</th><th>Medewerker</th><th>Klant · werkopdracht</th><th>Gepland</th><th>Status</th><th></th></tr></thead><tbody>
     ${rijGroep(rows, x => x.datum, 7, wbAlle, rij)}
     </tbody></table></div>` : `<div class="empty">${alle.length ? (wbAlle ? 'Geen werkbonnen gevonden met deze filters.' : 'Geen werkbonnen voor deze dag.') : 'Nog geen werkbonnen.'}</div>`}
@@ -1853,7 +1853,6 @@
       printRijenVan(dd).forEach(r => { const ok = d.v === 'alle' || (d.v === 'ongeprint' && (r._nieuw || r.status === 'Aangemaakt')) || (d.v === 'verouderd' && !r._nieuw && verstuurdGewijzigd(r)); if (ok && d.v !== 'geen' && !geblokt(r)) S.add(r.id); });
       ui.printSel = S; ui.printSelDag = dd; render();
     }
-    else if (a === 'achteraf') ctx.navigate('Werkopdrachten', { nieuw: true });
     else if (a === 'naarpb') { ui.modal = null; ctx.navigate('Planbord', { date: d.d, klus: d.k }); }
   }
 

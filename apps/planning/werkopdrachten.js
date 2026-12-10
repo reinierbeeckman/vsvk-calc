@@ -111,12 +111,15 @@
     const v = refs.vestigingen.find(x => (mijnVestiging.id && x.id === mijnVestiging.id) || (mijnVestiging.naam && String(x.naam).toLowerCase() === String(mijnVestiging.naam).toLowerCase()));
     return v ? v.id : '';
   }
+  /* werkbon achteraf (spoed): alleen dan mag een nieuwe werkopdracht in het verleden beginnen */
+  const datumMin = w => w._isNew && !w.achteraf ? vandaag() : '';
+  const verledenFout = w => !w.voorraad && !w.achteraf && !!w.van && w._isNew !== false && w.van < vandaag();
   function nieuwConcept(refs, opties) {
     const t = vandaag();
     return {
       _isNew: true, id: null, nummer: '', klantId: '', vestigingId: opties?.vestigingId || eigenVestiging(refs) || (refs.vestigingen.length === 1 ? refs.vestigingen[0].id : ''),
       soort: 'regie', internNr: '', optie: false, optieNoot: '', optieTot: '', van: opties?.van || t, tot: opties?.van || t,
-      skip: false, uitDagen: [], voorraad: false, schatUren: '', uiterlijk: '', prio: 'normaal',
+      skip: false, achteraf: !!opties?.achteraf, uitDagen: [], voorraad: false, schatUren: '', uiterlijk: '', prio: 'normaal',
       kop: '', omschrijving: '', instructies: '', locatie: '', maps: '', contactLocatie: '', contactLocatieTel: '',
       kleur: KLEUREN[0], besteller: { naam: '', telefoon: '', email: '', _keuze: '' }, ordernrs: [''],
       pauze: 30, multi: false, diensten: [], mensen: [], materieel: [], artikelen: [],
@@ -131,7 +134,7 @@
     Object.assign(w, {
       _isNew: false, id: d.id, nummer: d.nummer, eTag: d.eTag, version: d.version, klantId: d.klantId, vestigingId: d.vestigingId || '',
       soort: d.soort || 'regie', internNr: d.internProjectnummer || '', optie: !!d.isOptie, optieNoot: d.optieReden || '', optieTot: d.optieTot || '',
-      van: d.startDatum, tot: d.eindDatum, skip: d.weekendOverslaan !== false, uitDagen: d.vrijeDagen || [], voorraad: !!d.werkvoorraad,
+      van: d.startDatum, tot: d.eindDatum, skip: d.weekendOverslaan !== false, achteraf: !!d.achteraf, uitDagen: d.vrijeDagen || [], voorraad: !!d.werkvoorraad,
       schatUren: d.geschatteUren ?? '', uiterlijk: d.uiterlijkKlaar || '', prio: d.prioriteit || 'normaal',
       kop: d.korteWerkomschrijving || '', omschrijving: d.werkInhoud || '', instructies: d.instructies || '',
       locatie: d.werkadres || '', maps: d.gpsLocatie || '', contactLocatie: d.contactLocatieNaam || '', contactLocatieTel: d.contactLocatieTelefoon || '',
@@ -179,7 +182,7 @@
       soort: w.soort === 'aangenomen' ? 'aangenomen' : 'regie', internProjectnummer: w.soort === 'aangenomen' ? String(w.internNr || '').trim() : null,
       bestellerId: bestaandeContact ? Number(w.besteller._keuze) : null,
       bestellerNaam: bst ? bst.naam : null, bestellerTelefoon: bst ? bst.telefoon : null, bestellerEmail: bst ? bst.email : null,
-      optieReden: w.optie ? (w.optieNoot || null) : null, weekendOverslaan: !!w.skip, vrijeDagen: voorraad ? [] : (w.uitDagen || []).filter(d => d >= van && d <= tot),
+      optieReden: w.optie ? (w.optieNoot || null) : null, weekendOverslaan: !!w.skip, achteraf: !!w.achteraf, vrijeDagen: voorraad ? [] : (w.uitDagen || []).filter(d => d >= van && d <= tot),
       werkvoorraad: voorraad, geschatteUren: voorraad && w.schatUren !== '' && w.schatUren != null ? Number(w.schatUren) : null,
       uiterlijkKlaar: voorraad && w.uiterlijk ? w.uiterlijk : null, prioriteit: w.prio || 'normaal',
       korteWerkomschrijving: String(w.kop || '').trim() || null, werkInhoud: String(w.omschrijving || '').trim() || null,
@@ -444,10 +447,10 @@
       <div class="fg t3"><label class="f">Geschatte uren<input type="number" id="w_schat" data-w="schatUren" data-num="1" class="num" min="0" step="0.5" value="${w.schatUren !== '' && w.schatUren != null ? esc(w.schatUren) : ''}" placeholder="bijv. 16"></label>
         <label class="f">Uiterlijk klaar<input type="date" id="w_uiterlijk" data-w="uiterlijk" value="${esc(w.uiterlijk || '')}"></label>
         <div class="f">Prioriteit<div class="seg" role="group" aria-label="Prioriteit">${[['hoog', 'Hoog'], ['normaal', 'Normaal'], ['laag', 'Laag']].map(([v, l]) => `<button type="button" data-act="wprio" data-v="${v}" aria-pressed="${(w.prio || 'normaal') === v}">${l}</button>`).join('')}</div></div></div>`
-      : `<div class="wdatum"><label class="f">${nacht ? 'Eerste nacht begint op *' : 'Datum op locatie *'}<input type="date" id="w_van" data-w="van" data-re="1" value="${esc(w.van)}" ${w._isNew ? `min="${vandaag()}"` : ''}></label>
+      : `<div class="wdatum"><label class="f">${nacht ? 'Eerste nacht begint op *' : 'Datum op locatie *'}<input type="date" id="w_van" data-w="van" data-re="1" value="${esc(w.van)}" ${datumMin(w) ? `min="${datumMin(w)}"` : ''}></label>
         <label class="f">${nacht ? 'Laatste nacht eindigt op' : 'Tot en met'}<input type="date" id="w_tot" data-wtot="1" value="${esc(w.tot || w.van)}" min="${esc(w.van)}"></label>
         <span class="hint wdagen">${dagen.length} ${nacht ? (dagen.length === 1 ? 'nacht' : 'nachten') : (dagen.length === 1 ? 'werkdag' : 'werkdagen')}</span><span class="wsp"></span>
-        <span class="wschuif">${schuif({ id: 'sw_skip', act: 'wskip', aan: !!w.skip, vAan: '1', vUit: '0', rechts: 'Weekend overslaan', titel: 'Weekend overslaan', uitleg: [['Weekend overslaan', 'Zaterdag en zondag tussen de begin- en einddatum worden niet ingepland. Losse dagen zet je uit door erop te klikken.']] })}</span><span class="wschuif">${schuif({ id: 'sw_multi', act: 'wmulti', aan: !!w.multi, vAan: '1', vUit: '0', rechts: 'Meerdere diensten', titel: 'Meerdere diensten per dag', uitleg: [['Meerdere diensten per dag', 'Shifts achter elkaar, bijvoorbeeld een weekendklus van 2 × 12 of 3 × 8 uur. Diensten mogen overlappen voor de overdracht.']] })}</span></div>
+        <span class="wschuif">${schuif({ id: 'sw_skip', act: 'wskip', aan: !!w.skip, vAan: '1', vUit: '0', rechts: 'Weekend overslaan', titel: 'Weekend overslaan', uitleg: [['Weekend overslaan', 'Zaterdag en zondag tussen de begin- en einddatum worden niet ingepland. Losse dagen zet je uit door erop te klikken.']] })}</span><span class="wschuif">${schuif({ id: 'sw_achteraf', act: 'wachteraf', aan: !!w.achteraf, vAan: '1', vUit: '0', rechts: 'Werkbon achteraf (spoed)', titel: 'Werkbon achteraf (spoed)', uitleg: [['Werkbon achteraf (spoed)', 'Voor werk dat niet ingepland was en al is uitgevoerd. Alleen met deze optie kun je een datum in het verleden kiezen en de klus achteraf op het planbord invullen.']] })}</span><span class="wschuif">${schuif({ id: 'sw_multi', act: 'wmulti', aan: !!w.multi, vAan: '1', vUit: '0', rechts: 'Meerdere diensten', titel: 'Meerdere diensten per dag', uitleg: [['Meerdere diensten per dag', 'Shifts achter elkaar, bijvoorbeeld een weekendklus van 2 × 12 of 3 × 8 uur. Diensten mogen overlappen voor de overdracht.']] })}</span></div>
         ${allDays.length > 1 ? `<div class="dagrij"><div class="daylist" aria-label="Werkdagen">${allDays.map(d => { const we = w.skip && isWeekend(d), uit = (w.uitDagen || []).includes(d); return `<span class="${we ? 'we' : uit ? 'uit' : ''}" ${we ? '' : `data-act="wdag" data-d="${d}" role="button" tabindex="0" aria-pressed="${!uit}"`} title="${esc(langeDatum(d))}${we ? '' : uit ? ' · uitgezet, klik om terug te zetten' : ' · klik om deze dag over te slaan'}">${kortNr(d)}</span>`; }).join('')}</div><span class="hint">${dagen.length} werkdag${dagen.length === 1 ? '' : 'en'} · klik een dag om hem over te slaan</span></div>` : ''}`}
       ${w.multi && !w.voorraad ? dienstenHTML() : ''}
       ${w.multi ? '' : (() => {
@@ -713,6 +716,7 @@
     if (nk && !String(nk.bedrijf || '').trim()) return naarVeld('wk_bedrijf', 'Vul de bedrijfsnaam van de nieuwe klant in.');
     if (!nk && !w.klantId) return naarVeld('w_klantId', 'Kies eerst een klant.');
     if (refs.vestigingen.length > 1 && !w.vestigingId) return naarVeld('w_vestiging', 'Kies een vestiging.');
+    if (verledenFout(w)) return naarVeld('w_van', "Een datum in het verleden kan alleen met 'Werkbon achteraf (spoed)' (stap Wanneer).");
     if (w.soort === 'aangenomen' && !String(w.internNr || '').trim()) { w._internFout = true; render(); return naarVeld('w_internNr', 'Vul het interne projectnummer in (verplicht bij aangenomen werk).'); }
     if (!w.voorraad && !w.van) return naarVeld('w_van', 'Vul de startdatum in.');
     if (!w.voorraad && !werkDagen(w).length) return naarVeld('w_van', 'Er valt geen werkdag in deze periode.');
@@ -790,6 +794,7 @@
     if (a === 'tlplus') { w.materieel.push({ id: uid(), aantal: 1, type: '', grp: null, mid: '', verhuur: false }); w._eisenOpen = true; render(); return true; }
     if (a === 'alplus') { w.artikelen.push({ id: '', aantal: 1, oms: '', eenheid: '', cat: '' }); render(); return true; }
     if (a === 'wskip') { w.skip = !w.skip; render(); return true; }
+    if (a === 'wachteraf') { w.achteraf = !w.achteraf; if (!w.achteraf && w._isNew && w.van && w.van < vandaag()) { w.van = vandaag(); if (!w.tot || w.tot < w.van) w.tot = w.van; } render(); return true; }
     if (a === 'wmulti') { w.multi = !w.multi; if (w.multi && !(w.diensten || []).length) { const T = wTijden(w); w.diensten = [{ id: uid(), naam: 'Dienst 1', aanwezig: T.aanwezig, werk: T.werk }]; } render(); return true; }
     if (a === 'dpreset') {
       const T = wTijden(w), voorinstelling = { '2x12': [['Dag', 6, 12], ['Nacht', 18, 12]], '3x8': [['Vroeg', 6, 8], ['Laat', 14, 8], ['Nacht', 22, 8]] };
@@ -949,6 +954,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
+    model: { datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());
