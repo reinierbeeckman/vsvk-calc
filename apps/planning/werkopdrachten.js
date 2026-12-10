@@ -497,7 +497,7 @@
 
     <section class="wsec wstap" id="stap_werk" data-tab="werk" ${zicht('werk')}>${kop(4, 'werk', 'Werk')}
       <label class="f">Korte werkomschrijving<input id="w_kop" data-w="kop" value="${esc(w.kop || '')}"></label>
-      <label class="f">Wat moet er gebeuren<textarea id="w_omschrijving" data-w="omschrijving" rows="3">${esc(w.omschrijving)}</textarea></label>
+      <label class="f">Wat moet er gebeuren<span class="intveld"><textarea id="w_omschrijving" data-w="omschrijving" rows="3" aria-describedby="w_omschrijving_intern">${esc(w.omschrijving)}</textarea><span class="intlabel" id="w_omschrijving_intern" title="Alleen voor kantoor: komt niet op de werkbon en niet in het bericht aan de ploeg">Intern</span></span></label>
       <label class="f">Instructies voor de ploeg<textarea id="w_instructies" data-w="instructies" rows="2">${esc(w.instructies)}</textarea></label>
       <label class="f">Werkadres *<input id="w_locatie" data-w="locatie" data-re="1" value="${esc(w.locatie)}" class="${w._adresFout && !String(w.locatie || '').trim() && !String(w.maps || '').trim() ? 'fout' : ''}">${kl && !String(w.locatie || '').trim() ? `<button type="button" class="btn link klantadr" data-act="wklantadres">Zelfde als klantadres (${esc(klantAdresVol(kl))})</button>` : ''}</label>
       <label class="f">GPS-locatie<span class="adresrij"><input id="w_maps" data-w="maps" data-re="1" value="${esc(w.maps || '')}"><button type="button" class="btn sm" data-act="wgps" title="Gebruik de locatie van dit apparaat">📍 Hier</button></span></label>

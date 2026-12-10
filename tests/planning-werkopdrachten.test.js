@@ -158,3 +158,8 @@ test('Materialen: categorie staat vast op Materiaal; alleen materiaalartikelen',
   assert.equal(m.isMateriaal({ categorie: 'Gereedschap' }), false);
   assert.equal(m.isMateriaal(null), false);
 });
+
+test('Wat moet er gebeuren heeft een label Intern in het veld', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  assert.match(bron, /id="w_omschrijving"[^>]*>\$\{esc\(w\.omschrijving\)\}<\/textarea><span class="intlabel"[^>]*>Intern<\/span>/);
+});

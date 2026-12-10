@@ -368,8 +368,8 @@
           <span>Contact locatie</span><b>${esc([o.contactLocatieNaam, o.contactLocatieTelefoon].filter(Boolean).join(' · ') || '—')}</b>
         </div></div>
     </div>
-    <h4>Wat moet er gebeuren</h4>
-    <div class="wbwat">${esc([o.werkInhoud, o.instructies].filter(Boolean).join('\n\n')) || '&nbsp;'}</div>
+    <h4>Instructies voor de ploeg</h4>
+    <div class="wbwat">${esc(o.instructies || '') || '&nbsp;'}</div>
     ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.start != null ? tijdD(p.start) : '—'}</b>${p.vertrek != null && p.vertrek !== p.start ? `<br><small>vertrek ${tijdD(p.vertrek)}</small>` : ''}</td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="wbduo"><div><h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.length ? materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('') : '<tr><td colspan="3" class="wbleeg">Geen materialen gepland</td></tr>'}</tbody></table></div>
     <div><h4>Extra meegenomen materialen</h4>
@@ -1744,7 +1744,7 @@
     if (adres) regels.push(`Werkadres: ${adres}`);
     if (adres || o.gpsLocatie) regels.push(`📍 Route: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adres || o.gpsLocatie)}`);
     if (o.contactLocatieNaam || o.contactLocatieTelefoon) regels.push(`Contact op locatie: ${[o.contactLocatieNaam, o.contactLocatieTelefoon].filter(Boolean).join(' · ')}`);
-    if (o.werkInhoud) { regels.push(''); regels.push(`Wat moet er gebeuren:\n${o.werkInhoud}`); }
+    // 'Wat moet er gebeuren' (werkInhoud) is intern en gaat niet naar de ploeg
     if (o.instructies) { regels.push(''); regels.push(`⚠️ Instructies: ${o.instructies}`); }
     const mat = j ? (j.materieelInzetten || []) : [];
     const eigen = mat.filter(x => i && x.medewerkerId && x.medewerkerId === i.medewerkerId), ander = mat.filter(x => !eigen.includes(x));

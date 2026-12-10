@@ -73,7 +73,7 @@ test('werkbon-voorbeeld bevat barcode, medewerker, klant, planning en uren', () 
       materieelInzetten: [{ materieel: 'Minigraver 3t', medewerkerId: 'm1' }] }]
   };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  for (const tekst of ['WERKBON', 'WB-0001-01', 'Jan de Vries', 'Gemeente', 'Herinrichting parkeerplaats', 'Oostpolder', 'Berkel', 'PO-1', 'wbkop', 'Ploeg op deze klus', 'Wat moet er gebeuren', 'Afzetten met hekken', 'Piet Bakker', 'Minigraver 3t', '(jij)', '<span>Vertrek VSVK</span><b><span class="wbptijd">06:30</span>', 'class="bc"'])
+  for (const tekst of ['WERKBON', 'WB-0001-01', 'Jan de Vries', 'Gemeente', 'Herinrichting parkeerplaats', 'Oostpolder', 'Berkel', 'PO-1', 'wbkop', 'Ploeg op deze klus', 'Instructies voor de ploeg', 'Afzetten met hekken', 'Piet Bakker', 'Minigraver 3t', '(jij)', '<span>Vertrek VSVK</span><b><span class="wbptijd">06:30</span>', 'class="bc"'])
     assert.ok(html.includes(tekst), tekst);
   assert.ok(m.paperHTML(m.normSlip(lijstItem), null).includes('WB-0001-01'), 'ook zonder werkopdracht-details');
 });
@@ -227,4 +227,14 @@ test('werkbon: gepland uit Wie & wat nodig, op het planbord gesleept materiaal b
 test('Maken & printen heeft geen knop Werkbon achteraf meer (zit nu bij de werkopdracht)', () => {
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8');
   assert.doesNotMatch(bron, /data-act="achteraf"/);
+});
+
+test('werkbon: "Wat moet er gebeuren" is intern en staat niet op de bon of in het bericht', () => {
+  const order = { werkInhoud: 'Interne notitie: klant betaalt traag', instructies: 'Afzetten met hekken', klussen: [] };
+  const html = m.paperHTML(m.normSlip(lijstItem), order);
+  assert.ok(!html.includes('Interne notitie'), 'niet op de werkbon');
+  assert.ok(!html.includes('Wat moet er gebeuren'));
+  assert.match(html, /<h4>Instructies voor de ploeg<\/h4>\s*<div class="wbwat">Afzetten met hekken<\/div>/);
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8');
+  assert.doesNotMatch(bron, /o\.werkInhoud/, 'werkInhoud wordt nergens in werkbonnen gebruikt');
 });
