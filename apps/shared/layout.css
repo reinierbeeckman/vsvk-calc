@@ -66,3 +66,14 @@ header.top .account-vest .sr{position:absolute;width:1px;height:1px;overflow:hid
 /* Andere vestiging dan de eigen gekozen: oranje kader om de hele site en een oranje keuzelijst */
 html.vsvk-andere-vest header.top .account-vest select{border-color:var(--brand-orange,#ff4e02);background-color:var(--brand-orange,#ff4e02);color:#fff}
 html.vsvk-andere-vest::after{content:"";position:fixed;inset:0;border:4px solid var(--brand-orange,#ff4e02);pointer-events:none;z-index:2147483000}
+/* Accountblok, optie B: naam en rollen met rechts twee pictogramknoppen; onder een dunne lijn de vestiging */
+header.top .account{grid-template-columns:minmax(0,1fr) max-content;row-gap:8px;column-gap:14px}
+header.top .account-acties{display:flex;gap:6px;align-items:center}
+header.top .account-breed,header.top .account-logout{width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--head-ink);background:transparent;color:var(--head-ink);cursor:pointer}
+header.top .account-breed svg,header.top .account-logout svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+header.top .account-breed:hover,header.top .account-logout:hover,header.top .account-breed[aria-pressed="true"]{background:var(--head-ink);color:var(--head)}
+header.top .account-breed .sr,header.top .account-vest .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+header.top .account-vest{border-top:1px solid var(--header-line);padding-top:6px}
+header.top .account-vest-lbl{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--head-muted);margin-bottom:1px}
+header.top .account-vest select{border:0;border-bottom:2px solid var(--head-ink);padding:3px 22px 3px 0;background-color:transparent;font:700 12px var(--f-body);letter-spacing:.03em;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 9px) 52%,calc(100% - 4px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+html.vsvk-andere-vest header.top .account-vest select{border:0;border-bottom:2px solid var(--brand-orange,#ff4e02);background-color:var(--brand-orange,#ff4e02);color:#fff;padding-left:6px}
