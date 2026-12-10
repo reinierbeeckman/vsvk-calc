@@ -460,6 +460,12 @@
     return { cls: 'st-gepland', txt: 'Gepland: ' + ks.map(k => kVoor(k, m.id)).sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', '), u };
   }
   /* categorie van een materieelstuk (bijv. Graafmachine), voor de tekst 'Graafmachine · Beschikbaar' */
+  /* materieelkaartje in de lijst links: kenteken, zoeknaam eronder, omschrijving groen (beschikbaar) of rood (niet) */
+  function matKaart(t, st) {
+    const ken = String(t.kenteken || '').trim(), zoek = String(t.zoeknaam || '').trim(), oms = String(t.omschrijving || t.naam || '').trim();
+    const titel = ken || zoek || oms || 'Materieel';
+    return { titel, zoek: zoek && zoek !== titel ? zoek : '', beschr: oms && oms !== titel ? oms : '', vrij: st.cls === 'st-besch' };
+  }
   const matCat = t => ((data.types || []).find(x => x.id === t.categorieId) || {}).naam || t.type || '';
   function matStand(t, d) {
     const used = dagKlussen(d).filter(k => k.materieel.some(x => x.id === t.id)), af = afwOp(t.id, d)[0];
@@ -484,7 +490,7 @@
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
-      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
+      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', zoeknaam: m.zoeknaam || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
       data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
@@ -1010,9 +1016,10 @@
         (lijst.length || data.ploegFout ? '' : `<div class="empty">${data.ploegen.length ? 'Niets gevonden.' : 'Nog geen ploegen. Maak er een met “+ Nieuwe ploeg”, of klik een klus en kies “Bewaar als ploeg”.'}</div>`);
     } else {
       const afd = id => afwOp(id, d).length ? 1 : 0;
-      items = data.mat.filter(t => match([t.naam, t.type, (data.matInfo.get(t.id) || {}).kenteken].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(t => {
+      items = data.mat.filter(t => match([t.naam, t.type, t.zoeknaam, (data.matInfo.get(t.id) || {}).kenteken].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(t => {
         const used = ks.filter(k => k.materieel.some(x => x.id === t.id)), st = matStand(t, d), af = afwOp(t.id, d)[0], ks2 = keurSig(t, d);
-        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(t.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${matCat(t) ? `<span class="rhcat">${esc(matCat(t))}</span> · ` : ''}${esc(st.txt)}</small></div>`;
+        const kaart = matKaart(t, st), uitleg = [kaart.vrij ? 'Beschikbaar' : st.txt, matCat(t)].filter(Boolean).join(' · ');
+        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(uitleg)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(kaart.titel)}</b>${kaart.zoek ? `<small class="pizoek">${esc(kaart.zoek)}</small>` : ''}<small class="pibeschr ${kaart.vrij ? 'vrij' : 'bezet'}">${esc(kaart.beschr || matCat(t) || '')}</small></div>`;
       }).join('');
     }
     const lbl = {
@@ -2439,6 +2446,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());

@@ -149,7 +149,7 @@ public sealed record PlanningWorkOrderFormReferencesDto(
 /// <summary>Actieve eigen medewerker voor 'Specifiek maken' in Wie &amp; wat nodig.</summary>
 public sealed record PlanningWorkOrderEmployeeLookupDto(Guid Id, string Naam, string? Functie);
 public sealed record PlanningMaterialLookupDto(Guid Id, string Naam);
-public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null, string? Kenteken = null);
+public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null, string? Kenteken = null, string? Zoeknaam = null);
 public sealed record PlanningArticleLookupDto(Guid Id, string Naam, string Categorie, string Eenheid);
 
 public sealed record PlanningCustomerReferenceDto(

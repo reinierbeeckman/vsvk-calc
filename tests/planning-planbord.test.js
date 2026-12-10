@@ -493,3 +493,12 @@ test('specifiek gekozen medewerker die niet in de medewerkerslijst staat: naam u
   assert.deepEqual(plain(regel.ids), ['onbekend-id']);
   assert.deepEqual(plain(regel.afw), [], 'past: het is precies de gevraagde medewerker');
 });
+
+test('materieelkaartje: kenteken, zoeknaam eronder, omschrijving gekleurd naar beschikbaarheid', () => {
+  const t = { kenteken: '16-WKB-8', zoeknaam: 'SCHAFT02', omschrijving: 'Bakwagen met kraan' };
+  assert.deepEqual(plain(m.matKaart(t, { cls: 'st-besch' })), { titel: '16-WKB-8', zoek: 'SCHAFT02', beschr: 'Bakwagen met kraan', vrij: true });
+  assert.equal(m.matKaart(t, { cls: 'st-gepland' }).vrij, false, 'in gebruik = niet beschikbaar');
+  assert.equal(m.matKaart(t, { cls: 'st-afw' }).vrij, false);
+  assert.deepEqual(plain(m.matKaart({ kenteken: '', zoeknaam: 'HW-01', omschrijving: 'Hoogwerker' }, { cls: 'st-besch' })), { titel: 'HW-01', zoek: '', beschr: 'Hoogwerker', vrij: true }, 'zonder kenteken: zoeknaam als titel, niet dubbel');
+  assert.equal(m.matKaart({ kenteken: 'AB-12', zoeknaam: 'AB-12', omschrijving: 'Aanhanger' }, { cls: 'st-besch' }).zoek, '', 'zoeknaam gelijk aan kenteken niet herhalen');
+});
