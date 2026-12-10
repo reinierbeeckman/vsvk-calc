@@ -212,6 +212,8 @@
       startOpLocatie: w.multi && w.diensten.length ? apiTijd(w.diensten[0].aanwezig) : apiTijd(T.aanwezig),
       eindOpLocatie: w.multi && w.diensten.length ? apiTijd(w.diensten[0].aanwezig + w.diensten[0].werk) : apiTijd(T.eindLoc),
       pauzeMinuten: Math.max(0, Math.round(+w.pauze || 0)), meerdereDiensten: !!w.multi, ordernummers: orders,
+      // reistijd van de tijdbalk: wordt de reistijd van de klussen (werkbon: vertrek VSVK = start − reistijd)
+      reisHeenMinuten: Math.round(wTijden(w).rh * 60), reisTerugMinuten: Math.round(wTijden(w).rt * 60),
       behoeften: bundel(w.mensen, l => [l.rol || '', l.skill || '', l.mw || ''].join('|')).map(l => ({ aantal: l.aantal, rol: l.rol || null, skill: l.skill || null, soort: 'mens', medewerkerId: l.mw || null })),
       materieel: bundel(w.materieel, l => [l.type || '', l.grp || '', l.oudGrp || '', l.mid || '', l.verhuur ? 1 : 0].join('|')).map(l => ({
         aantal: Math.round(+l.aantal), materieelCategorieId: l.grp || groep(l.type), materieelGroepId: (l.grp || groep(l.type)) ? null : (l.oudGrp || null), materieelId: l.mid || null, type: l.type || null, losseVerhuur: !!l.verhuur

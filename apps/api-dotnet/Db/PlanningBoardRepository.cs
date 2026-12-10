@@ -370,8 +370,18 @@ public sealed class PlanningBoardRepository(
       }
     }
     else
+    {
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
         job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
+      // reistijd uit het formulier geldt ook voor de klussen die blijven staan (vanaf vandaag; bij spoed ook eerder)
+      var achteraf = request.Achteraf;
+      if (Minuten(request.ReisHeenMinuten) is { } heen)
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today))
+          .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.ReisHeen, heen), cancellationToken);
+      if (Minuten(request.ReisTerugMinuten) is { } terug)
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today))
+          .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.ReisTerug, terug), cancellationToken);
+    }
     await context.WerkopdrachtOrdernummers.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
@@ -620,6 +630,8 @@ public sealed class PlanningBoardRepository(
     await context.SaveChangesAsync(cancellationToken);
   }
 
+  private static TimeSpan? Minuten(int? minuten) => minuten is >= 0 and <= 24 * 60 ? TimeSpan.FromMinutes(minuten.Value) : null;
+
   internal static string? BehoefteSleutel(string? value)
   {
     var trimmed = value?.Trim();
@@ -663,8 +675,9 @@ public sealed class PlanningBoardRepository(
           BenodigdeMedewerkers = request.Behoeften?.Where(item => item.Soort == "mens")
             .Sum(item => item.Aantal) ?? 0,
           StartTijd = service.Start, EindTijd = service.Eind, DienstNaam = service.Naam,
-          ReisHeen = request.Klussen?.FirstOrDefault()?.ReisHeen,
-          ReisTerug = request.Klussen?.FirstOrDefault()?.ReisTerug,
+          // reistijd uit het werkopdrachtformulier (tijdbalk); anders zoals de eerste klus van het verzoek
+          ReisHeen = request.Klussen?.FirstOrDefault()?.ReisHeen ?? Minuten(request.ReisHeenMinuten),
+          ReisTerug = request.Klussen?.FirstOrDefault()?.ReisTerug ?? Minuten(request.ReisTerugMinuten),
           PauzeMinuten = request.PauzeMinuten, Sorteervolgorde = order.Klussen.Count
         };
         foreach (var (sourceNeed, volgorde) in needsTemplate.Select((item, index) => (item, index)))

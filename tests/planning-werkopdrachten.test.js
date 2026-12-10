@@ -163,3 +163,11 @@ test('Wat moet er gebeuren heeft een label Intern in het veld', () => {
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
   assert.match(bron, /id="w_omschrijving"[^>]*>\$\{esc\(w\.omschrijving\)\}<\/textarea><span class="intlabel"[^>]*>Intern<\/span>/);
 });
+
+test('opslaan stuurt de reistijd van de tijdbalk mee (voor vertrek VSVK op de werkbon)', () => {
+  const w = m.uitApi({ ...detail, klussen: [{ id: 'k1', reisHeen: '00:45:00', reisTerug: '00:20:00' }] }, refs);
+  const out = m.naarApi(w, refs);
+  assert.equal(out.reisHeenMinuten, 45);
+  assert.equal(out.reisTerugMinuten, 20);
+  assert.equal(m.naarApi(m.uitApi({ ...detail, klussen: [] }, refs), refs).reisHeenMinuten, 30, 'standaard 30 minuten');
+});

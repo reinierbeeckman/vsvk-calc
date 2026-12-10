@@ -113,7 +113,8 @@ public sealed record PlanningBoardWorkOrderWriteDto(
   List<PlanningWorkMaterialWriteDto>? Materialen = null,
   PlanningInlineCustomerWriteDto? NieuweKlant = null,
   PlanningInlineContactWriteDto? NieuweBesteller = null,
-  List<PlanningServiceWriteDto>? Diensten = null, bool Achteraf = false);
+  List<PlanningServiceWriteDto>? Diensten = null, bool Achteraf = false,
+  int? ReisHeenMinuten = null, int? ReisTerugMinuten = null);
 
 public sealed record PlanningServiceWriteDto(string Naam, TimeOnly Start, TimeOnly Eind);
 
