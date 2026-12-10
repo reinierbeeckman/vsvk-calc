@@ -150,3 +150,11 @@ test('Specifiek maken: medewerker kiezen via label, onbekende tekst = niemand', 
   assert.equal(m.mwVanTekst(mw, 'Jan'), '', 'alleen volledige naam of label');
   assert.equal(m.mwVanTekst(mw, ''), '');
 });
+
+test('Materialen: categorie staat vast op Materiaal; alleen materiaalartikelen', () => {
+  assert.equal(m.MATERIAAL_CAT, 'Materiaal');
+  assert.equal(m.isMateriaal({ categorie: 'Materiaal' }), true);
+  assert.equal(m.isMateriaal({ categorie: ' materiaal ' }), true);
+  assert.equal(m.isMateriaal({ categorie: 'Gereedschap' }), false);
+  assert.equal(m.isMateriaal(null), false);
+});

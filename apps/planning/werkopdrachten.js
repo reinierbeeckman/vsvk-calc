@@ -373,6 +373,9 @@
   };
 
   function klantVan(w) { return data.refs.klanten.find(k => k.id === Number(w.klantId)) || null; }
+  /* Wie & wat nodig › Materialen: alleen artikelen uit de categorie Materiaal (vast, niet te wijzigen) */
+  const MATERIAAL_CAT = 'Materiaal';
+  const isMateriaal = a => String(a && a.categorie || '').trim().toLowerCase() === MATERIAAL_CAT.toLowerCase();
   /* doorzoekbare keuzelijst (zelfde opbouw en gedrag als het klantveld, zie AGENTS.md › Searchable Dropdowns) */
   function comboHTML({ id, attr, idx, waarde, opties, gekozen, leeg, label }) {
     return `<span class="kcombo"><input id="${id}" data-${attr}="${idx}" role="combobox" aria-expanded="false" aria-controls="${id}_lijst" aria-autocomplete="list" autocomplete="off" aria-label="${esc(label)}" placeholder="${esc(leeg)}" value="${esc(waarde)}" class="${waarde ? '' : 'leeg'}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle opties tonen">▾</button><ul id="${id}_lijst" class="kcombo-lijst" role="listbox" aria-label="${esc(label)}" hidden><li role="option" data-kwaarde="" aria-selected="${!gekozen}" class="kcombo-geen">${esc(leeg)}</li>${opties.map(o => `<li role="option" data-kwaarde="${esc(o)}" aria-selected="${o === gekozen}">${esc(o)}</li>`).join('')}<li class="kcombo-leeg" hidden>Niets gevonden</li></ul></span>`;
@@ -518,9 +521,9 @@
           <button class="btn ghost" data-tldel="${i}" aria-label="Verwijder dit stuk">✕</button></div>`; }).join('')}
       </details>
       <details class="wnodig wmat" ${(w.artikelen || []).length ? 'open' : ''}><summary><h3>Materialen</h3><span class="hint">${(w.artikelen || []).length ? (w.artikelen.length + ' regel' + (w.artikelen.length === 1 ? '' : 's')) : 'optioneel'}</span></summary>
-        ${(w.artikelen || []).map((x, i) => { const a = arts.find(z => z.id === x.id), vrij = !x.id && (x.vrij || x.oms), cat = x.cat != null && x.cat !== '' ? x.cat : (a && a.categorie) || '', cats = [...new Set([...arts.map(z => z.categorie).filter(Boolean), cat].filter(Boolean))].sort((p, q) => p.localeCompare(q, 'nl')), keuze = arts.filter(z => !cat || z.categorie === cat);
+        ${(w.artikelen || []).map((x, i) => { const a = arts.find(z => z.id === x.id), vrij = !x.id && (x.vrij || x.oms), keuze = arts.filter(z => isMateriaal(z) || z.id === x.id);
           return `<div class="nrow"><input type="number" class="num" step="any" min="0" id="wa_q_${i}" data-al="${i}" data-f="aantal" value="${esc(x.aantal)}" aria-label="Aantal">
-          <select id="wa_c_${i}" class="${cat ? '' : 'leeg'}" data-al="${i}" data-f="cat" aria-label="Categorie"><option value="">Kies categorie…</option>${cats.map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+          <input id="wa_c_${i}" class="vast" value="${esc(MATERIAAL_CAT)}" readonly tabindex="-1" aria-label="Categorie (vast)" title="Bij materialen kies je alleen uit de categorie ${esc(MATERIAAL_CAT)}">
           <select id="wa_s_${i}" class="${x.id || vrij ? '' : 'leeg'}" data-al="${i}" data-f="id" aria-label="Materiaal"><option value="" ${!x.id && !vrij ? 'selected' : ''}>Kies materiaal…</option>${keuze.map(a2 => `<option value="${esc(a2.id)}" ${a2.id === x.id ? 'selected' : ''}>${esc(a2.naam)}</option>`).join('')}<option value="_vrij" ${vrij ? 'selected' : ''}>Anders, zelf omschrijven…</option></select>
           <button class="btn ghost" data-aldel="${i}" aria-label="Verwijder regel">✕</button></div>
           ${vrij ? `<div class="nrow"><span></span><input id="wa_o_${i}" data-al="${i}" data-f="oms" value="${esc(x.oms || '')}" placeholder="Omschrijving materiaal" aria-label="Omschrijving materiaal"><input id="wa_e_${i}" data-al="${i}" data-f="eenheid" value="${esc(x.eenheid || '')}" placeholder="Eenheid: st, m, m³" aria-label="Eenheid"><span></span></div>`
@@ -983,6 +986,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { mwLabel, mwVanTekst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
+    model: { isMateriaal, MATERIAAL_CAT, mwLabel, mwVanTekst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());
