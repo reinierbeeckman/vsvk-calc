@@ -374,12 +374,13 @@ public sealed class PlanningBoardRepository(
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
         job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
       // reistijd uit het formulier geldt ook voor de klussen die blijven staan (vanaf vandaag; bij spoed ook eerder)
+      // klussen in het verleden alleen aanvullen als ze nog geen reistijd hebben (bijv. omdat het formulier die vroeger niet meestuurde)
       var achteraf = request.Achteraf;
       if (Minuten(request.ReisHeenMinuten) is { } heen)
-        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today))
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today || job.ReisHeen == null))
           .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.ReisHeen, heen), cancellationToken);
       if (Minuten(request.ReisTerugMinuten) is { } terug)
-        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today))
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today || job.ReisTerug == null))
           .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.ReisTerug, terug), cancellationToken);
     }
     await context.WerkopdrachtOrdernummers.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
