@@ -250,7 +250,7 @@ test('Maken & printen: kolom Vertrek VSVK = start min reistijd van de klus', () 
 
 test('werkbon: rechtsboven het werkbonnummer, werkopdrachtnummer onder de klant', () => {
   const html = m.paperHTML(m.normSlip(lijstItem), { klussen: [] });
-  assert.match(html, /<div class="t"><b>WERKBON<\/b><span>Werkbon <b[^>]*>WB-0001-01<\/b><\/span>/);
+  assert.match(html, /<div class="t"><b>WERKBON<\/b><span><b[^>]*>WB-0001-01<\/b><\/span>/, 'alleen het nummer, zonder het woord Werkbon');
   assert.ok(!/<div class="t">[^]*Werkopdracht <b/.test(html.split('class="wbkop"')[0]), 'geen werkopdracht meer rechtsboven');
   assert.match(html, /<span>Klant<\/span><b>[^<]*<\/b>\s*<span>Werkopdracht<\/span><b class="wbwo">WO-26-0001<\/b>/);
 });
