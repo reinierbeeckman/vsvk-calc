@@ -125,6 +125,7 @@
   }
 
   /* ---------- gegevens → klussen ---------- */
+  const mwNamen = new Map(); // id → naam uit de inzetten (bijv. specifiek gekozen iemand van een andere vestiging)
   function maakKlussen(orders) {
     const out = [];
     for (const order of orders) {
@@ -149,6 +150,7 @@
           if (inzet.behoefte && (inzet.medewerkerId || inzet.inhuurmedewerkerId)) k.pins.set(inzet.medewerkerId ? 'mw:' + inzet.medewerkerId : 'ext:' + inzet.inhuurmedewerkerId, inzet.behoefte);
           if (inzet.medewerkerId) {
             if (!k.medewerkers.includes(inzet.medewerkerId)) k.medewerkers.push(inzet.medewerkerId);
+            if (inzet.medewerker) mwNamen.set(inzet.medewerkerId, inzet.medewerker); // naam ook als hij niet in de medewerkerslijst staat
             const a = ts(inzet.startTijd), e = ts(inzet.eindTijd);
             if (a != null && e != null && (Math.abs(a - aanw) > .01 || Math.abs((e <= a ? e + 24 : e) - eind) > .01)) {
               const ee = e <= a ? e + 24 : e; k.tijden[inzet.medewerkerId] = { start: a - rh, duur: ee + rt - (a - rh) };
@@ -169,7 +171,7 @@
     return out;
   }
 
-  const mwNaam = id => (data.mw.find(m => m.id === id) || {}).naam || 'Onbekend';
+  const mwNaam = id => (data.mw.find(m => m.id === id) || {}).naam || (data.alleMw || []).find(m => m.id === id)?.naam || mwNamen.get(id) || 'Onbekend';
   const ihNaam = id => (data.ihPool.find(x => x.id === id) || {}).naam || 'Inhuur';
   /* Bediener van een materieelstuk: eigen medewerker (id) of inhuur ('ext:' + id) */
   const isExt = v => String(v || '').startsWith('ext:');
@@ -245,8 +247,8 @@
   const regelSleutel = l => [!l.soort || l.soort === 'mens' ? 'mens' : 'materieel', String(l.rol || '').trim().toLowerCase(), String(l.skill || '').trim().toLowerCase(),
     l.materieelId || '', l.materieelGroepId || '', l.materieelCategorieId || ''].join('|') + (l.medewerkerId ? '|mw:' + l.medewerkerId : '');
   function mwPast(id, l, datum) {
+    if (l.medewerkerId) return l.medewerkerId === id; // Specifiek maken: alleen deze medewerker (ook als hij niet in de lijst staat)
     const m = data.mw.find(x => x.id === id); if (!m) return false;
-    if (l.medewerkerId) return l.medewerkerId === id; // Specifiek maken: alleen deze medewerker
     return (!l.rol || gelijk(l.rol, m.functie)) && (!l.skill || (m.skills || []).some(s => gelijk(s.naam, l.skill) && (!s.geldigTot || s.geldigTot >= datum)));
   }
   /* Inhuur: past alleen als de gevraagde functie in zijn functies (inhuurmedewerker_functies) staat; vaardigheden kennen we niet */

@@ -483,3 +483,13 @@ test('Specifiek maken: een regel voor een bepaalde medewerker heeft een eigen sl
   assert.equal(m.regelSleutel(basis), 'mens|grondwerker||||');
   assert.equal(m.regelSleutel({ ...basis, medewerkerId: 'mw1' }), 'mens|grondwerker|||||mw:mw1');
 });
+
+test('specifiek gekozen medewerker die niet in de medewerkerslijst staat: naam uit de inzet en geen ⚠', () => {
+  const k = { id: 'k9', datum: '2030-01-07', start: 7, duur: 8, medewerkers: ['onbekend-id'], inhuur: [], materieel: [], pins: new Map([['mw:onbekend-id', 'mens|grondwerker|||||mw:onbekend-id']]), order: {},
+    job: { behoeften: [{ aantal: 1, rol: 'Grondwerker', soort: 'mens', medewerkerId: 'onbekend-id' }] } };
+  const v = m.vulling(k);
+  const regel = (v.mensen || v.mres || v.regels || [])[0] || v[0];
+  assert.ok(regel, 'vulling geeft regels terug');
+  assert.deepEqual(plain(regel.ids), ['onbekend-id']);
+  assert.deepEqual(plain(regel.afw), [], 'past: het is precies de gevraagde medewerker');
+});
