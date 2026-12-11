@@ -171,6 +171,61 @@
     return out;
   }
 
+  /* ---------- magazijnlijst: wat moet er vandaag en morgen klaarstaan ---------- */
+  /* klussen → per dag het totaal per artikel en per materieelstuk, plus per klus wat erbij hoort.
+     Materiaal staat op de werkopdracht: per dag telt elke werkopdracht één keer mee. */
+  function magazijnLijst(klussen, dagen) {
+    const artNaam = x => (data.artikelen.find(a => a.id === x.artikelId) || {}).naam || x.omschrijving || 'Materiaal';
+    const artEh = x => (data.artikelen.find(a => a.id === x.artikelId) || {}).eenheid || x.eenheid || '';
+    const opNaam = (a, b) => String(a.naam).localeCompare(String(b.naam), 'nl');
+    return dagen.map(datum => {
+      const ks = klussen.filter(k => k.datum === datum).sort((a, b) => a.start - b.start || String(a.klant).localeCompare(String(b.klant), 'nl'));
+      const materiaal = new Map(), materieel = new Map(), gehad = new Set();
+      const perKlus = ks.map(k => {
+        const eigen = gehad.has(k.werkId) ? [] : (k.order.materialen || []).filter(x => +x.aantal > 0 || x.artikelId || x.omschrijving);
+        gehad.add(k.werkId);
+        for (const x of eigen) {
+          const sleutel = x.artikelId || 'vrij:' + String(x.omschrijving || '').toLowerCase();
+          if (!materiaal.has(sleutel)) materiaal.set(sleutel, { naam: artNaam(x), eenheid: artEh(x), aantal: 0 });
+          materiaal.get(sleutel).aantal += +x.aantal || 0;
+        }
+        for (const t of k.materieel) {
+          if (!materieel.has(t.id)) materieel.set(t.id, { naam: t.naam, klussen: [] });
+          materieel.get(t.id).klussen.push(k.klant);
+        }
+        return { klant: k.klant, nummer: k.order.nummer || '', tijd: tijd(((k.start % 24) + 24) % 24), kop: kopVan(k),
+          materieel: k.materieel.map(t => t.naam), materiaal: eigen.map(x => ({ naam: artNaam(x), eenheid: artEh(x), aantal: +x.aantal || 0 })) };
+      }).filter(r => r.materieel.length || r.materiaal.length);
+      return { datum, materiaal: [...materiaal.values()].sort(opNaam), materieel: [...materieel.values()].sort(opNaam), perKlus };
+    });
+  }
+  function magazijnHTML(lijst) {
+    const n = v => String(Math.round(v * 100) / 100).replace('.', ',');
+    const dagHTML = d => `<section class="magdag"><h3>${esc(d.datum === vandaag() ? 'Vandaag' : 'Morgen')} · ${esc(datumKort(d.datum))}</h3>
+      ${!d.materiaal.length && !d.materieel.length ? '<p class="hint">Niets nodig.</p>' : `<div class="magtot">
+        <div><h4>Materiaal</h4>${d.materiaal.length ? `<table class="list"><tbody>${d.materiaal.map(x => `<tr><td>${esc(x.naam)}</td><td class="num r">${n(x.aantal)} ${esc(x.eenheid)}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">Geen materiaal.</p>'}</div>
+        <div><h4>Materieel</h4>${d.materieel.length ? `<table class="list"><tbody>${d.materieel.map(x => `<tr><td>${esc(x.naam)}</td><td class="hint">${esc(x.klussen.join(', '))}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">Geen materieel.</p>'}</div>
+      </div>
+      <h4>Per klus</h4><table class="list"><thead><tr><th>Vertrek</th><th>Klant</th><th>Materieel</th><th>Materiaal</th></tr></thead><tbody>${d.perKlus.map(r => `<tr><td class="num">${esc(r.tijd)}</td><td><b>${esc(r.klant)}</b>${r.nummer ? ` <span class="num">${esc(r.nummer)}</span>` : ''}${r.kop ? `<br><small>${esc(r.kop)}</small>` : ''}</td><td>${r.materieel.map(esc).join('<br>') || '—'}</td><td>${r.materiaal.map(x => `${n(x.aantal)} ${esc(x.eenheid)} ${esc(x.naam)}`).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table>`}
+    </section>`;
+    const v = vestKeuze(), vest = v && v !== 'alle' ? (data.vestigingen.find(x => x.id === v) || {}).naam : '';
+    return `<div class="maglijst" role="dialog" aria-label="Magazijnlijst"><div class="magkop"><h2>Magazijnlijst${vest ? ' · ' + esc(vest) : ''}</h2><div class="row"><button class="btn sm" data-act="magprint">Afdrukken</button><button class="btn ghost sm" data-act="magsluit" aria-label="Sluiten">✕</button></div></div>
+      ${lijst.map(dagHTML).join('')}</div>`;
+  }
+  async function openMagazijn() {
+    const van = vandaag(), tot = addDays(van, 1);
+    try {
+      const orders = await ctx.request('/api/planning/planbord?from=' + van + '&to=' + tot);
+      const v = vestKeuze(), perVest = v && v !== 'alle' && data.vestigingen.some(x => x.id === v);
+      const ks = maakKlussen(orders || []).filter(k => !perVest || !k.order.vestigingId || k.order.vestigingId === v);
+      sluitMagazijn();
+      const laag = document.createElement('div'); laag.className = 'maglaag'; laag.dataset.maglaag = '1';
+      laag.innerHTML = magazijnHTML(magazijnLijst(ks, [van, tot]));
+      ctx.container.appendChild(laag);
+    } catch (reason) { toast('Magazijnlijst laden mislukt: ' + (reason.message || reason), true); }
+  }
+  function sluitMagazijn() { ctx && ctx.container.querySelectorAll('[data-maglaag]').forEach(x => x.remove()); }
+
   const mwNaam = id => (data.mw.find(m => m.id === id) || {}).naam || (data.alleMw || []).find(m => m.id === id)?.naam || mwNamen.get(id) || 'Onbekend';
   const ihNaam = id => (data.ihPool.find(x => x.id === id) || {}).naam || 'Inhuur';
   /* Bediener van een materieelstuk: eigen medewerker (id) of inhuur ('ext:' + id) */
@@ -1332,7 +1387,7 @@
         ${d < vandaag() ? '<span class="pastchip">Verleden · alleen inzien</span>' : ''}
         ${vestKeuzeHTML()}
         <div class="sp"></div>
-        <div class="pacties">${ui.week ? '' : `<button class="btn sm dn-knop" data-act="pbnacht" aria-pressed="${ui.nacht}" title="${ui.nacht ? 'Nachtweergave aan: 12:00 tot 12:00 volgende dag. Klik voor dagweergave.' : 'Nachtweergave: toon 12:00 tot 12:00 volgende dag, zodat een nachtklus één blok is'}">☾<span class="lang"> Nacht</span></button>`}${ui.week ? '<span class="wkmodus">▦ Week</span>' : ''}<details class="menu pbmeer"><summary class="btn sm" title="Meer opties">⋯ Meer</summary><div class="menu-pop">
+        <div class="pacties">${ui.week ? '' : `<button class="btn sm dn-knop" data-act="pbnacht" aria-pressed="${ui.nacht}" title="${ui.nacht ? 'Nachtweergave aan: 12:00 tot 12:00 volgende dag. Klik voor dagweergave.' : 'Nachtweergave: toon 12:00 tot 12:00 volgende dag, zodat een nachtklus één blok is'}">☾<span class="lang"> Nacht</span></button>`}${ui.week ? '<span class="wkmodus">▦ Week</span>' : ''}<button class="btn sm" data-act="magazijn" title="Wat er vandaag en morgen uit het magazijn moet">📦<span class="lang"> Magazijnlijst</span></button><details class="menu pbmeer"><summary class="btn sm" title="Meer opties">⋯ Meer</summary><div class="menu-pop">
           <button disabled title="Nog niet beschikbaar">Zoeken <small>Klant, werkopdracht, medewerker… · nog niet beschikbaar</small></button>
           <div class="menu-sub"><span>Weergave</span>${[['dag', '☀ Dag'], ['nacht', '☾ Nacht'], ['week', '▦ Week']].map(([z, l]) => `<button data-act="pbweergave" data-v="${z}" aria-pressed="${weergave === z}">${l}</button>`).join('')}</div>
           <div class="menu-sub"><span>Hoogte rijen</span>${[[0, 'Ruim'], [1, 'Compact']].map(([z, l]) => `<button data-act="compact" data-v="${z}" aria-pressed="${!!ui.compact === !!z}">${l}</button>`).join('')}</div>
@@ -2201,6 +2256,9 @@
     if (!a) return false;
     if (a === 'dag') { const n = +d.n; zetDatum(addDays(ui.datum, ui.week ? 7 * n : n)); return true; }
     if (a === 'vandaag') { zetDatum(vandaag()); return true; }
+    if (a === 'magazijn') { openMagazijn(); return true; }
+    if (a === 'magsluit') { sluitMagazijn(); return true; }
+    if (a === 'magprint') { try { window.print(); } catch { /* geen printer */ } return true; }
     if (a === 'morgen') { zetDatum(addDays(vandaag(), 1)); return true; }
     if (a === 'wkdag') { ui.week = false; zetDatum(d.d); return true; }
     if (a === 'pbnacht') { ui.nacht = !ui.nacht; render(); return true; }
@@ -2398,6 +2456,7 @@
     });
     document.addEventListener('pointercancel', () => { if (drag && drag.started) eindSleep(null, false); drag = null; });
     document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && ctx.container.querySelector('[data-maglaag]')) { sluitMagazijn(); return; }
       if (e.key === 'Escape') { if (drag && drag.started) eindSleep(null, false); else if (ui.oc) sluitOc(); else if (ui.drawer) closeEditor(); else if (ui.snel) sluitSnel(); else if (ui.max && !(e.target.matches && e.target.matches('input,select,textarea'))) { ui.max = null; render(); } }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && ui.drawer) { e.preventDefault(); toast('Sluit eerst het venster, dan kun je ongedaan maken.', true); }
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-skchip],[data-skzone]') && ctx.container.contains(e.target)) { e.preventDefault(); klik(e.target); }
@@ -2519,6 +2578,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());

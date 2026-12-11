@@ -585,3 +585,19 @@ test('slepen op een klus mag pas als die klus open is gezet, tenzij de instellin
     assert.equal(m.sleepDicht('k1'), false, 'instelling: altijd vrij slepen');
   } finally { m.data.vrijSlepen = oud; }
 });
+
+test('magazijnlijst: per dag materiaal opgeteld (werkopdracht één keer per dag), materieel en per klus', () => {
+  const oudArt = m.data.artikelen;
+  m.data.artikelen = [{ id: 'a1', naam: 'Zand', eenheid: 'm3' }];
+  try {
+    const orderA = { id: 'w1', nummer: 'WO-1', klant: 'Gemeente', klussen: [], materialen: [{ artikelId: 'a1', aantal: 2 }, { omschrijving: 'Kabelgoot', aantal: 3, eenheid: 'st' }] };
+    const orderB = { id: 'w2', nummer: 'WO-2', klant: 'BAM', klussen: [], materialen: [{ artikelId: 'a1', aantal: 1.5 }] };
+    const k = (id, order, datum, start, materieel) => ({ id, werkId: order.id, order, datum, klant: order.klant, start, titel: '', materieel });
+    const ks = [k('k1', orderA, 'D1', 7, [{ id: 't1', naam: 'Trilplaat' }]), k('k2', orderA, 'D1', 9, []), k('k3', orderB, 'D1', 6, [{ id: 't1', naam: 'Trilplaat' }]), k('k4', orderB, 'D2', 6, [])];
+    const lijst = plain(m.magazijnLijst(ks, ['D1', 'D2']));
+    assert.deepEqual(lijst[0].materiaal, [{ naam: 'Kabelgoot', eenheid: 'st', aantal: 3 }, { naam: 'Zand', eenheid: 'm3', aantal: 3.5 }]);
+    assert.deepEqual(lijst[0].materieel, [{ naam: 'Trilplaat', klussen: ['BAM', 'Gemeente'] }]);
+    assert.deepEqual(lijst[0].perKlus.map(r => r.klant), ['BAM', 'Gemeente'], 'k2 heeft niets meer: materiaal telde al bij k1');
+    assert.deepEqual(lijst[1].materiaal, [{ naam: 'Zand', eenheid: 'm3', aantal: 1.5 }]);
+  } finally { m.data.artikelen = oudArt; }
+});

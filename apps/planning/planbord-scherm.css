@@ -807,3 +807,22 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .pi .pizoekrij .pibeschr{font-weight:600}
 #planbord-scherm .pi .pizoekrij .pibeschr.vrij{color:var(--ok)}
 #planbord-scherm .pi .pizoekrij .pibeschr.bezet{color:var(--danger)}
+
+/* Magazijnlijst: overzicht van materiaal en materieel voor vandaag en morgen (afdrukbaar) */
+#planbord-scherm .maglaag{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.35);display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:4vh 12px}
+#planbord-scherm .maglijst{background:var(--surface);color:var(--ink);width:min(960px,100%);padding:16px 20px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+#planbord-scherm .magkop{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:8px}
+#planbord-scherm .magkop h2{margin:0}
+#planbord-scherm .magdag{margin-top:16px;break-inside:avoid-page}
+#planbord-scherm .magdag h3{margin:0 0 8px}
+#planbord-scherm .magdag h4{margin:10px 0 4px;font:700 11px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+#planbord-scherm .magtot{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#planbord-scherm .maglijst td.r{text-align:right;white-space:nowrap}
+@media (max-width:640px){#planbord-scherm .magtot{grid-template-columns:1fr}}
+@media print{
+  body *{visibility:hidden}
+  #planbord-scherm .maglaag,#planbord-scherm .maglaag *{visibility:visible}
+  #planbord-scherm .maglaag{position:absolute;inset:0 auto auto 0;width:100%;background:none;padding:0;overflow:visible}
+  #planbord-scherm .maglijst{box-shadow:none;width:100%;padding:0}
+  #planbord-scherm .magkop .row{display:none}
+}
