@@ -320,7 +320,8 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
     await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
     await using (var command = new NpgsqlCommand("""
-      update inhuurmedewerkers set zzp = @zzp, kvk = @kvk, btw_nummer = @btw, sb_btw = @sb, version = version + 1
+      update inhuurmedewerkers set zzp = @zzp, kvk = @kvk, btw_nummer = @btw, sb_btw = @sb, version = version + 1,
+        contract_type = case when @zzp then 'zzp' when contract_type = 'zzp' then 'extern' else contract_type end
       where id = @id and version = @version
       """, connection, transaction))
     {

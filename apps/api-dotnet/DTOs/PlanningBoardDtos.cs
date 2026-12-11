@@ -66,7 +66,7 @@ public sealed record PlanningBoardCustomerLookupDto(int Id, string Naam);
 /// <param name="TelefoonVanLeverancier">True als <paramref name="Telefoon"/> het algemene nummer van de leverancier is.</param>
 /// <param name="Functies">Namen van de functies (competenties) die de inhuurmedewerker mag uitvoeren.</param>
 public sealed record PlanningBoardSubcontractorLookupDto(Guid Id, string Naam, string? Functie, int LeverancierId, string Leverancier,
-  string? Telefoon, bool TelefoonVanLeverancier, List<string> Functies);
+  string? Telefoon, bool TelefoonVanLeverancier, List<string> Functies, string ContractType);
 public sealed record PlanningBoardSupplierLookupDto(int Id, string Naam);
 public sealed record PlanningBoardReferencesDto(
   List<PlanningBoardCustomerLookupDto> Klanten,

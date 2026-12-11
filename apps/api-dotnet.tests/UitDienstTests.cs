@@ -52,7 +52,7 @@ public sealed class UitDienstTests
           create table leveranciers (id integer primary key, bedrijfsnaam text not null);
           create table inhuurmedewerkers (id uuid primary key, leverancier_id integer not null references leveranciers(id),
             naam text not null, functie text, telefoon text, email text, actief boolean not null default true,
-            uit_dienst_per date, version bigint not null default 1);
+            uit_dienst_per date, contract_type varchar(20) not null default 'extern', version bigint not null default 1);
           insert into leveranciers values (1, 'Partner');
           insert into inhuurmedewerkers (id, leverancier_id, naam, actief, uit_dienst_per, version) values
             ('00000000-0000-0000-0000-000000000001', 1, 'Verlopen', true, current_date - 1, 1),

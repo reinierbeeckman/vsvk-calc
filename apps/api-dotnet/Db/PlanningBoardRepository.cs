@@ -151,7 +151,8 @@ public sealed class PlanningBoardRepository(
         item.Telefoon != null && item.Telefoon.Trim() != "" ? item.Telefoon : item.Leverancier.TelefoonAlgemeen,
         !(item.Telefoon != null && item.Telefoon.Trim() != "") && item.Leverancier.TelefoonAlgemeen != null && item.Leverancier.TelefoonAlgemeen.Trim() != "",
         context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
-          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList(),
+        item.ContractType))
       .ToListAsync(cancellationToken);
     var suppliers = await context.Leveranciers.AsNoTracking().Where(item => item.Aan)
       .OrderBy(item => item.Bedrijfsnaam)

@@ -246,6 +246,7 @@ public sealed class VsvkDbContext : DbContext
     subcontractor.Property(item => item.Email).HasColumnName("email").HasMaxLength(255);
     subcontractor.Property(item => item.Actief).HasColumnName("actief");
     subcontractor.Property(item => item.UitDienstPer).HasColumnName("uit_dienst_per");
+    subcontractor.Property(item => item.ContractType).HasColumnName("contract_type").HasMaxLength(20).IsRequired();
     subcontractor.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
     subcontractor.HasIndex(item => new { item.LeverancierId, item.Naam });
     subcontractor.HasOne(item => item.Leverancier).WithMany().HasForeignKey(item => item.LeverancierId).OnDelete(DeleteBehavior.Restrict);

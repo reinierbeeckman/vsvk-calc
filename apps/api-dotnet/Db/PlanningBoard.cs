@@ -144,6 +144,8 @@ public sealed class Inhuurmedewerker
   public bool Actief { get; set; } = true;
   /// <summary>Vanaf deze datum niet meer inzetbaar; de API zet Actief dan op false (zie Services/Dienstverband).</summary>
   public DateOnly? UitDienstPer { get; set; }
+  /// <summary>'loondienst' (in dienst, staat op het planbord onder Loondienst), 'zzp' of 'extern'. Zie InhuurContract.</summary>
+  public string ContractType { get; set; } = InhuurContract.Extern;
   public long Version { get; set; } = 1;
 }
 

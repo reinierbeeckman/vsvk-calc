@@ -541,6 +541,14 @@ alter table inhuurmedewerkers
 alter table inhuurmedewerkers add column if not exists uit_dienst_per date;
 alter table inhuurmedewerkers drop constraint if exists ck_inhuurmedewerkers_sb_btw;
 alter table inhuurmedewerkers add constraint ck_inhuurmedewerkers_sb_btw check (sb_btw in ('21', 'verlegd', 'geen'));
+-- Contracttype: loondienst (op het planbord bij Loondienst), zzp of extern. Bestaande rijen volgen de zzp-vlag.
+alter table inhuurmedewerkers add column if not exists contract_type varchar(20);
+update inhuurmedewerkers set contract_type = case when zzp then 'zzp' else 'extern' end where contract_type is null;
+alter table inhuurmedewerkers alter column contract_type set default 'extern';
+alter table inhuurmedewerkers alter column contract_type set not null;
+alter table inhuurmedewerkers drop constraint if exists ck_inhuurmedewerkers_contract_type;
+alter table inhuurmedewerkers add constraint ck_inhuurmedewerkers_contract_type
+  check (contract_type in ('loondienst', 'zzp', 'extern'));
 create table if not exists inhuurmedewerker_tarieven (
   inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete cascade,
   functie_id integer not null references functies(id) on delete restrict,
