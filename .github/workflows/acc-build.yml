@@ -15,10 +15,6 @@ permissions:
   contents: read
   packages: write
 
-concurrency:
-  group: acc-build-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   REGISTRY: ghcr.io
   API_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-calc-api
@@ -28,6 +24,10 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Een nieuwe push mag een lopende build afbreken (niet de deploy, zie hieronder).
+    concurrency:
+      group: acc-build-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
 
@@ -84,10 +84,15 @@ jobs:
     needs: build
     runs-on: [self-hosted, acc]
     environment: acc
+    # Nooit een lopende deploy afbreken (dat kan midden in een migratie zijn); een nieuwere wacht erop.
+    concurrency:
+      group: acc-deploy
+      cancel-in-progress: false
     steps:
       - name: Acceptatie bijwerken
         env:
           SHA: ${{ github.sha }}
+          REPO_OWNER: ${{ github.repository_owner }}
           DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
         run: |
           set -eu
@@ -105,8 +110,30 @@ jobs:
           unset GITHUB_REPOSITORY_OWNER
           export IMAGE_TAG="$SHA"
 
+          owner=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          images=$(compose --profile migrate config --images)
+          for image in vsvk-calc-api vsvk-calc-bff vsvk-keycloak; do
+            if ! printf '%s\n' "$images" | grep -Fxq "ghcr.io/$owner/$image:$SHA"; then
+              echo "De Compose-configuratie gebruikt niet de verwachte image voor $image." >&2
+              exit 1
+            fi
+          done
+
           echo "Release: $SHA"
           compose --profile migrate pull api bff keycloak migrate
+
+          # Back-up van beide databases vóór de migratie; de laatste 10 per database blijven bewaard.
+          mkdir -p backups && chmod 700 backups
+          stamp=$(date +%Y%m%d-%H%M%S)
+          for db in postgres keycloak-db; do
+            out="backups/$db-$stamp-${SHA:0:12}.dump"
+            compose exec -T "$db" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$out.tmp"
+            test -s "$out.tmp" || { echo "Back-up van $db is leeg." >&2; exit 1; }
+            mv "$out.tmp" "$out"
+            ls -1t backups/"$db"-*.dump | tail -n +11 | xargs -r rm -f
+          done
+          ls -lh backups | tail -n 4
+
           compose stop bff api
           compose --profile migrate run --rm --no-deps migrate
 
