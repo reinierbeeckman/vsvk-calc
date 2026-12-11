@@ -14,7 +14,7 @@ public sealed partial class TeamRepository
 
   private sealed record EmployeeRow(
     Guid Id, string Naam, string? Functie, string? Vestiging, long Version,
-    List<TeamSkillDto> Skills);
+    List<TeamSkillDto> Skills, string Contract = "intern", bool OpPlanbord = true);
 
   private sealed record EquipmentRow(
     Guid Id, string Naam, string? Code, string? Type, string? Vestiging,
@@ -44,7 +44,7 @@ public sealed partial class TeamRepository
       .OrderBy(item => item.Van).ThenBy(item => item.Id)
       .Select(item => new Afwezigheid
       {
-        Id = item.Id, Soort = item.Soort, MedewerkerId = item.MedewerkerId, MaterieelId = item.MaterieelId,
+        Id = item.Id, Soort = item.Soort, MedewerkerId = item.MedewerkerId ?? item.InhuurmedewerkerId, MaterieelId = item.MaterieelId,
         Type = item.Type, Van = item.Van, Tot = item.Tot, HeleDag = item.HeleDag,
         StartUur = item.StartUur, EindUur = item.EindUur
       }).ToListAsync(cancellationToken);
@@ -79,7 +79,7 @@ public sealed partial class TeamRepository
     DateOnly from, int days, Guid? branchId, DateOnly today, CancellationToken cancellationToken)
   {
     var to = from.AddDays(days - 1);
-    var employees = await LoadEmployeesAsync(branchId, activeOnly: true, cancellationToken);
+    var employees = await LoadEmployeesAsync(branchId, activeOnly: true, cancellationToken, metInhuur: true);
     var equipment = await LoadEquipmentAsync(branchId, cancellationToken);
     var absences = await ListAbsencesAsync(from.AddDays(-1), to, branchId, cancellationToken);
     var assignments = await LoadAssignmentsAsync(from.AddDays(-1), to, branchId, cancellationToken);
@@ -87,8 +87,10 @@ public sealed partial class TeamRepository
     var dates = Enumerable.Range(0, days).Select(offset => from.AddDays(offset)).ToList();
 
     var employeeRows = employees.Select(employee => BuildRosterRow(
-      employee.Id, employee.Naam, employee.Functie, EmployeeSignal(employee.Skills, today, settings.SignaalDagen),
-      "mw", dates, absences, assignments)).ToList();
+      employee.Id, employee.Naam, employee.Contract == "intern" ? employee.Functie
+        : string.Join(" · ", new[] { employee.Functie, employee.Contract == "zzp" ? "zzp" : "loondienst" }.Where(part => !string.IsNullOrWhiteSpace(part))),
+      EmployeeSignal(employee.Skills, today, settings.SignaalDagen),
+      "mw", dates, absences, assignments) with { OpPlanbord = employee.OpPlanbord, Contract = employee.Contract }).ToList();
     var equipmentRows = equipment.Select(item => BuildRosterRow(
       item.Id, item.Naam, item.Type, EquipmentSignal(item.KeuringTot, today, settings.SignaalDagen),
       "mat", dates, absences, assignments)).ToList();
@@ -156,12 +158,12 @@ public sealed partial class TeamRepository
       {
         item.KeycloakSubject, item.EmployeeNumber, item.DisplayName, item.JobTitle, item.PhoneNumber,
         item.EmailAddress, Vestiging = item.Vestiging == null ? null : item.Vestiging.Naam,
-        item.IsActive, item.Version,
+        item.IsActive, item.Version, item.OpPlanbord,
         Skills = item.Skills.OrderBy(skill => skill.Skill.Name)
           .Select(skill => new { skill.Skill.Name, skill.DiplomaOn, skill.ValidUntil }).ToList()
       })
       .SingleOrDefaultAsync(cancellationToken);
-    if (employee is null) return null;
+    if (employee is null) return await GetInhuurCardAsync(employeeId, branchId, today, cancellationToken);
 
     var absences = await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken);
     var employeeAbsences = absences.Where(item => item.Soort == "mw" && item.MedewerkerId == employeeId).ToList();
@@ -181,7 +183,34 @@ public sealed partial class TeamRepository
       CertificateStatus(item.ValidUntil, today, settings.SignaalDagen))).ToList();
     return new(employee.KeycloakSubject, employee.EmployeeNumber, employee.DisplayName, employee.JobTitle,
       employee.PhoneNumber, employee.EmailAddress, employee.Vestiging, employee.IsActive, employee.Version,
-      cards, upcoming, skills);
+      cards, upcoming, skills, employee.OpPlanbord, "intern");
+  }
+
+  /// <summary>Kaart van een medewerker uit inhuurmedewerkers (loondienst buitendienst of zzp); certificaten volgen later.</summary>
+  private async Task<TeamEmployeeCardDto?> GetInhuurCardAsync(
+    Guid id, Guid? branchId, DateOnly today, CancellationToken cancellationToken)
+  {
+    var person = await context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => item.Id == id && (branchId == null || item.VestigingId == null || item.VestigingId == branchId))
+      .Select(item => new
+      {
+        item.Id, item.Naam, item.Functie, item.Telefoon, item.Email, item.Actief, item.Version, item.OpPlanbord, item.ContractType,
+        Vestiging = context.Vestigingen.Where(branch => branch.Id == item.VestigingId).Select(branch => branch.Naam).FirstOrDefault()
+      })
+      .SingleOrDefaultAsync(cancellationToken);
+    if (person is null) return null;
+    var absences = await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken);
+    var assignments = await LoadAssignmentsAsync(today.AddDays(-1), today.AddYears(1), branchId, cancellationToken, id, "mw");
+    var cards = absences.Where(item => item.Soort == "mw" && item.MedewerkerId == id).Select(item => new TeamCardAbsenceDto(
+      item.Id, item.Type, item.Van, item.Tot, item.Opmerking, item.Version,
+      FindImpacts(new Afwezigheid
+      {
+        Soort = item.Soort, MedewerkerId = id, Van = item.Van, Tot = item.Tot,
+        HeleDag = item.HeleDag, StartUur = item.StartUur, EindUur = item.EindUur
+      }, assignments, today).Count)).ToList();
+    return new(person.Id, null, person.Naam, person.Functie, person.Telefoon, person.Email, person.Vestiging,
+      person.Actief, person.Version, cards, UpcomingJobs(assignments, id, "mw", today), [], person.OpPlanbord,
+      person.ContractType == InhuurContract.Zzp ? "zzp" : "loondienst");
   }
 
   public async Task<TeamEquipmentCardDto?> GetEquipmentCardAsync(
@@ -192,7 +221,7 @@ public sealed partial class TeamRepository
         (branchId == null || item.StandplaatsId == null || item.StandplaatsId == branchId))
       .Select(item => new
       {
-        item.Id, item.Kenteken, item.Omschrijving, Type = item.MaterieelGroep == null ? null : item.MaterieelGroep.Omschrijving,
+        item.Id, item.Kenteken, item.Omschrijving, Type = item.MaterieelCategorie == null ? null : item.MaterieelCategorie.Naam,
         item.Serienummer, item.Merk, Vestiging = item.Standplaats == null ? null : item.Standplaats.Naam,
         item.KeuringGeldigTot, item.Version
       })
@@ -218,21 +247,38 @@ public sealed partial class TeamRepository
       equipment.Version, cards, upcoming);
   }
 
+  /// <param name="metInhuur">Ook medewerkers uit inhuurmedewerkers (loondienst en zzp, niet extern). Alleen voor
+  /// overzichten; vervanging zet een inzet op een medewerker uit user_information.</param>
   private async Task<List<EmployeeRow>> LoadEmployeesAsync(
-    Guid? branchId, bool activeOnly, CancellationToken cancellationToken)
+    Guid? branchId, bool activeOnly, CancellationToken cancellationToken, bool metInhuur = false)
   {
     var query = context.UserInformation.AsNoTracking();
     if (activeOnly) query = query.Where(item => item.IsActive);
     if (branchId.HasValue)
       query = query.Where(item => item.VestigingId == null || item.VestigingId == branchId);
-    return await query.OrderBy(item => item.DisplayName)
+    var intern = await query.OrderBy(item => item.DisplayName)
       .Select(item => new EmployeeRow(
         item.KeycloakSubject, item.DisplayName ?? "Onbekende medewerker", item.JobTitle,
         item.Vestiging == null ? null : item.Vestiging.Naam, item.Version,
         item.Skills.OrderBy(skill => skill.Skill.Name)
           .Select(skill => new TeamSkillDto(skill.Skill.Name, skill.DiplomaOn, skill.ValidUntil, ""))
-          .ToList()))
+          .ToList(), "intern", item.OpPlanbord))
       .ToListAsync(cancellationToken);
+    if (!metInhuur) return intern;
+    var vandaag = TeamScheduleRules.NetherlandsToday;
+    var inhuurQuery = context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => item.ContractType == InhuurContract.Loondienst || item.ContractType == InhuurContract.Zzp);
+    if (activeOnly) inhuurQuery = inhuurQuery.Where(item => item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag));
+    if (branchId.HasValue) inhuurQuery = inhuurQuery.Where(item => item.VestigingId == null || item.VestigingId == branchId);
+    var inhuur = await inhuurQuery
+      .Select(item => new EmployeeRow(item.Id, item.Naam, item.Functie,
+        context.Vestigingen.Where(branch => branch.Id == item.VestigingId).Select(branch => branch.Naam).FirstOrDefault(),
+        item.Version, new List<TeamSkillDto>(), item.ContractType == InhuurContract.Zzp ? "zzp" : "loondienst", item.OpPlanbord))
+      .ToListAsync(cancellationToken);
+    // staat iemand ook als medewerker met login (zelfde naam), dan telt alleen die
+    var namen = intern.Select(item => item.Naam.Trim().ToLowerInvariant()).ToHashSet();
+    return intern.Concat(inhuur.Where(item => !(item.Contract == "loondienst" && namen.Contains(item.Naam.Trim().ToLowerInvariant()))))
+      .OrderBy(item => item.Naam, StringComparer.InvariantCultureIgnoreCase).ToList();
   }
 
   private async Task<List<EquipmentRow>> LoadEquipmentAsync(Guid? branchId, CancellationToken cancellationToken)
@@ -240,13 +286,21 @@ public sealed partial class TeamRepository
     var query = context.MaterieelItems.AsNoTracking().Where(item => item.IsActive);
     if (branchId.HasValue)
       query = query.Where(item => item.StandplaatsId == null || item.StandplaatsId == branchId);
-    return await query.OrderBy(item => item.Kenteken).ThenBy(item => item.Omschrijving)
-      .Select(item => new EquipmentRow(item.Id,
-        item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel",
-        item.Kenteken ?? item.Serienummer, item.MaterieelGroep == null ? null : item.MaterieelGroep.Omschrijving,
-        item.Standplaats == null ? null : item.Standplaats.Naam,
-        item.Kenteken, item.Serienummer, item.Merk, item.KeuringGeldigTot, item.Version))
+    var rows = await query.OrderBy(item => item.Kenteken).ThenBy(item => item.Omschrijving)
+      .Select(item => new
+      {
+        item.Id, item.Kenteken, item.Zoeknaam, item.Omschrijving, item.Serienummer, item.Merk, item.KeuringGeldigTot, item.Version,
+        Categorie = item.MaterieelCategorie == null ? null : item.MaterieelCategorie.Naam,
+        Vestiging = item.Standplaats == null ? null : item.Standplaats.Naam
+      })
       .ToListAsync(cancellationToken);
+    return rows.Select(item =>
+    {
+      var label = MaterieelLabel.Van(item.Kenteken, item.Zoeknaam, item.Omschrijving);
+      return new EquipmentRow(item.Id, label.Titel, item.Kenteken ?? item.Serienummer,
+        string.Join(" · ", new[] { label.Detail, item.Categorie }.Where(part => !string.IsNullOrWhiteSpace(part))) is { Length: > 0 } sub ? sub : null,
+        item.Vestiging, item.Kenteken, item.Serienummer, item.Merk, item.KeuringGeldigTot, item.Version);
+    }).ToList();
   }
 
   private async Task<List<TeamAssignment>> LoadAssignmentsAsync(
@@ -267,6 +321,20 @@ public sealed partial class TeamRepository
         item.Klus.Werkopdracht.VestigingId == branchId);
     }
 
+    var inhuurQuery = context.Inzetten.AsNoTracking()
+      .Where(item => item.Actief && item.MedewerkerId == null && item.InhuurmedewerkerId != null && item.Datum >= from && item.Datum <= to);
+    if (resourceKind == "mw") inhuurQuery = inhuurQuery.Where(item => item.InhuurmedewerkerId == resourceId);
+    if (resourceKind == "mat") inhuurQuery = inhuurQuery.Where(item => false);
+    if (branchId.HasValue)
+      inhuurQuery = inhuurQuery.Where(item => item.Klus.Werkopdracht.VestigingId == null || item.Klus.Werkopdracht.VestigingId == branchId);
+    var inhuur = await inhuurQuery.Select(item => new TeamAssignment(
+      "mw", item.InhuurmedewerkerId!.Value, item.KlusId, item.Klus.WerkopdrachtId,
+      item.Klus.Werkopdracht.Version, item.Datum,
+      item.StartTijd ?? item.Klus.StartTijd, item.EindTijd ?? item.Klus.EindTijd,
+      item.Klus.Werkopdracht.Klant.Bedrijfsnaam, item.Klus.Werkopdracht.Nummer,
+      item.Klus.Omschrijving, item.Inhuurmedewerker!.Naam,
+      null, item.Werkbon == null ? null : item.Werkbon.Status))
+      .ToListAsync(cancellationToken);
     var employees = await employeeQuery.Select(item => new TeamAssignment(
       "mw", item.MedewerkerId!.Value, item.KlusId, item.Klus.WerkopdrachtId,
       item.Klus.Werkopdracht.Version, item.Datum,
@@ -283,7 +351,7 @@ public sealed partial class TeamRepository
       item.Materieel.Omschrijving ?? item.Materieel.Zoeknaam ?? item.Materieel.Kenteken ?? "Materieel",
       item.MedewerkerId, null))
       .ToListAsync(cancellationToken);
-    return employees.Concat(materials).ToList();
+    return employees.Concat(inhuur).Concat(materials).ToList();
   }
 
   private static List<TeamJobImpactDto> FindImpacts(

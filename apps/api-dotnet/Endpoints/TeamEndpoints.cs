@@ -141,6 +141,28 @@ public static class TeamEndpoints
     }).WithSummary("Certificaten van een medewerker wijzigen met If-Match")
     .Produces<TeamEmployeeCardDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
+    group.MapPut("/medewerkers/{id:guid}/planbord", async (
+    Guid id, TeamPlanbordRequest request, ClaimsPrincipal user, HttpContext http,
+    TeamRepository repository, CancellationToken cancellationToken) =>
+    {
+    if (VsvkRoles.GetTeamAccess(user, TeamPermission.Afwezigheid) != TeamAccess.Edit &&
+        VsvkRoles.GetTeamAccess(user, TeamPermission.Certificaten) != TeamAccess.Edit) return Results.Forbid();
+    if (request.OpPlanbord is null) return Results.BadRequest("Geef aan of de medewerker op het planbord hoort.");
+    var precondition = ReadIfMatch(http.Request);
+    if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+    var branch = await ResolveBranchAsync(null, user, repository, cancellationToken);
+    if (branch.Denied) return Results.Forbid();
+    var saved = await repository.SetOpPlanbordAsync(id, precondition.Version!.Value, request.OpPlanbord.Value, branch.Id, cancellationToken);
+    if (saved.NotFound) return Results.NotFound();
+    if (saved.Conflict) return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+    var card = await repository.GetEmployeeCardAsync(id, branch.Id, TeamScheduleRules.NetherlandsToday, cancellationToken);
+    if (card is null) return Results.NotFound();
+    http.Response.Headers.ETag = StrongEtag.Format(card.Version);
+    http.Response.Headers.CacheControl = "private, no-store";
+    return Results.Ok(card);
+    }).WithSummary("Niet declarabel (niet op het planbord) zetten met If-Match")
+    .Produces<TeamEmployeeCardDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
+
     group.MapPut("/materieel/{id:guid}", async (
     Guid id, TeamInspectionUpdateRequest request, ClaimsPrincipal user, HttpContext http,
     TeamRepository repository, CancellationToken cancellationToken) =>

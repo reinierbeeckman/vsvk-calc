@@ -10,10 +10,14 @@ public sealed partial class TeamRepository(VsvkDbContext context)
     Guid id, Guid? branchId, CancellationToken cancellationToken) =>
     await AbsenceQuery(branchId).Where(item => item.Id == id)
       .Select(item => new TeamAbsenceDto(
-        item.Id, item.Soort, item.MedewerkerId, item.MaterieelId,
-        item.Soort == "mw" ? item.Medewerker!.DisplayName ?? "Onbekende medewerker"
-          : item.Materieel!.Omschrijving ?? item.Materieel.Zoeknaam ?? item.Materieel.Kenteken ?? "Materieel",
-        item.Soort == "mw" ? item.Medewerker!.JobTitle : item.Materieel!.MaterieelGroep!.Omschrijving,
+        item.Id, item.Soort, item.MedewerkerId ?? item.InhuurmedewerkerId, item.MaterieelId,
+        item.Soort == "mw"
+          ? (item.Medewerker != null ? item.Medewerker.DisplayName ?? "Onbekende medewerker"
+            : item.Inhuurmedewerker != null ? item.Inhuurmedewerker.Naam : "Onbekende medewerker")
+          : item.Materieel!.Kenteken ?? item.Materieel.Zoeknaam ?? item.Materieel.Omschrijving ?? "Materieel",
+        item.Soort == "mw"
+          ? (item.Medewerker != null ? item.Medewerker.JobTitle : item.Inhuurmedewerker != null ? item.Inhuurmedewerker.Functie : null)
+          : item.Materieel!.MaterieelCategorie != null ? item.Materieel.MaterieelCategorie.Naam : item.Materieel.Omschrijving,
         item.Type, item.Van, item.Tot, item.HeleDag, item.StartUur, item.EindUur,
         item.Opmerking, item.Version, item.GemeldOp, item.GemeldDoor,
         item.GewijzigdOp, item.GewijzigdDoor))
@@ -24,10 +28,14 @@ public sealed partial class TeamRepository(VsvkDbContext context)
     await AbsenceQuery(branchId).Where(item => item.Van <= to && item.Tot >= from)
       .OrderBy(item => item.Van).ThenBy(item => item.Id)
       .Select(item => new TeamAbsenceDto(
-        item.Id, item.Soort, item.MedewerkerId, item.MaterieelId,
-        item.Soort == "mw" ? item.Medewerker!.DisplayName ?? "Onbekende medewerker"
-          : item.Materieel!.Omschrijving ?? item.Materieel.Zoeknaam ?? item.Materieel.Kenteken ?? "Materieel",
-        item.Soort == "mw" ? item.Medewerker!.JobTitle : item.Materieel!.MaterieelGroep!.Omschrijving,
+        item.Id, item.Soort, item.MedewerkerId ?? item.InhuurmedewerkerId, item.MaterieelId,
+        item.Soort == "mw"
+          ? (item.Medewerker != null ? item.Medewerker.DisplayName ?? "Onbekende medewerker"
+            : item.Inhuurmedewerker != null ? item.Inhuurmedewerker.Naam : "Onbekende medewerker")
+          : item.Materieel!.Kenteken ?? item.Materieel.Zoeknaam ?? item.Materieel.Omschrijving ?? "Materieel",
+        item.Soort == "mw"
+          ? (item.Medewerker != null ? item.Medewerker.JobTitle : item.Inhuurmedewerker != null ? item.Inhuurmedewerker.Functie : null)
+          : item.Materieel!.MaterieelCategorie != null ? item.Materieel.MaterieelCategorie.Naam : item.Materieel.Omschrijving,
         item.Type, item.Van, item.Tot, item.HeleDag, item.StartUur, item.EindUur,
         item.Opmerking, item.Version, item.GemeldOp, item.GemeldDoor,
         item.GewijzigdOp, item.GewijzigdDoor))
@@ -40,9 +48,10 @@ public sealed partial class TeamRepository(VsvkDbContext context)
       return new(null, false, true);
 
     var now = DateTimeOffset.UtcNow;
+    var (medewerkerId, inhuurmedewerkerId) = await WieAsync(request, cancellationToken);
     var absence = new Afwezigheid
     {
-      Id = Guid.NewGuid(), Soort = request.Soort!, MedewerkerId = request.MedewerkerId,
+      Id = Guid.NewGuid(), Soort = request.Soort!, MedewerkerId = medewerkerId, InhuurmedewerkerId = inhuurmedewerkerId,
       MaterieelId = request.MaterieelId, Type = request.Type!, Van = request.Van!.Value,
       Tot = request.Tot ?? request.Van!.Value, HeleDag = request.HeleDag,
       StartUur = request.HeleDag ? null : request.StartUur,
@@ -71,11 +80,13 @@ public sealed partial class TeamRepository(VsvkDbContext context)
 
     var oldState = Snapshot(current);
     var now = DateTimeOffset.UtcNow;
+    var (medewerkerId, inhuurmedewerkerId) = await WieAsync(request, cancellationToken);
     await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
     var updated = await AbsenceQuery(branchId).Where(item => item.Id == id && item.Version == version)
       .ExecuteUpdateAsync(setters => setters
         .SetProperty(item => item.Soort, request.Soort!)
-        .SetProperty(item => item.MedewerkerId, request.MedewerkerId)
+        .SetProperty(item => item.MedewerkerId, medewerkerId)
+        .SetProperty(item => item.InhuurmedewerkerId, inhuurmedewerkerId)
         .SetProperty(item => item.MaterieelId, request.MaterieelId)
         .SetProperty(item => item.Type, request.Type!)
         .SetProperty(item => item.Van, request.Van!.Value)
@@ -178,7 +189,7 @@ public sealed partial class TeamRepository(VsvkDbContext context)
       splitId = Guid.NewGuid();
       var split = new Afwezigheid
       {
-        Id = splitId.Value, Soort = current.Soort, MedewerkerId = current.MedewerkerId,
+        Id = splitId.Value, Soort = current.Soort, MedewerkerId = current.MedewerkerId, InhuurmedewerkerId = current.InhuurmedewerkerId,
         MaterieelId = current.MaterieelId, Type = current.Type, Van = date.AddDays(1), Tot = current.Tot,
         HeleDag = current.HeleDag, StartUur = current.StartUur, EindUur = current.EindUur,
         Opmerking = current.Opmerking, Version = 1, GemeldOp = current.GemeldOp,
@@ -336,7 +347,41 @@ public sealed partial class TeamRepository(VsvkDbContext context)
     if (branchId is null) return query;
     return query.Where(item => item.MedewerkerId != null
       ? item.Medewerker!.VestigingId == null || item.Medewerker.VestigingId == branchId
-      : item.Materieel!.StandplaatsId == null || item.Materieel.StandplaatsId == branchId);
+      : item.InhuurmedewerkerId != null
+        ? item.Inhuurmedewerker!.VestigingId == null || item.Inhuurmedewerker.VestigingId == branchId
+        : item.Materieel!.StandplaatsId == null || item.Materieel.StandplaatsId == branchId);
+  }
+
+  /// <summary>Id van een afwezige medewerker: uit user_information of anders uit inhuurmedewerkers.</summary>
+  private async Task<(Guid? MedewerkerId, Guid? InhuurmedewerkerId)> WieAsync(TeamAbsenceRequest request, CancellationToken cancellationToken)
+  {
+    if (request.Soort != "mw" || request.MedewerkerId is not { } id) return (null, null);
+    return await context.UserInformation.AsNoTracking().AnyAsync(item => item.KeycloakSubject == id, cancellationToken)
+      ? (id, null) : (null, id);
+  }
+
+  /// <summary>Niet declarabel = niet op het planbord. Voor een medewerker uit user_information of inhuurmedewerkers.</summary>
+  public async Task<TeamMutationResult> SetOpPlanbordAsync(Guid id, long version, bool opPlanbord, Guid? branchId,
+    CancellationToken cancellationToken)
+  {
+    if (await context.UserInformation.AsNoTracking().AnyAsync(item => item.KeycloakSubject == id &&
+        (branchId == null || item.VestigingId == null || item.VestigingId == branchId), cancellationToken))
+    {
+      var updated = await context.UserInformation.Where(item => item.KeycloakSubject == id && item.Version == version)
+        .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.OpPlanbord, opPlanbord)
+          .SetProperty(item => item.Version, item => item.Version + 1)
+          .SetProperty(item => item.UpdatedAt, DateTimeOffset.UtcNow), cancellationToken);
+      return updated == 0 ? new(true, false, null) : new(false, false, version + 1);
+    }
+    if (await context.Inhuurmedewerkers.AsNoTracking().AnyAsync(item => item.Id == id &&
+        (branchId == null || item.VestigingId == null || item.VestigingId == branchId), cancellationToken))
+    {
+      var updated = await context.Inhuurmedewerkers.Where(item => item.Id == id && item.Version == version)
+        .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.OpPlanbord, opPlanbord)
+          .SetProperty(item => item.Version, item => item.Version + 1), cancellationToken);
+      return updated == 0 ? new(true, false, null) : new(false, false, version + 1);
+    }
+    return new(false, true, null);
   }
 
   private async Task<bool> ResourceExistsAsync(
@@ -346,7 +391,10 @@ public sealed partial class TeamRepository(VsvkDbContext context)
     {
       return await context.UserInformation.AsNoTracking().AnyAsync(item =>
         item.KeycloakSubject == request.MedewerkerId && item.IsActive &&
-        (branchId == null || item.VestigingId == null || item.VestigingId == branchId), cancellationToken);
+        (branchId == null || item.VestigingId == null || item.VestigingId == branchId), cancellationToken)
+        || await context.Inhuurmedewerkers.AsNoTracking().AnyAsync(item =>
+          item.Id == request.MedewerkerId && item.Actief &&
+          (branchId == null || item.VestigingId == null || item.VestigingId == branchId), cancellationToken);
     }
 
     if (request.Soort == "mat" && request.MaterieelId.HasValue && request.MedewerkerId is null)
@@ -360,7 +408,7 @@ public sealed partial class TeamRepository(VsvkDbContext context)
   }
 
   private static string Snapshot(Afwezigheid item) => string.Join('|',
-    item.Soort, item.MedewerkerId, item.MaterieelId, item.Type, item.Van.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+    item.Soort, item.MedewerkerId ?? item.InhuurmedewerkerId, item.MaterieelId, item.Type, item.Van.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
     item.Tot.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), item.HeleDag,
     item.StartUur?.ToString(CultureInfo.InvariantCulture), item.EindUur?.ToString(CultureInfo.InvariantCulture),
     item.Opmerking);

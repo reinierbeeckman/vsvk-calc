@@ -33,9 +33,10 @@ public sealed record TeamRosterAbsenceCellDto(Guid Id, string Type, string Kort,
 public sealed record TeamRosterCellDto(
   TeamRosterAbsenceCellDto? Afwezigheid, bool Dag, bool Nacht, bool Botsing, List<string> Tooltip);
 public sealed record TeamRosterSignalDto(string St, string Tekst);
+/// <summary>Rij in het rooster. Contract: intern (user_information), loondienst of zzp (inhuurmedewerkers); OpPlanbord false = niet declarabel.</summary>
 public sealed record TeamRosterRowDto(
   Guid Id, string Naam, string? Sub, TeamRosterSignalDto? Signaal,
-  Dictionary<string, TeamRosterCellDto> Cellen);
+  Dictionary<string, TeamRosterCellDto> Cellen, bool OpPlanbord = true, string? Contract = null);
 public sealed record TeamRosterDto(
   List<TeamRosterDayDto> Dagen, List<TeamRosterRowDto> Medewerkers, List<TeamRosterRowDto> Materieel);
 
@@ -59,7 +60,7 @@ public sealed record TeamUpcomingJobDto(
 public sealed record TeamEmployeeCardDto(
   Guid Id, string? Personeelsnummer, string? Naam, string? Functie, string? Telefoon,
   string? Email, string? Vestiging, bool Actief, long Version, List<TeamCardAbsenceDto> Afwezigheden,
-  List<TeamUpcomingJobDto> KomendeKlussen, List<TeamSkillDto> Skills);
+  List<TeamUpcomingJobDto> KomendeKlussen, List<TeamSkillDto> Skills, bool OpPlanbord = true, string? Contract = null);
 public sealed record TeamSkillDto(string Naam, DateOnly? DiplomaOp, DateOnly? GeldigTot, string Status);
 public sealed record TeamEquipmentCardDto(
   Guid Id, string? Code, string? Omschrijving, string? Type, string? Kenteken, string? Serienummer,
@@ -67,6 +68,8 @@ public sealed record TeamEquipmentCardDto(
   List<TeamCardAbsenceDto> Afwezigheden, List<TeamUpcomingJobDto> KomendeKlussen);
 
 public sealed record TeamSignaalDagenRequest(int Waarde);
+/// <summary>Niet declarabel = niet op het planbord (op_planbord = false).</summary>
+public sealed record TeamPlanbordRequest(bool? OpPlanbord);
 public sealed record TeamSignaalDagenDto(int Waarde, long Version);
 public sealed record TeamSkillWriteDto(string Skill, bool Heeft, DateOnly? GeldigTot);
 public sealed record TeamInspectionUpdateRequest(DateOnly? KeuringTot);

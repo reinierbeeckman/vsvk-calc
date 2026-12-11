@@ -624,6 +624,9 @@ public sealed class VsvkDbContext : DbContext
     absence.Property(item => item.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
     absence.Property(item => item.Soort).HasColumnName("soort").HasMaxLength(3).IsRequired();
     absence.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    absence.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
+    absence.HasOne(item => item.Inhuurmedewerker).WithMany().HasForeignKey(item => item.InhuurmedewerkerId)
+      .OnDelete(DeleteBehavior.Cascade);
     absence.Property(item => item.MaterieelId).HasColumnName("materieel_id");
     absence.Property(item => item.Type).HasColumnName("type").HasMaxLength(30).IsRequired();
     absence.Property(item => item.Van).HasColumnName("van").HasColumnType("date");

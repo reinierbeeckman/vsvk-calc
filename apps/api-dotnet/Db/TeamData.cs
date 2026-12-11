@@ -6,6 +6,9 @@ public sealed class Afwezigheid
   public string Soort { get; set; } = "";
   public Guid? MedewerkerId { get; set; }
   public UserInformation? Medewerker { get; set; }
+  /// <summary>Afwezige medewerker uit inhuurmedewerkers (loondienst buitendienst of zzp); nooit samen met MedewerkerId.</summary>
+  public Guid? InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public Guid? MaterieelId { get; set; }
   public Materieel? Materieel { get; set; }
   public string Type { get; set; } = "";

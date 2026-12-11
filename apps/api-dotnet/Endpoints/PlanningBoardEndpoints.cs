@@ -105,10 +105,10 @@ public static class PlanningBoardEndpoints
     {
       if (to < from || to.DayNumber - from.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
       var absences = await db.Afwezigheden.AsNoTracking()
-        .Where(item => item.Van <= to && item.Tot >= from && (item.MedewerkerId != null || item.MaterieelId != null))
+        .Where(item => item.Van <= to && item.Tot >= from && (item.MedewerkerId != null || item.InhuurmedewerkerId != null || item.MaterieelId != null))
         .OrderBy(item => item.Van)
         .Select(item => new PlanningBoardAbsenceDto(item.Id, item.MaterieelId != null ? "mat" : "mw",
-          item.MaterieelId ?? item.MedewerkerId!.Value, item.Type, item.Van, item.Tot, item.HeleDag,
+          item.MaterieelId ?? item.MedewerkerId ?? item.InhuurmedewerkerId!.Value, item.Type, item.Van, item.Tot, item.HeleDag,
           item.StartUur, item.EindUur, item.Opmerking))
         .ToListAsync(cancellationToken);
       var equipment = await db.MaterieelItems.AsNoTracking().Where(item => item.IsActive)

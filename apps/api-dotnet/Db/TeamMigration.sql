@@ -93,3 +93,18 @@ create table if not exists team_audit_events (
 
 create index if not exists ix_team_audit_events_entity
   on team_audit_events (entity_type, entity_id, occurred_at desc);
+
+-- Afwezigheid ook voor medewerkers uit inhuurmedewerkers (buitendienst in loondienst en zzp'ers): soort 'mw' met
+-- óf medewerker_id (user_information) óf inhuurmedewerker_id.
+do $$
+begin
+  if to_regclass('inhuurmedewerkers') is not null then
+    alter table afwezigheden add column if not exists inhuurmedewerker_id uuid null references inhuurmedewerkers(id) on delete cascade;
+    alter table afwezigheden drop constraint if exists ck_afwezigheden_resource;
+    alter table afwezigheden add constraint ck_afwezigheden_resource check (
+      (soort = 'mw' and materieel_id is null and ((medewerker_id is not null) <> (inhuurmedewerker_id is not null))) or
+      (soort = 'mat' and medewerker_id is null and inhuurmedewerker_id is null and materieel_id is not null));
+    create index if not exists ix_afwezigheden_inhuur_period on afwezigheden(inhuurmedewerker_id, van, tot)
+      where inhuurmedewerker_id is not null;
+  end if;
+end $$;
