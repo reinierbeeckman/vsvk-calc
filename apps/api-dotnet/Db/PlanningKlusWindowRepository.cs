@@ -486,7 +486,7 @@ public sealed class PlanningKlusWindowRepository(
     return await context.Inhuurmedewerkers.AsNoTracking()
       .OrderBy(item => item.Naam)
       .Select(item => new ExternalRow(item.Id, item.Naam, item.Leverancier.Bedrijfsnaam,
-        item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag),
+        item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag),
         context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
           .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
       .ToListAsync(cancellationToken);
@@ -498,7 +498,7 @@ public sealed class PlanningKlusWindowRepository(
       .Select(item => new EmployeeRow(
         item.KeycloakSubject, item.DisplayName ?? "Onbekende medewerker", item.JobTitle,
         item.VestigingId, item.Vestiging == null ? null : item.Vestiging.Naam,
-        item.IsActive,
+        item.IsActive && item.OpPlanbord,
         item.Skills.Select(skill => new SkillRow(skill.Skill.Name, skill.ValidUntil)).ToList()))
       .ToListAsync(cancellationToken);
 

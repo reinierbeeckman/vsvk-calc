@@ -181,26 +181,35 @@
     item.inhuurmedewerkerId = isExt(v) ? String(v).slice(4) : null;
   }
   const bedienerVan = item => item.medewerkerId || (item.inhuurmedewerkerId ? 'ext:' + item.inhuurmedewerkerId : '');
-  /* Mensenlijst. Loondienst = eigen medewerkers (user_information) plus inhuurmedewerkers met contract_type 'loondienst';
-     Inhuur = de overige inhuurmedewerkers (zzp en extern); Alles = beide. 'intern' is de oude bewaarde keuze voor loondienst.
-     intern = medewerkers, extern = de inhuurmedewerkers die in deze keuze vallen (ook die in loondienst). */
-  const mensenKeuze = soort => soort === 'intern' ? 'loondienst' : ['loondienst', 'extern'].includes(soort) ? soort : 'alles';
-  const isLoondienst = x => !!x && x.contract === 'loondienst';
+  /* Mensenlijst op het planbord. Keuzes:
+     - planbaar (standaard): loondienst + zzp, daarmee wordt gepland;
+     - loondienst: eigen medewerkers (user_information) plus inhuurmedewerkers met contract_type 'loondienst';
+     - zzp: inhuurmedewerkers met contract_type 'zzp';
+     - extern: externe inhuur (bureaus), apart omdat die niet in de dagelijkse planning horen.
+     Oude bewaarde keuzes: 'intern' = loondienst, 'alles' en onbekend = planbaar.
+     Staat iemand zowel bij de medewerkers als als loondienst-inhuur (zelfde naam), dan telt alleen de medewerker.
+     intern = medewerkers, extern = de inhuurmedewerkers die in deze keuze vallen. */
+  const MENS_KEUZES = [['planbaar', 'Loondienst + ZZP'], ['loondienst', 'Loondienst'], ['zzp', 'ZZP'], ['extern', 'Extern inhuur']];
+  const mensenKeuze = soort => soort === 'intern' ? 'loondienst' : MENS_KEUZES.some(([k]) => k === soort) ? soort : 'planbaar';
+  const contractVan = x => !x ? 'extern' : x.contract === 'loondienst' || x.contract === 'zzp' ? x.contract : 'extern';
+  const isLoondienst = x => contractVan(x) === 'loondienst';
+  const naamSleutel = x => String((x && x.naam) || '').trim().toLocaleLowerCase('nl');
   function mensenPool(soort, mw, inhuur) {
-    const keuze = mensenKeuze(soort), ih = inhuur || [];
+    const keuze = mensenKeuze(soort), mws = (mw || []).slice().sort(byName), namen = new Set(mws.map(naamSleutel));
+    const wil = { planbaar: ['loondienst', 'zzp'], loondienst: ['loondienst'], zzp: ['zzp'], extern: ['extern'] }[keuze];
     return {
-      intern: keuze === 'extern' ? [] : (mw || []).slice().sort(byName),
-      extern: ih.filter(x => keuze === 'alles' || (keuze === 'loondienst') === isLoondienst(x)).sort(byName)
+      intern: keuze === 'planbaar' || keuze === 'loondienst' ? mws : [],
+      extern: (inhuur || []).filter(x => wil.includes(contractVan(x)) && !(isLoondienst(x) && namen.has(naamSleutel(x)))).sort(byName)
     };
   }
-  /* Volgorde op het bord en in de lijst: eerst loondienst (medewerkers en inhuur in loondienst door elkaar, op naam),
-     daarna de overige inhuur op naam. */
+  /* Volgorde: eerst loondienst (medewerkers en inhuur in loondienst door elkaar, op naam), dan zzp, dan extern; elk op naam. */
   function mensenVolgorde(mw, inhuur) {
-    const loon = [...(mw || []).map(x => ({ soort: 'mw', x })), ...(inhuur || []).filter(isLoondienst).map(x => ({ soort: 'ih', x }))];
-    const rest = (inhuur || []).filter(x => !isLoondienst(x)).map(x => ({ soort: 'ih', x }));
-    const opNaam = (a, b) => byName(a.x, b.x);
-    return [...loon.sort(opNaam), ...rest.sort(opNaam)];
+    const opNaam = (a, b) => byName(a.x, b.x), ih = inhuur || [];
+    const loon = [...(mw || []).map(x => ({ soort: 'mw', x })), ...ih.filter(isLoondienst).map(x => ({ soort: 'ih', x }))].sort(opNaam);
+    const groep = c => ih.filter(x => contractVan(x) === c).map(x => ({ soort: 'ih', x })).sort(opNaam);
+    return [...loon, ...groep('zzp'), ...groep('extern')];
   }
+  const ihCode = x => isLoondienst(x) ? '' : contractVan(x) === 'zzp' ? 'ZZP' : 'INH';
   /* Inhuurregels op het bord: de actieve inhuurlijst plus wie al op een klus staat (ook als die niet meer actief is) */
   function inhuurRijen(ihPool, klussen) {
     const map = new Map((ihPool || []).map(x => [x.id, x]));
@@ -501,7 +510,7 @@
         ctx.request('/api/planning/tarieven').catch(() => null),
         ctx.request('/api/planning/planbord/referenties').catch(() => null)
       ]);
-      data.ihPool = ((bord && bord.inhuurmedewerkers) || []).map(x => ({ id: x.id, naam: x.naam || 'Inhuur', functie: x.functie || '', lev: x.leverancier || '', contract: x.contractType || 'extern',
+      data.ihZicht = data.ihPool = ((bord && bord.inhuurmedewerkers) || []).map(x => ({ id: x.id, naam: x.naam || 'Inhuur', functie: x.functie || '', lev: x.leverancier || '', contract: x.contractType || 'extern', vestigingId: x.vestigingId || null,
         telefoon: x.telefoon || null, telLev: !!x.telefoonVanLeverancier, functies: x.functies || [] })).sort(byName);
       // functies uit Lijsten › Arbeid (actief); zonder rechten daarop de functies uit de referenties
       data.arbeid = [...new Set((arbeid ? arbeid.filter(t => t.actief !== false).map(t => t.functie) : (form.functies || [])).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'nl'));
@@ -509,7 +518,7 @@
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
       data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', zoeknaam: m.zoeknaam || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
-      data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
+      data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false && m.opPlanbord !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
   }
@@ -550,7 +559,7 @@
     const v = vestKeuze();
     // een andere vestiging dan de eigen (of alle vestigingen) is alleen te bekijken
     if (ctx) { if (ctx.basisEdit === undefined) ctx.basisEdit = ctx.canEdit; ctx.canEdit = ctx.basisEdit && (!data.mijnVest || v === data.mijnVest); ctx.andereVest = !!data.mijnVest && v !== data.mijnVest; }
-    if (v === 'alle' || !data.vestigingen.some(x => x.id === v)) { data.klussen = data.alleKlussen; data.mw = data.alleMw; data.mat = data.alleMat; data.voorraad = data.alleVoorraad; return; }
+    if (v === 'alle' || !data.vestigingen.some(x => x.id === v)) { data.klussen = data.alleKlussen; data.mw = data.alleMw; data.ihZicht = data.ihPool; data.mat = data.alleMat; data.voorraad = data.alleVoorraad; return; }
     data.voorraad = data.alleVoorraad.filter(o => !o.vestigingId || o.vestigingId === v);
     const naam = String((data.vestigingen.find(x => x.id === v) || {}).naam || '').trim().toLowerCase();
     // werkopdrachten zonder vestiging horen nergens bij: die zijn op elke vestiging te zien
@@ -561,6 +570,9 @@
     const mwOpKlus = new Set(data.klussen.flatMap(k => (k.job.inzetten || []).map(i => i.medewerkerId).filter(Boolean)));
     const matOpKlus = new Set(data.klussen.flatMap(k => (k.job.materieelInzetten || []).map(i => i.materieelId).filter(Boolean)));
     data.mw = data.alleMw.filter(m => String(m.vestiging || '').trim().toLowerCase() === naam || mwOpKlus.has(m.id));
+    // inhuur zonder vestiging is overal te zien; wie op een klus van deze vestiging staat ook
+    const ihOpKlus = new Set(data.klussen.flatMap(k => (k.job.inzetten || []).map(i => i.inhuurmedewerkerId).filter(Boolean)));
+    data.ihZicht = data.ihPool.filter(x => !x.vestigingId || x.vestigingId === v || ihOpKlus.has(x.id));
     data.mat = data.alleMat.filter(t => t.standplaatsId === v || matOpKlus.has(t.id));
   }
   function vestKeuzeHTML() {
@@ -961,7 +973,7 @@
       (v.nodig ? `<span class="${v.open || v.extra ? 'need' : 'needok'}" title="${v.extra ? 'Meer mensen dan gevraagd' : 'Mensen gepland / nodig'}">P ${v.gepland}/${v.nodig}</span>` : '') +
       (v.nodigMat ? `<span class="${v.openMat || v.extraMat ? 'need' : 'needok'}" title="${v.extraMat ? 'Meer materieel dan gevraagd' : 'Materieel gepland / nodig'}">M ${v.geplandMat}/${v.nodigMat}</span>` : '');
     const geldig = (cMw && mwId !== '_none' && k.medewerkers.includes(mwId)) || matBad;
-    return `<div class="blok ${kst !== 'gepland' ? kst : ''} ${opt ? 'optie' : ''} ${opt && wOpt ? 'optieoud' : ''} ${k._vervolg ? 'vervolg' : ''} ${geldig ? 'conflict' : ''} ${ui.sel === k.id ? 'sel' : ''}" data-drag="blok" data-id="${esc(k.id)}" data-mw="${esc(mwId)}" style="--kc:${esc(k.kleur)};left:${s0 * HW() + 1}px;width:${w * HW() - 3}px;top:${4 + lane * LN()}px" title="${esc((k.order.nummer ? k.order.nummer + ' · ' : '') + k.klant + ' — ' + k.titel + (collegas.length ? ' · met ' + collegas.map(mwNaam).join(', ') : '') + ' · vertrek ' + tijdD(k.start) + ', op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ', terug ' + tijdD(k.start + k.duur))}">
+    return `<div class="blok ${kst !== 'gepland' ? kst : ''} ${opt ? 'optie' : ''} ${opt && wOpt ? 'optieoud' : ''} ${k._vervolg ? 'vervolg' : ''} ${geldig ? 'conflict' : ''} ${ui.sel === k.id ? 'sel' : ''}" data-drag="blok" data-id="${esc(k.id)}" data-mw="${esc(mwId)}" style="--kc:${esc(k.kleur)};left:${s0 * HW() + 1}px;width:${w * HW() - 3}px;top:${4 + lane * LN()}px" aria-label="${esc((k.order.nummer ? k.order.nummer + ' · ' : '') + k.klant + ' — ' + k.titel + (collegas.length ? ' · met ' + collegas.map(mwNaam).join(', ') : '') + ' · vertrek ' + tijdD(k.start) + ', op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ', terug ' + tijdD(k.start + k.duur))}">
       <b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
       <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}${arceerHTML(k, s0, w)}${rzHTML(k, mwId)}</div>`;
   }
@@ -985,24 +997,24 @@
     const q = ui.q.trim().toLowerCase(), d = ui.datum, ks = dagKlussen(d), match = s => !q || s.toLowerCase().includes(q);
     let items = '';
     if (ui.pool === 'medewerkers') {
-      const pool = mensenPool(ui.mensen, data.mw, data.ihPool);
+      const pool = mensenPool(ui.mensen, data.mw, data.ihZicht);
       const mwItem = m => {
         const st = mwStand(m, d), af = afwOp(m.id, d)[0], cs = certSig(m, d);
-        return `<div class="pi pimw ${st.u ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mw" data-id="${esc(m.id)}"><b>${cs ? `<i class="sig ${cs.st}" title="${esc(cs.txt)}"></i>` : ''}${esc(m.naam)}</b><small class="load ${st.cls}" title="${esc(st.txt)}">${esc(st.txt)}</small></div>`;
+        return `<div class="pi pimw ${st.u ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mw" data-id="${esc(m.id)}"><b>${cs ? `<i class="sig ${cs.st}" aria-label="${esc(cs.txt)}"></i>` : ''}${esc(m.naam)}</b><small class="load ${st.cls}">${esc(st.txt)}</small></div>`;
       };
       const ihItem = x => {
         const op = ks.filter(k => k.inhuur.some(i => i.id === x.id));
         const txt = op.length ? 'Gepland: ' + op.map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
-        return `<div class="pi pih ${op.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}"><b>${isLoondienst(x) ? '' : '<span class="ihcode">INH</span> '}${esc(x.naam)}</b><small class="load ${op.length ? 'st-gepland' : 'st-besch'}">${esc([x.lev, txt].filter(Boolean).join(' · '))}</small></div>`;
+        return `<div class="pi pih ${op.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}"><b>${ihCode(x) ? `<span class="ihcode">${ihCode(x)}</span> ` : ''}${esc(x.naam)}</b><small class="load ${op.length ? 'st-gepland' : 'st-besch'}">${esc([x.lev, txt].filter(Boolean).join(' · '))}</small></div>`;
       };
       const mwZ = pool.intern.filter(m => match([m.naam, m.functie, ...(m.skills || []).map(x => x.naam)].join(' ')));
-      const ihZ = pool.extern.filter(x => match([x.naam, x.functie, x.lev, isLoondienst(x) ? 'loondienst' : 'inhuur extern'].join(' ')));
-      let eersteInhuur = true;
+      const ihZ = pool.extern.filter(x => match([x.naam, x.functie, x.lev, contractVan(x), contractVan(x) === 'extern' ? 'inhuur' : ''].join(' ')));
+      let vorige = null;
       items = mensenVolgorde(mwZ, ihZ).map(({ soort, x }) => {
-        if (soort === 'mw') return mwItem(x);
-        const kop = !isLoondienst(x) && eersteInhuur && (mwZ.length || ihZ.some(isLoondienst)) ? '<div class="pool-sub">Inhuur</div>' : '';
-        if (!isLoondienst(x)) eersteInhuur = false;
-        return kop + ihItem(x);
+        const groep = soort === 'mw' ? 'loondienst' : contractVan(x);
+        const kop = vorige && groep !== vorige ? `<div class="pool-sub">${groep === 'zzp' ? 'ZZP' : 'Extern inhuur'}</div>` : '';
+        vorige = groep;
+        return kop + (soort === 'mw' ? mwItem(x) : ihItem(x));
       }).join('');
     } else if (ui.pool === 'materiaal') {
       const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
@@ -1043,17 +1055,17 @@
       items = data.mat.filter(t => match([t.naam, t.type, t.zoeknaam, (data.matInfo.get(t.id) || {}).kenteken].join(' '))).sort((a, b) => afd(a.id) - afd(b.id) || byName(a, b)).map(t => {
         const used = ks.filter(k => k.materieel.some(x => x.id === t.id)), st = matStand(t, d), af = afwOp(t.id, d)[0], ks2 = keurSig(t, d);
         const kaart = matKaart(t, st), uitleg = [kaart.vrij ? 'Beschikbaar' : st.txt, matCat(t)].filter(Boolean).join(' · ');
-        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}" title="${esc(uitleg)}"><b>${ks2 ? `<i class="sig ${ks2.st}" title="${esc(ks2.txt)}"></i>` : ''}${esc(kaart.titel)}</b><small class="pizoekrij">${kaart.zoek ? `<span class="pizoek">${esc(kaart.zoek)}</span> - ` : ''}<span class="pibeschr ${kaart.vrij ? 'vrij' : 'bezet'}">${esc(kaart.beschr || matCat(t) || '')}</span></small></div>`;
+        return `<div class="pi pimat ${used.length ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mat" data-id="${esc(t.id)}" aria-label="${esc(uitleg)}"><b>${ks2 ? `<i class="sig ${ks2.st}" aria-label="${esc(ks2.txt)}"></i>` : ''}${esc(kaart.titel)}</b><small class="pizoekrij">${kaart.zoek ? `<span class="pizoek">${esc(kaart.zoek)}</span> - ` : ''}<span class="pibeschr ${kaart.vrij ? 'vrij' : 'bezet'}">${esc(kaart.beschr || matCat(t) || '')}</span></small></div>`;
       }).join('');
     }
     const lbl = {
-      medewerkers: 'Sleep op een klus om toe te voegen; kies met de keuzelijst boven de lijst loondienst, inhuur of alles. Sleep een blok terug naar deze lijst om iemand van de klus te halen. Grijs = al ingepland.',
+      medewerkers: 'Sleep op een klus om toe te voegen; kies met de keuzelijst boven de lijst loondienst, zzp, beide of extern inhuur. Sleep een blok terug naar deze lijst om iemand van de klus te halen. Grijs = al ingepland.',
       materieel: 'Sleep materieel op een klus.', voorraad: 'Werkopdrachten zonder datum. Sleep er een op een uur in het bord: hij wordt op deze dag en dat tijdstip ingepland.', materiaal: 'Bovenaan wat er op deze dag nodig is. Sleep een materiaal op een klus om het toe te voegen.',
       ploegen: 'Sleep een ploeg op een klus: iedereen en het materieel komen er in één keer op. Sleep namen of materieel uit het planbord op een ploeg om hem samen te stellen.'
     }[ui.pool];
     const tab = ([k, l, n]) => `<button role="tab" data-pool="${k}" aria-selected="${ui.pool === k}">${l}<span class="pn">${n}</span></button>`;
-    const mensN = (p => p.intern.length + p.extern.length)(mensenPool(ui.mensen, data.mw, data.ihPool));
-    const soortKeuze = ui.pool !== 'medewerkers' ? '' : `<select id="poolsoort" aria-label="Toon medewerkers">${[['alles', 'Alles'], ['loondienst', 'Loondienst'], ['extern', 'Inhuur']].map(([v, l]) => `<option value="${v}" ${mensenKeuze(ui.mensen) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const mensN = (p => p.intern.length + p.extern.length)(mensenPool(ui.mensen, data.mw, data.ihZicht));
+    const soortKeuze = ui.pool !== 'medewerkers' ? '' : `<select id="poolsoort" aria-label="Toon medewerkers">${MENS_KEUZES.map(([v, l]) => `<option value="${v}" ${mensenKeuze(ui.mensen) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const tabs = [['medewerkers', 'Mensen', mensN], ['materieel', 'Materieel', data.mat.length], ['materiaal', 'Materiaal', data.artikelen.length]];
     return `<aside class="pool">
       <div class="pool-tabs" role="tablist">${tabs.map(tab).join('')}${tab(['voorraad', 'Voorraad', data.voorraad.length])}${tab(['ploegen', 'Ploegen', data.ploegen.length])}</div>
@@ -1082,7 +1094,7 @@
     const toon = ui.toon, dicht = ui.max ? { ...ui.dicht, [ui.max]: false } : ui.dicht, toonSect = k => !ui.max || ui.max === k;
     const heeftKlus = (id, mat) => st.some(k => mat ? k.materieel.some(x => x.id === id) : k.medewerkers.includes(id));
     const zichtbaar = (id, mat) => toon === 'alle' || (toon === 'bezet' ? heeftKlus(id, mat) : !heeftKlus(id, mat));
-    const soortP = mensenPool(ui.mensen, mws, inhuurRijen(data.ihPool, st));
+    const soortP = mensenPool(ui.mensen, mws, inhuurRijen(data.ihZicht, st));
     const mwsZ = soortP.intern.filter(m => zichtbaar(m.id, false)), matsZ = mats.filter(t => zichtbaar(t.id, true));
     const ihOp = id => st.filter(k => k.inhuur.some(x => x.id === id));
     const ihZ = soortP.extern.filter(x => toon === 'alle' || (toon === 'bezet' ? ihOp(x.id).length : !ihOp(x.id).length));
@@ -1105,7 +1117,7 @@
     const ihRij = x => {
       const pid = 'ext:' + x.id, mine = ihOp(x.id).map(k => kVoor(k, pid)), L = lanes(mine);
       const txt = mine.length ? 'Gepland: ' + mine.slice().sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
-      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · ${isLoondienst(x) ? 'loondienst' : 'inhuur'}${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b>${isLoondienst(x) ? '' : '<span class="num ihcode">INH</span> '}${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" data-mw="${esc(pid)}" style="--lanes:${L.n}">${nowL}${mine.map(k => blokHTML(k, pid, L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`;
+      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · ${{ loondienst: 'loondienst', zzp: 'zzp' }[contractVan(x)] || 'extern inhuur'}${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b>${ihCode(x) ? `<span class="num ihcode">${ihCode(x)}</span> ` : ''}${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" data-mw="${esc(pid)}" style="--lanes:${L.n}">${nowL}${mine.map(k => blokHTML(k, pid, L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`;
     };
     const mensRows = dicht.mw ? '' : mensenVolgorde(mwsZ, ihZ).map(({ soort, x }) => soort === 'mw' ? mwRij(x) : ihRij(x)).join('');
     const artMap = new Map(); st.forEach(k => (k.order.materialen || []).forEach(x => { const key = x.artikelId || ('vrij:' + (x.omschrijving || '')); if (!artMap.has(key)) artMap.set(key, { x, ks: [] }); if (!artMap.get(key).ks.some(o => o.k.id === k.id)) artMap.get(key).ks.push({ k, n: +x.aantal || 0 }); }));
@@ -1136,7 +1148,7 @@
           ${toonSect('los') ? `          ${sectKop('los', 'Te plannen', los.length, null, los.length ? 'teb' : '')}
           ${dicht.los ? '' : (losRow || `<div class="grow"><div class="rh"><b class="okt">Alles is gepland</b></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:1">${nowL}</div></div>`)}` : ''}
           ${toonSect('mw') ? `          ${sectKop('mw', 'Medewerkers', mwsZ.length + ihZ.length, mensTot)}
-          ${dicht.mw ? '' : (mensRows || `<div class="empty">${mensTot ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : mensenKeuze(ui.mensen) === 'extern' ? 'Nog geen actieve inhuurmedewerkers. Voeg ze toe via Lijsten › Leveranciers.' : 'Nog geen actieve medewerkers. Voeg ze toe onder Lijsten.'}</div>`)}` : ''}
+          ${dicht.mw ? '' : (mensRows || `<div class="empty">${mensTot ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : mensenKeuze(ui.mensen) === 'extern' ? 'Geen externe inhuur. Voeg die toe via Lijsten › Leveranciers.' : mensenKeuze(ui.mensen) === 'zzp' ? 'Geen zzp\'ers op het planbord.' : 'Nog geen medewerkers op het planbord. Voeg ze toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('mat') ? `          ${sectKop('mat', 'Materieel', matsZ.length, mats.length)}
           ${dicht.mat ? '' : (matRows || `<div class="empty">${mats.length ? (toon === 'bezet' ? 'Geen materieel ingepland op deze dag.' : 'Al het materieel is ingepland.') : 'Nog geen materieel. Voeg het toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('art') ? `          ${sectKop('art', 'Materiaal', artRijen.length)}

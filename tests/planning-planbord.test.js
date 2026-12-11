@@ -287,23 +287,25 @@ test('overzicht volgt de vestigingkeuze in de header; dubbel geboekt kijkt over 
   } finally { delete window.VsvkVestiging; }
 });
 
-test('mensenlijst: loondienst = medewerkers plus inhuur in loondienst, inhuur = de rest', () => {
+test('mensenlijst: loondienst + zzp (standaard), loondienst, zzp of extern inhuur', () => {
   const mw = [{ id: 'm1', naam: 'Jan' }];
-  const inhuur = [{ id: 'h1', naam: 'Henk', lev: 'Inhuur Oost', contract: 'zzp' }, { id: 'h2', naam: 'Anna', lev: 'VSVK', contract: 'loondienst' },
-    { id: 'h3', naam: 'Bert', lev: 'Bureau', contract: 'extern' }];
+  const inhuur = [{ id: 'h1', naam: 'Henk', lev: 'Henk BV', contract: 'zzp' }, { id: 'h2', naam: 'Anna', lev: 'VSVK', contract: 'loondienst' },
+    { id: 'h3', naam: 'Bert', lev: 'Bureau', contract: 'extern' }, { id: 'h4', naam: 'jan', lev: 'VSVK', contract: 'loondienst' }];
   const ids = soort => { const r = m.mensenPool(soort, mw, inhuur); return [...r.intern, ...r.extern].map(x => x.id); };
+  assert.deepEqual(plain(ids('planbaar')), ['m1', 'h2', 'h1'], 'h4 is dezelfde Jan als medewerker: telt één keer');
   assert.deepEqual(plain(ids('loondienst')), ['m1', 'h2']);
-  assert.deepEqual(plain(ids('intern')), ['m1', 'h2'], 'oude bewaarde keuze intern telt als loondienst');
-  assert.deepEqual(plain(ids('extern')), ['h3', 'h1']);
-  assert.deepEqual(plain(ids('alles')), ['m1', 'h2', 'h3', 'h1']);
-  assert.deepEqual(plain(ids('onzin')), ['m1', 'h2', 'h3', 'h1'], 'onbekende keuze valt terug op alles');
+  assert.deepEqual(plain(ids('zzp')), ['h1']);
+  assert.deepEqual(plain(ids('extern')), ['h3']);
+  assert.deepEqual(plain(ids('intern')), ['m1', 'h2'], 'oude bewaarde keuze intern = loondienst');
+  assert.deepEqual(plain(ids('alles')), ['m1', 'h2', 'h1'], 'oude keuze alles = loondienst + zzp');
+  assert.deepEqual(plain(ids('onzin')), ['m1', 'h2', 'h1']);
 });
 
-test('mensenvolgorde: eerst loondienst op naam door elkaar, daarna inhuur op naam', () => {
+test('mensenvolgorde: loondienst op naam door elkaar, dan zzp, dan extern', () => {
   const mw = [{ id: 'm1', naam: 'Kees' }, { id: 'm2', naam: 'Bas' }];
-  const inhuur = [{ id: 'h1', naam: 'Zoe', contract: 'zzp' }, { id: 'h2', naam: 'Anna', contract: 'loondienst' }, { id: 'h3', naam: 'Ali', contract: 'extern' }];
+  const inhuur = [{ id: 'h1', naam: 'Zoe', contract: 'zzp' }, { id: 'h2', naam: 'Anna', contract: 'loondienst' }, { id: 'h3', naam: 'Ali', contract: 'extern' }, { id: 'h4', naam: 'Ab', contract: 'zzp' }];
   const volgorde = m.mensenVolgorde(mw, inhuur).map(r => r.soort + ':' + r.x.naam);
-  assert.deepEqual(plain(volgorde), ['ih:Anna', 'mw:Bas', 'mw:Kees', 'ih:Ali', 'ih:Zoe']);
+  assert.deepEqual(plain(volgorde), ['ih:Anna', 'mw:Bas', 'mw:Kees', 'ih:Ab', 'ih:Zoe', 'ih:Ali']);
 });
 
 test('inhuurmedewerker op een klus slepen maakt een inzet met inhuurmedewerkerId', () => {

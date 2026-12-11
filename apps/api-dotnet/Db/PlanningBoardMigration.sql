@@ -549,6 +549,12 @@ alter table inhuurmedewerkers alter column contract_type set not null;
 alter table inhuurmedewerkers drop constraint if exists ck_inhuurmedewerkers_contract_type;
 alter table inhuurmedewerkers add constraint ck_inhuurmedewerkers_contract_type
   check (contract_type in ('loondienst', 'zzp', 'extern'));
+-- Op het planbord (buitendienst) of niet (kantoor / niet declarabel). Bron: kolom 'Niet in planscherm' (Nee = op het bord).
+alter table inhuurmedewerkers add column if not exists op_planbord boolean not null default true;
+alter table user_information add column if not exists op_planbord boolean not null default true;
+-- Vestiging van een inhuurmedewerker; het planbord filtert hierop zoals bij eigen medewerkers.
+alter table inhuurmedewerkers add column if not exists vestiging_id uuid null references vestigingen(id) on delete set null;
+create index if not exists ix_inhuurmedewerkers_vestiging on inhuurmedewerkers(vestiging_id);
 create table if not exists inhuurmedewerker_tarieven (
   inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete cascade,
   functie_id integer not null references functies(id) on delete restrict,

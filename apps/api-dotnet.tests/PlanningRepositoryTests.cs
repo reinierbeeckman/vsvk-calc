@@ -44,7 +44,7 @@ public sealed class PlanningRepositoryTests : IAsyncLifetime
       create table user_information (
         keycloak_sub uuid primary key, employee_number text, display_name text, job_title text,
         phone_number text, email_address text, vestiging_id uuid references vestigingen(id),
-        is_active boolean not null default true, version bigint not null default 1,
+        is_active boolean not null default true, op_planbord boolean not null default true, version bigint not null default 1,
         updated_at timestamptz not null default now(), created_at timestamptz not null default now(),
         alternative_email text, digital_signature bytea, digital_signature_media_type text);
       create table skills (id uuid primary key, name text not null);

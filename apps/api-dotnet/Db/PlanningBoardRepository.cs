@@ -144,7 +144,7 @@ public sealed class PlanningBoardRepository(
       .ToListAsync(cancellationToken);
     var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
     var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
-      .Where(item => item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
+      .Where(item => item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardSubcontractorLookupDto(
         item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam,
@@ -152,7 +152,7 @@ public sealed class PlanningBoardRepository(
         !(item.Telefoon != null && item.Telefoon.Trim() != "") && item.Leverancier.TelefoonAlgemeen != null && item.Leverancier.TelefoonAlgemeen.Trim() != "",
         context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
           .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList(),
-        item.ContractType))
+        item.ContractType, item.VestigingId))
       .ToListAsync(cancellationToken);
     var suppliers = await context.Leveranciers.AsNoTracking().Where(item => item.Aan)
       .OrderBy(item => item.Bedrijfsnaam)
@@ -195,13 +195,13 @@ public sealed class PlanningBoardRepository(
     var articles = await context.Artikelen.AsNoTracking().Where(item => item.Actief)
       .OrderBy(item => item.Naam).Select(item => new PlanningArticleLookupDto(
         item.Id, item.Naam, item.Categorie.Naam, item.Eenheid.Naam)).ToListAsync(cancellationToken);
-    var employees = await context.UserInformation.AsNoTracking().Where(item => item.IsActive)
+    var employees = await context.UserInformation.AsNoTracking().Where(item => item.IsActive && item.OpPlanbord)
       .OrderBy(item => item.DisplayName)
       .Select(item => new PlanningWorkOrderEmployeeLookupDto(item.KeycloakSubject, item.DisplayName ?? "Onbekende medewerker", item.JobTitle))
       .ToListAsync(cancellationToken);
     // Specifiek maken: ook alle inzetbare inhuurmedewerkers (loondienst, zzp en extern)
     var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
-      .Where(item => item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
+      .Where(item => item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningWorkOrderSubcontractorLookupDto(item.Id, item.Naam, item.Functie, item.Leverancier.Bedrijfsnaam, item.ContractType))
       .ToListAsync(cancellationToken);

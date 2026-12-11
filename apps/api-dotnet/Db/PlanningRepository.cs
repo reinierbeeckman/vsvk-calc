@@ -50,7 +50,8 @@ public sealed partial class PlanningRepository(VsvkDbContext context)
       employee.KeycloakSubject, employee.EmployeeNumber, employee.DisplayName, employee.JobTitle,
       employee.PhoneNumber, employee.EmailAddress, employee.Vestiging != null ? employee.Vestiging.Naam : null,
       employee.IsActive, employee.Version, employee.Skills.OrderBy(skill => skill.Skill.Name)
-        .Select(skill => new PlanningSkillDto(skill.Skill.Name, skill.DiplomaOn, skill.ValidUntil)).ToList()));
+        .Select(skill => new PlanningSkillDto(skill.Skill.Name, skill.DiplomaOn, skill.ValidUntil)).ToList(),
+      employee.OpPlanbord));
 
   public Task<List<PlanningEmployeeDto>> ListEmployeesAsync(string? branch, CancellationToken cancellationToken) =>
     ProjectEmployees(Employees(branch).OrderBy(employee => employee.DisplayName)).ToListAsync(cancellationToken);

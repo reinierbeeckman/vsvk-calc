@@ -9,6 +9,8 @@ public sealed class UserInformation
   public string? PhoneNumber { get; set; }
   public string? EmailAddress { get; set; }
   public bool IsActive { get; set; } = true;
+  /// <summary>Zichtbaar op het planbord (buitendienst). Kantoor/niet declarabel = false. Bron: kolom 'Niet in planscherm'.</summary>
+  public bool OpPlanbord { get; set; } = true;
   public Guid? VestigingId { get; set; }
   public Vestiging? Vestiging { get; set; }
   public ICollection<UserInformationSkill> Skills { get; set; } = new List<UserInformationSkill>();

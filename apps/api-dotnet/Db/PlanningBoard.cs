@@ -148,6 +148,10 @@ public sealed class Inhuurmedewerker
   public DateOnly? UitDienstPer { get; set; }
   /// <summary>'loondienst' (in dienst, staat op het planbord onder Loondienst), 'zzp' of 'extern'. Zie InhuurContract.</summary>
   public string ContractType { get; set; } = InhuurContract.Extern;
+  /// <summary>Zichtbaar op het planbord. Bron: kolom 'Niet in planscherm' (Nee = op het planbord).</summary>
+  public bool OpPlanbord { get; set; } = true;
+  /// <summary>Vestiging waar deze inhuurmedewerker voor werkt; het planbord filtert hierop.</summary>
+  public Guid? VestigingId { get; set; }
   public long Version { get; set; } = 1;
 }
 

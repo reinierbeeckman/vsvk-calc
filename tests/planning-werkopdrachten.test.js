@@ -160,9 +160,12 @@ test('Specifiek maken: inhuurmedewerker (ook loondienst) kiezen en weer inlezen'
   assert.deepEqual(plain(out.behoeften.map(x => [x.medewerkerId, x.inhuurmedewerkerId])), [[null, 'ih-anna'], ['mw-jan', null]]);
   const lijst = m.mensKeuzelijst({ medewerkers: [{ id: 'mw-jan', naam: 'Jan', functie: 'Grondwerker' }],
     inhuurmedewerkers: [{ id: 'ih-anna', naam: 'Anna', functie: null, leverancier: 'VSVK', contractType: 'loondienst' },
-      { id: 'ih-bob', naam: 'Bob', functie: 'Vakman', leverancier: 'Bureau', contractType: 'extern' }] });
-  assert.deepEqual(plain(lijst.map(m.mwLabel)), ['Anna', 'Bob · Vakman · inhuur via Bureau', 'Jan · Grondwerker']);
-  assert.equal(m.mwVanTekst(lijst, 'Bob · Vakman · inhuur via Bureau'), 'ext:ih-bob');
+      { id: 'ih-bob', naam: 'Bob', functie: 'Vakman', leverancier: 'Bureau', contractType: 'extern' },
+      { id: 'ih-cor', naam: 'Cor', functie: null, leverancier: 'COR', contractType: 'zzp' },
+      { id: 'ih-jan', naam: 'jan', functie: null, leverancier: 'VSVK', contractType: 'loondienst' }] });
+  assert.deepEqual(plain(lijst.map(m.mwLabel)), ['Anna', 'Bob · Vakman · extern inhuur via Bureau', 'Cor · zzp · COR', 'Jan · Grondwerker'],
+    'Jan staat ook als loondienst-inhuur: alleen de medewerker telt');
+  assert.equal(m.mwVanTekst(lijst, 'Bob · Vakman · extern inhuur via Bureau'), 'ext:ih-bob');
 });
 
 test('Specifiek maken: medewerker kiezen via label, onbekende tekst = niemand', () => {

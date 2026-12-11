@@ -248,6 +248,8 @@ public sealed class VsvkDbContext : DbContext
     subcontractor.Property(item => item.Actief).HasColumnName("actief");
     subcontractor.Property(item => item.UitDienstPer).HasColumnName("uit_dienst_per");
     subcontractor.Property(item => item.ContractType).HasColumnName("contract_type").HasMaxLength(20).IsRequired();
+    subcontractor.Property(item => item.OpPlanbord).HasColumnName("op_planbord");
+    subcontractor.Property(item => item.VestigingId).HasColumnName("vestiging_id");
     subcontractor.Property(item => item.Version).HasColumnName("version").IsConcurrencyToken();
     subcontractor.HasIndex(item => new { item.LeverancierId, item.Naam });
     subcontractor.HasOne(item => item.Leverancier).WithMany().HasForeignKey(item => item.LeverancierId).OnDelete(DeleteBehavior.Restrict);
@@ -575,6 +577,7 @@ public sealed class VsvkDbContext : DbContext
     userInformation.Property(profile => profile.PhoneNumber).HasColumnName("phone_number").HasMaxLength(32);
     userInformation.Property(profile => profile.EmailAddress).HasColumnName("email_address").HasMaxLength(254);
     userInformation.Property(profile => profile.IsActive).HasColumnName("is_active");
+    userInformation.Property(profile => profile.OpPlanbord).HasColumnName("op_planbord");
     userInformation.Property(profile => profile.VestigingId).HasColumnName("vestiging_id");
     userInformation.Property(profile => profile.AlternativeEmail).HasColumnName("alternative_email").HasMaxLength(254);
     userInformation.Property(profile => profile.DigitalSignature).HasColumnName("digital_signature").HasColumnType("bytea");

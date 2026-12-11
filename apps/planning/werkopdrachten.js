@@ -131,11 +131,18 @@
   const mwLabel = m => (m.naam || 'Medewerker') + (m.functie ? ' · ' + m.functie : '') + (m.via ? ' · ' + m.via : '');
   /* Specifiek maken: inhuurmedewerkers staan in dezelfde keuzelijst met id 'ext:<id>' */
   const isExtern = id => String(id || '').startsWith('ext:');
-  const mensKeuzelijst = form => [
-    ...(form.medewerkers || []),
-    ...(form.inhuurmedewerkers || []).map(x => ({ id: 'ext:' + x.id, naam: x.naam, functie: x.functie || '',
-      via: x.contractType === 'loondienst' ? '' : 'inhuur' + (x.leverancier ? ' via ' + x.leverancier : '') }))
-  ].sort((a, b) => String(a.naam || '').localeCompare(String(b.naam || ''), 'nl'));
+  /* Staat iemand ook als loondienst bij de inhuurmedewerkers (zelfde naam), dan telt alleen de medewerker. */
+  const mensKeuzelijst = form => {
+    const mw = form.medewerkers || [], namen = new Set(mw.map(m => String(m.naam || '').trim().toLocaleLowerCase('nl')));
+    return [
+      ...mw,
+      ...(form.inhuurmedewerkers || [])
+        .filter(x => !(x.contractType === 'loondienst' && namen.has(String(x.naam || '').trim().toLocaleLowerCase('nl'))))
+        .map(x => ({ id: 'ext:' + x.id, naam: x.naam, functie: x.functie || '',
+          via: x.contractType === 'loondienst' ? '' : x.contractType === 'zzp' ? 'zzp' + (x.leverancier ? ' · ' + x.leverancier : '')
+            : 'extern inhuur' + (x.leverancier ? ' via ' + x.leverancier : '') }))
+    ].sort((a, b) => String(a.naam || '').localeCompare(String(b.naam || ''), 'nl'));
+  };
   const mwVanTekst = (lijst, tekst) => {
     const t = String(tekst || '').trim().toLowerCase(); if (!t) return '';
     const m = (lijst || []).find(x => mwLabel(x).toLowerCase() === t) || (lijst || []).find(x => String(x.naam || '').toLowerCase() === t);
