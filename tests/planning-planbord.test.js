@@ -287,19 +287,33 @@ test('overzicht volgt de vestigingkeuze in de header; dubbel geboekt kijkt over 
   } finally { delete window.VsvkVestiging; }
 });
 
-test('mensenlijst: loondienst + zzp (standaard), loondienst, zzp of extern inhuur', () => {
+test('mensenlijst: schakelaars loondienst, zzp en extern inhuur los aan en uit', () => {
   const mw = [{ id: 'm1', naam: 'Jan' }];
   const inhuur = [{ id: 'h1', naam: 'Henk', lev: 'Henk BV', contract: 'zzp' }, { id: 'h2', naam: 'Anna', lev: 'VSVK', contract: 'loondienst' },
     { id: 'h3', naam: 'Bert', lev: 'Bureau', contract: 'extern' }, { id: 'h4', naam: 'jan', lev: 'VSVK', contract: 'loondienst' }];
   const ids = soort => { const r = m.mensenPool(soort, mw, inhuur); return [...r.intern, ...r.extern].map(x => x.id); };
-  assert.deepEqual(plain(ids('planbaar')), ['m1', 'h2', 'h1'], 'h4 is dezelfde Jan als medewerker: telt één keer');
-  assert.deepEqual(plain(ids('loondienst')), ['m1', 'h2']);
-  assert.deepEqual(plain(ids('zzp')), ['h1']);
+  assert.deepEqual(plain(ids('loondienst,zzp,')), ['m1', 'h2', 'h1'], 'h4 is dezelfde Jan als medewerker: telt één keer');
+  assert.deepEqual(plain(ids('loondienst,')), ['m1', 'h2']);
+  assert.deepEqual(plain(ids('zzp,')), ['h1']);
+  assert.deepEqual(plain(ids('extern,')), ['h3']);
+  assert.deepEqual(plain(ids('loondienst,extern,')), ['m1', 'h2', 'h3']);
+  assert.deepEqual(plain(ids('loondienst,zzp,extern,')), ['m1', 'h2', 'h3', 'h1'], 'lijst per bron op naam; de volgorde op het bord regelt mensenVolgorde');
+  assert.deepEqual(plain(ids('-')), [], 'alles uit');
+  assert.deepEqual(plain(ids(null)), ['m1', 'h2', 'h1'], 'standaard: loondienst + zzp');
+  // oude bewaarde keuzes
+  assert.deepEqual(plain(ids('intern')), ['m1', 'h2']);
+  assert.deepEqual(plain(ids('alles')), ['m1', 'h2', 'h1']);
+  assert.deepEqual(plain(ids('planbaar')), ['m1', 'h2', 'h1']);
+  assert.deepEqual(plain(ids('extern')), ['m1', 'h2', 'h1'], 'oude keuze extern (zzp + extern) = standaard');
   assert.deepEqual(plain(ids('externinhuur')), ['h3']);
-  assert.deepEqual(plain(ids('extern')), ['m1', 'h2', 'h1'], 'oude bewaarde keuze extern (zzp + extern) = standaard');
-  assert.deepEqual(plain(ids('intern')), ['m1', 'h2'], 'oude bewaarde keuze intern = loondienst');
-  assert.deepEqual(plain(ids('alles')), ['m1', 'h2', 'h1'], 'oude keuze alles = loondienst + zzp');
-  assert.deepEqual(plain(ids('onzin')), ['m1', 'h2', 'h1']);
+  assert.deepEqual(plain(ids('zzp')), ['h1']);
+});
+
+test('mensenkeuze bewaren: altijd met komma, niets gekozen = -', () => {
+  assert.equal(m.mensenWaarde(['zzp', 'loondienst']), 'loondienst,zzp,');
+  assert.equal(m.mensenWaarde(['extern']), 'extern,');
+  assert.equal(m.mensenWaarde([]), '-');
+  assert.deepEqual(plain(m.mensenSelectie(m.mensenWaarde(['extern']))), ['extern']);
 });
 
 test('mensenvolgorde: loondienst op naam door elkaar, dan zzp, dan extern', () => {
