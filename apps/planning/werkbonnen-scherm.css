@@ -359,6 +359,8 @@
 
 /* bediener / ziek (uit het klantprototype) */
 #werkbonnen-scherm .chip.wbv-mist{background:var(--signal,#ff4e02);border-color:var(--signal,#ff4e02);color:#fff}
+/* ook in een rij 'nog te maken' (tr.wbnieuw maakt chiptekst oranje): wit op oranje houden */
+#werkbonnen-scherm tr.wbnieuw .chip.wbv-mist{color:#fff}
 #werkbonnen-scherm .wbkoppel{margin-left:6px}
 #werkbonnen-scherm .wbwijz.wbmist{border-color:var(--signal,#ff4e02);color:inherit}
 #werkbonnen-scherm tr.wbgeblokt td{opacity:.92}
