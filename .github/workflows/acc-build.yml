@@ -1,7 +1,8 @@
 name: Build acceptatie (feature/planning-schermen-klant)
 
 # Bouwt bij elke push naar de feature-branch automatisch de images voor acceptatie.
-# Handmatig starten kan ook (Actions > Build acceptatie > Run workflow).
+# Handmatig starten (Run workflow) kan pas als deze workflow ook op de standaardbranch staat;
+# tot die tijd start een push naar deze branch de build en, met ACC_DEPLOY=true, de deploy.
 on:
   push:
     branches:
