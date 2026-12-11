@@ -131,8 +131,8 @@ test('niet declarabele medewerkers zijn standaard verborgen en komen terug met d
   const t = setup(alles); await t.open();
   const m = t.window.VsvkTeam.model;
   assert.doesNotMatch(t.app.innerHTML, /Piet Zzp/);
-  assert.match(t.app.innerHTML, /data-nietdecl="1"/);
-  assert.match(t.app.innerHTML, />\s*Niet declarabel tonen</);
+  assert.match(t.app.innerHTML, /class="sw" role="switch" aria-checked="false" data-act="nietdecltoon"/);
+  assert.match(t.app.innerHTML, /<b>Niet declarabel tonen<\/b>/);
   m.ui.nietDecl = true;
   const html = m.afwGridHTML();
   assert.match(html, /<tr class="nietdecl"><th class="nm" scope="row" data-kaart="mw:z1" data-hk="mw:z1"/);

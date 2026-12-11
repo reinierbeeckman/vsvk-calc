@@ -157,7 +157,7 @@
     return `<div class="filters">
       <div class="daybar" style="padding:0;border:0;background:none"><div class="nav"><button class="btn" data-act="teamweek" data-n="-7" aria-label="Vorige week">◀</button><button class="btn" data-act="teamnu">Deze week</button><button class="btn" data-act="teamweek" data-n="7" aria-label="Volgende week">▶</button></div></div>
       <button class="btn primary" data-act="afwnieuw"${dis}>+ Afwezigheid</button><button class="btn danger" data-act="ziekmelden"${dis}>Ziekmelding</button><button class="btn" data-act="matniet"${dis}>+ Onderhoud / verhuur</button>
-      <label class="switch" style="margin-left:auto"><input type="checkbox" data-nietdecl="1" ${ui.nietDecl ? 'checked' : ''}> Niet declarabel tonen</label>
+      <span class="swl" style="margin-left:auto"><button type="button" class="sw" role="switch" aria-checked="${ui.nietDecl}" data-act="nietdecltoon" aria-label="Niet declarabel tonen"></button><b>Niet declarabel tonen</b></span>
     </div>
     <p class="hint">Sleep over de dagen in een rij om een periode te melden. Klik op een gekleurd vak om het te wijzigen. Een oranje driehoek linksboven = overdag ingepland, een donkere driehoek rechtsonder = 's nachts (meeste uren tussen 18:00 en 06:00, op de dag dat de dienst begint). Een rode rand betekent dat het botst met afwezigheid.</p>
     <div class="scroll"><table class="tgrid" style="width:calc(180px + 36px * ${days.length})"><colgroup><col style="width:180px">${days.map(() => '<col style="width:36px">').join('')}</colgroup><thead><tr><th class="nm" style="cursor:default"></th>${weeks.join('')}</tr><tr><th class="nm" style="cursor:default;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Medewerkers</th>${head}</tr></thead><tbody>
@@ -277,7 +277,7 @@
     showModal(`<div class="mhead"><div><h2>${esc(mat ? [r.code, r.omschrijving].filter(Boolean).join(' · ') : r.naam)}</h2><p class="hint" style="margin:4px 0 0 15px">${esc(mat ? (r.type || 'Materieel') : (r.functie || 'Medewerker'))}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
   <div class="mbody">
     <div class="fg">${velden.map(([l, v]) => `<label class="f">${l}<input value="${esc(v || '')}" readonly></label>`).join('')}<label class="f">Vestiging<input value="${esc(r.vestiging || '')}" readonly></label></div>
-    ${mat ? '' : `<label class="switch"><input type="checkbox" data-kf="nietdecl" ${r.opPlanbord === false ? 'checked' : ''} ${can.afwEdit || can.certEdit ? '' : 'disabled'}> Niet declarabel <span class="hint">(staat dan niet op het planbord)</span></label>`}
+    ${mat ? '' : `<span class="swl"><button type="button" class="sw" role="switch" aria-checked="${r.opPlanbord === false}" data-act="kaartnietdecl" aria-label="Niet declarabel"${can.afwEdit || can.certEdit ? '' : ' disabled'}></button><b>Niet declarabel</b><span class="hint">staat dan niet op het planbord</span></span>`}
     ${can.cert ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Keuring' : 'Vaardigheden &amp; certificaten'}</h3>${mat ? '' : '<span class="hint">Laat de datum leeg als het niet verloopt</span>'}</div>${certs}</div>` : ''}
     ${can.afw ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Niet beschikbaar' : 'Afwezigheid'}</h3><div class="row">${mat ? '' : `<button class="btn sm danger" data-act="afwziek"${dAfw}>Ziek melden</button>`}<button class="btn sm" data-act="afwnieuw"${dAfw}>+ ${mat ? 'Onderhoud of verhuur' : 'Afwezigheid'}</button></div></div>
       <div class="alist">${afws.map(a => `<div class="arow ${(a.tot || a.van) < nu ? 'past' : ''}" style="--kc:var(--${afwKleur(a.type)})"><div class="t"><b>${esc(a.type)}</b><span>${afwPeriode(a)}${a.opmerking ? ' · ' + esc(a.opmerking) : ''}</span></div><div class="row">${a.geraakteKlussen && (a.tot || a.van) >= nu ? `<span class="chip ws-open">${meervoud(a.geraakteKlussen, 'klus', 'klussen')}</span>${can.afwEdit ? `<button class="btn sm" data-act="oplossen" data-id="${esc(a.id)}">Vervangen</button>` : ''}` : ''}<button class="btn sm" data-act="afwedit" data-id="${esc(a.id)}">Wijzigen</button></div></div>`).join('') || '<p class="hint">Niets gepland.</p>'}</div>
@@ -522,6 +522,8 @@
   function actie(b) {
     const a = b.dataset.act, d = b.dataset;
     if (a === 'teamview') { ui.view = d.v; render(); return; }
+    if (a === 'nietdecltoon') { ui.nietDecl = !ui.nietDecl; render(); return; }
+    if (a === 'kaartnietdecl' && kaart) { kaartPlanbordOpslaan(kaart.card.opPlanbord !== false); return; }
     if (a === 'teamweek') { ui.start = addDays(ui.start, +d.n); loadRoster(); return; }
     if (a === 'teamnu') { ui.start = maandag(vandaag()); loadRoster(); return; }
     if (a === 'sluitmodal') { closeModal(); return; }
@@ -558,8 +560,6 @@
     if (kaart && d.kcs) { kaartCertOpslaan(d.kcs, 'heeft', t.checked); return; }
     if (kaart && d.kcd) { kaartCertOpslaan(d.kcd, 'datum', t.value); return; }
     if (kaart && d.kf === 'keuring') { kaartKeuringOpslaan(t.value); return; }
-    if (kaart && d.kf === 'nietdecl') { kaartPlanbordOpslaan(t.checked); return; }
-    if (d.nietdecl) { ui.nietDecl = t.checked; render(); return; }
     if (afw && d.af) {
       if (d.af === 'opm') { afw.opm = t.value; return; }
       afw[d.af] = (d.af === 'start' || d.af === 'eind') ? parseFloat(t.value) : t.value;

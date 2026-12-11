@@ -228,7 +228,6 @@
 @keyframes tipIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
 /* Team: niet declarabel en hoverkaartje (aanvulling, niet uit het prototype) */
-#team-scherm .switch{display:inline-flex;gap:6px;align-items:center;font-size:13px;cursor:pointer}
 #team-scherm tr.nietdecl th.nm b{color:var(--muted)}
 #team-scherm tr.nietdecl th.nm small::after{content:" · niet declarabel"}
 #team-scherm .team-hk{position:fixed;z-index:60;max-width:280px;padding:8px 12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.18);pointer-events:none;display:flex;flex-direction:column;gap:2px}
