@@ -73,7 +73,7 @@ public sealed record PlanningCustomerDetailDto(
 
 public sealed record PlanningStandardRateDto(
   int FunctieId, string Functie, bool Actief, string? Toelichting,
-  int StandaardTariefId, decimal Prijs, string Eenheid, DateOnly GeldigVanaf);
+  int StandaardTariefId, decimal Prijs, string Eenheid, DateOnly GeldigVanaf, string? Code = null);
 
 public sealed record PlanningStandardPriceDto(decimal Prijs, long Version)
 {

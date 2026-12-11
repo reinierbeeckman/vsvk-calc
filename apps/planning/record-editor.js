@@ -35,7 +35,7 @@
         control = document.createElement(field.type === 'select' ? 'select' : 'input');
         control.setAttribute('aria-label', field.label);
         if (field.type === 'select') selectOptions(control, field.options, state.baseline[field.key]);
-        else { control.type = field.type === 'date' ? 'date' : 'text'; if (field.type === 'number') control.inputMode = 'decimal'; }
+        else { control.type = field.type === 'date' ? 'date' : 'text'; if (field.type === 'number') control.inputMode = 'decimal'; if (field.maxLength) control.maxLength = field.maxLength; }
         control.value = String(state.baseline[field.key] ?? '');
         control.addEventListener('input', updateState); control.addEventListener('change', updateState);
       }

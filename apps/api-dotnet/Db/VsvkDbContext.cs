@@ -452,6 +452,7 @@ public sealed class VsvkDbContext : DbContext
     functie.Property(item => item.Aan).HasColumnName("aan");
     functie.Property(item => item.Naam).HasColumnName("naam");
     functie.Property(item => item.Toelichting).HasColumnName("toelichting");
+    functie.Property(item => item.Code).HasColumnName("code").HasMaxLength(20);
 
     var standaardTarief = modelBuilder.Entity<PlanningStandaardTarief>();
     standaardTarief.ToTable("standaard_tarieven");

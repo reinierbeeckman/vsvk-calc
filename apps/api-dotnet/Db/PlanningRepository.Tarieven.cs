@@ -15,7 +15,7 @@ public sealed partial class PlanningRepository
         (other.GeldigVanaf > rate.GeldigVanaf || (other.GeldigVanaf == rate.GeldigVanaf && other.Id > rate.Id))))
       .OrderBy(rate => rate.Functie.Naam).ThenBy(rate => rate.FunctieId)
       .Select(rate => new PlanningStandardRateDto(rate.FunctieId, rate.Functie.Naam, rate.Functie.Aan,
-        rate.Functie.Toelichting, rate.Id, rate.Prijs, rate.Eenheid, rate.GeldigVanaf))
+        rate.Functie.Toelichting, rate.Id, rate.Prijs, rate.Eenheid, rate.GeldigVanaf, rate.Functie.Code))
       .ToListAsync(cancellationToken);
   }
 

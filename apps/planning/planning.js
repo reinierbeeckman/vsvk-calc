@@ -4,7 +4,7 @@
       klanten: { title: 'Klanten', singular: 'Klant', description: 'Klantgegevens en contactpersonen. Open een klant voor de volledige beschikbare gegevens.', path: '/api/planning/klanten', columns: [['Actief','actief'],['Debiteurnr','debiteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats'],['Standaard besteller','standaardBesteller']] },
       materieel: { title: 'Materieel', singular: 'Materieel', description: 'Machines, voertuigen en gereedschap. Deel elke machine in een categorie in; de planning vraagt materieel per categorie. Zet een machine uit om hem van het planbord te halen.', path: '/api/planning/materieel', columns: [['Actief','actief'],['Omschrijving','omschrijving'],['Categorie','materieelcategorie'],['Groep','materieelgroep'],['Vestiging','standplaats'],['Kenteken','kenteken'],['Merk','merk'],['Zoeknaam','zoeknaam'],['Serienummer','serienummer']] },
       artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Actief','actief'],['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief']] },
-      tarieven: { title: 'Arbeid', singular: 'Arbeidstarief', description: 'Actuele standaardtarieven voor arbeid per functie. Klantspecifieke afwijkingen beheer je in het klantvenster.', path: '/api/planning/tarieven', columns: [['Actief','actief'],['Functie','functie'],['Prijs','prijs'],['Eenheid','eenheid'],['Geldig vanaf','geldigVanaf']] },
+      tarieven: { title: 'Arbeid', singular: 'Arbeidstarief', description: 'Actuele standaardtarieven voor arbeid per functie. Klantspecifieke afwijkingen beheer je in het klantvenster.', path: '/api/planning/tarieven', columns: [['Actief','actief'],['Functie','functie'],['Code','code'],['Prijs','prijs'],['Eenheid','eenheid'],['Geldig vanaf','geldigVanaf']] },
       leveranciers: { title: 'Leveranciers', singular: 'Leverancier', description: 'Leveranciersgegevens uit de bestaande leverancierstabel.', path: '/api/planning/leveranciers', columns: [['Actief','actief'],['Crediteurnr','crediteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats']] },
       materieeltarieven: { title: 'Materieeltarieven', singular: 'Tariefafspraak', description: 'Tariefafspraken voor materieel, vastgelegd per categorie (bijv. Bakwagen per uur of per kilometer). Op de materieelkaart koppel je ze aan een stuk en kies je de standaard die Verkoop gebruikt.', path: '/api/planning/materieel-tarieven', columns: [['Actief','actief'],['Categorie','categorie'],['Omschrijving','omschrijving'],['Eenheid','eenheid'],['Prijs','prijs'],['Code','code'],['Stukken','aantalStukken']] },
       ordernummers: { title: 'Ordernummers', singular: 'Ordernummer', description: 'Ordernummers per klant met de projectleider die goedkeurt en het interne nummer van de klant. Ordernummers uit werkopdrachten komen er vanzelf bij. Bij proforma en factuur kies je hieruit; de factuur per ordernummer neemt projectleider en intern nummer mee.', path: '/api/planning/ordernummers', columns: [['Actief','actief'],['Ordernummer','nummer'],['Klant','klant'],['Projectleider','projectleider'],['Intern nummer klant','internNr'],['Werkopdrachten','werkopdrachten'],['Opmerking','opmerking']] }, instellingen: { title: 'Instellingen' }, huisstijl: { title: 'Huisstijl' }, rollen: { title: 'Rollen & rechten' }
@@ -620,8 +620,8 @@
             onSaved: () => { detailDraft = null; detail.close(); if (current === list) load(list); } });
         } else if (list === 'tarieven') {
           detailDraft = window.VsvkPlanningEditor.create({ content, saveButton: detailSave, method: 'POST',
-            endpoint: '/api/planning/tarieven', request, item: { actief: true, functie: '', prijs: null, eenheid: '', geldigVanaf: null },
-            fields: [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'functie', label: 'Functie', required: true },
+            endpoint: '/api/planning/tarieven', request, item: { actief: true, functie: '', code: '', prijs: null, eenheid: '', geldigVanaf: null },
+            fields: [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'functie', label: 'Functie', required: true }, { key: 'code', label: 'Code', maxLength: 20 },
               { key: 'prijs', label: 'Prijs', type: 'number', required: true }, { key: 'eenheid', label: 'Eenheid', required: true },
               { key: 'geldigVanaf', label: 'Geldig vanaf', type: 'date', required: true }],
             isCurrent: () => sequence === detailNumber && detail.open,
@@ -1022,7 +1022,7 @@
           } else {
             endpoint = '/api/planning/tarieven/' + encodeURIComponent(item.standaardTariefId) + '/detail'; readEndpoint = endpoint;
             record = await request(endpoint);
-            fields = [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'functie', label: 'Functie', required: true },
+            fields = [{ key: 'actief', label: 'Actief', type: 'boolean' }, { key: 'functie', label: 'Functie', required: true }, { key: 'code', label: 'Code', maxLength: 20 },
               { key: 'prijs', label: 'Prijs', type: 'number', required: true }, { key: 'eenheid', label: 'Eenheid', required: true },
               { key: 'geldigVanaf', label: 'Geldig vanaf', type: 'date', required: true }];
           }
@@ -1037,7 +1037,7 @@
                 item.materieelgroep = references.groepen.find(group => group.id === saved.materieelGroepId)?.naam || null;
                 item.materieelcategorie = (references.categorieen || []).find(category => category.id === saved.materieelCategorieId)?.naam || null;
                 item.standplaats = references.vestigingen.find(branch => branch.id === saved.standplaatsId)?.naam || null;
-              } else Object.assign(item, { functie: saved.functie, actief: saved.actief, prijs: saved.prijs, eenheid: saved.eenheid, geldigVanaf: saved.geldigVanaf });
+              } else Object.assign(item, { functie: saved.functie, code: saved.code, actief: saved.actief, prijs: saved.prijs, eenheid: saved.eenheid, geldigVanaf: saved.geldigVanaf });
               render();
             }
           });
