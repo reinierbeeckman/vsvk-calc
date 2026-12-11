@@ -363,6 +363,16 @@ test('hoverkaart inhuur: vaardigheden en telefoon, anders het nummer van de leve
   m.data.ihPool = [];
 });
 
+test('afwezigheid van een inhuurmedewerker blokkeert ook op het planbord', () => {
+  const oud = m.data.afwLijst;
+  m.data.ihPool = [{ id: 'h1', naam: 'Abdi M.', lev: 'TCN', functies: [] }];
+  m.data.afwLijst = [{ id: 'a9', soort: 'mw', wie: 'h1', type: 'Ziek', van: '2000-01-01', tot: '2999-12-31', hele: true, opm: '' }];
+  try {
+    assert.match(m.hkIhHTML('h1'), /Afwezig · Ziek/);
+    assert.doesNotMatch(m.hkIhHTML('h1'), /Beschikbaar/);
+  } finally { m.data.afwLijst = oud; m.data.ihPool = []; }
+});
+
 test('inhuur vult een behoefte volledig als hij de functie bezit, anders met een aanduiding', () => {
   m.data.ihPool = [
     { id: 'h1', naam: 'Abdi M.', lev: 'TCN', functies: ['Verkeersregelaar', 'Grondwerker'] },

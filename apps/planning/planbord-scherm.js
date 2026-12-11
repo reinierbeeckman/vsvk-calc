@@ -474,7 +474,8 @@
     if (a.hele !== false) return [0, 24];
     const st = +a.start || 0, e = +a.eind; return [st, e > st ? e : 24];
   }
-  const afwOp = (id, d) => data.afwLijst.filter(a => a.wie === id && afwInterval(a, d));
+  /* id = medewerker, materieel of inhuurmedewerker (ook als 'ext:<id>') */
+  const afwOp = (id, d) => { const w = String(id || '').startsWith('ext:') ? String(id).slice(4) : id; return data.afwLijst.filter(a => a.wie === w && afwInterval(a, d)); };
   function afwBands(id, d) {
     return afwOp(id, d).map(a => { const [st, e] = afwInterval(a, d); return `<div class="afwband" style="left:${st * HW()}px;width:${(e - st) * HW()}px;--kc:var(--${afwKleur(a.type)})"><span>${esc(a.type)}${a.opm ? ' · ' + esc(a.opm) : ''}</span></div>`; }).join('');
   }
@@ -665,7 +666,8 @@
   function afwezigTekst(id, d) {
     const a = afwOp(id, d)[0]; if (!a) return '';
     const mat = data.alleMat.some(t => t.id === id), reden = a.type ? ' (' + a.type + ')' : '';
-    return (mat ? matNaam(id) + ' is niet beschikbaar' : mwNaam(id) + ' is afwezig') + reden + ' en kan niet worden ingepland.';
+    const ih = isExt(id) ? String(id).slice(4) : data.ihPool.some(x => x.id === id) && !data.mw.some(m => m.id === id) ? id : null;
+    return (mat ? matNaam(id) + ' is niet beschikbaar' : (ih ? ihNaam(ih) : mwNaam(id)) + ' is afwezig') + reden + ' en kan niet worden ingepland.';
   }
   function plaatsMens(k, mwId, lijn = null) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
@@ -682,6 +684,7 @@
   function plaatsInhuur(k, ihId, lijn = null) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (k.inhuur.some(x => x.id === ihId)) return toast(ihNaam(ihId) + ' staat al op deze klus.', true);
+    if (afwezigTekst('ext:' + ihId, k.datum)) return toast(afwezigTekst('ext:' + ihId, k.datum), true);
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
       return inhuurInzet(job, k, ihId, lijn);
@@ -754,7 +757,7 @@
   /* overcapaciteit materieel bevestigen: medewerker op het extra stuk slepen = koppelen + materieelbehoefte (categorie) +1, in één opslag */
   function bevestigMat(k, matId, mwId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
-    if (!isExt(mwId) && afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
+    if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
     const cat = (data.alleMat.find(t => t.id === matId) || {}).categorieId || null;
     const typeNaam = (data.types.find(x => x.id === cat) || {}).naam || '';
     return wijzig(k.werkId, order => {
@@ -788,7 +791,7 @@
   /* medewerker uit de lijst direct op een materieelstuk van de klus: zo nodig inplannen én koppelen, in één opslag */
   function plaatsMensOpMat(k, mwId, matId) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
-    if (!isExt(mwId) && afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
+    if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
     if (opKlus(k, mwId)) return koppelBediener(k, matId, mwId);
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
@@ -1013,9 +1016,10 @@
         return `<div class="pi pimw ${st.u ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="mw" data-id="${esc(m.id)}"><b>${cs ? `<i class="sig ${cs.st}" aria-label="${esc(cs.txt)}"></i>` : ''}${esc(m.naam)}</b><small class="load ${st.cls}">${esc(st.txt)}</small></div>`;
       };
       const ihItem = x => {
-        const op = ks.filter(k => k.inhuur.some(i => i.id === x.id));
-        const txt = op.length ? 'Gepland: ' + op.map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
-        return `<div class="pi pih ${op.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}"><b>${ihCode(x) ? `<span class="ihcode">${ihCode(x)}</span> ` : ''}${esc(x.naam)}</b><small class="load ${op.length ? 'st-gepland' : 'st-besch'}">${esc([x.lev, txt].filter(Boolean).join(' · '))}</small></div>`;
+        const op = ks.filter(k => k.inhuur.some(i => i.id === x.id)), af = afwOp(x.id, d)[0];
+        const txt = af ? 'Afwezig · ' + af.type + (af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : '')
+          : op.length ? 'Gepland: ' + op.map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
+        return `<div class="pi pih ${op.length && !af ? 'busy' : ''} ${af ? 'afwp' : ''}" data-drag="ih" data-id="${esc(x.id)}"><b>${ihCode(x) ? `<span class="ihcode">${ihCode(x)}</span> ` : ''}${esc(x.naam)}</b><small class="load ${af ? 'st-afw' : op.length ? 'st-gepland' : 'st-besch'}">${esc([x.lev, txt].filter(Boolean).join(' · '))}</small></div>`;
       };
       const mwZ = pool.intern.filter(m => match([m.naam, m.functie, ...(m.skills || []).map(x => x.naam)].join(' ')));
       const ihZ = pool.extern.filter(x => match([x.naam, x.functie, x.lev, contractVan(x), contractVan(x) === 'extern' ? 'inhuur' : ''].join(' ')));
@@ -1404,12 +1408,12 @@
   }
   function hkIhHTML(id) {
     const x = data.ihPool.find(y => y.id === id); if (!x) return '';
-    const d = ui.datum, ks = dagKlussen(d).filter(k => k.inhuur.some(i => i.id === id)).sort((a, b) => a.start - b.start);
+    const d = ui.datum, ks = dagKlussen(d).filter(k => k.inhuur.some(i => i.id === id)).sort((a, b) => a.start - b.start), af = afwOp(id, d)[0];
     const u = ks.reduce((a, k) => a + k.duur, 0);
     const tel = x.telefoon ? `<br>📞 ${esc(x.telefoon)}${x.telLev ? ` <small>(algemeen nummer ${esc(x.lev || 'leverancier')})</small>` : ''}` : '';
     const sk = (x.functies || []).map(f => `<span class="chip">${esc(f)}</span>`).join('');
     return `<div class="hkkop" style="--kc:var(--k7)"><b>${esc(x.naam)}</b><small>${esc(['Inhuur', x.lev].filter(Boolean).join(' · '))}</small></div>
-      <div class="hktijd">${u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${tel}</div>
+      <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig · ${esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${tel}</div>
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
       ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;
   }
@@ -2329,7 +2333,7 @@
       drag = { type: rz ? 'resize' : el.dataset.drag, rz: rz ? rz.dataset.resize : null, id: el.dataset.id, t: el.dataset.t, from: blokEl ? blokEl.dataset.mw : null, el: blokEl || el, x0: e.clientX, y0: e.clientY, started: false };
       if (blokEl) { const r = blokEl.getBoundingClientRect(); drag.grabX = e.clientX - r.left; }
       if (!['mw', 'mat', 'art', 'ih'].includes(drag.type)) e.preventDefault();
-      if ((drag.type === 'mw' || drag.type === 'mat') && afwOp(drag.id, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(drag.id, el.dataset.d || ui.datum);
+      if (['mw', 'mat', 'ih'].includes(drag.type)) { const rid = drag.type === 'ih' ? 'ext:' + drag.id : drag.id; if (afwOp(rid, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(rid, el.dataset.d || ui.datum); }
     });
     container.addEventListener('dragstart', e => { const c = e.target.closest ? e.target.closest('[data-skchip]') : null; if (c && e.dataTransfer) { e.dataTransfer.setData('text/plain', c.dataset.skchip); e.dataTransfer.effectAllowed = 'move'; ui.pick = null; } });
     container.addEventListener('dragover', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (z) { e.preventDefault(); z.classList.add('over'); } });
