@@ -562,6 +562,23 @@ create table if not exists inhuurmedewerker_tarieven (
   primary key (inhuurmedewerker_id, functie_id),
   constraint ck_inhuurmedewerker_tarieven_prijs check (prijs between 0 and 1000)
 );
+-- Tarief per percentage (100/130/150/200): de bedragen zijn vrij per persoon, geen factor van het 100%-tarief.
+-- Bestaande rijen zijn 100%. De primaire sleutel wordt (inhuurmedewerker, functie, percentage).
+alter table inhuurmedewerker_tarieven add column if not exists percentage smallint not null default 100;
+alter table inhuurmedewerker_tarieven drop constraint if exists ck_inhuurmedewerker_tarieven_percentage;
+alter table inhuurmedewerker_tarieven add constraint ck_inhuurmedewerker_tarieven_percentage
+  check (percentage in (100, 130, 150, 200));
+do $$
+declare pk text; def text;
+begin
+  select conname, pg_get_constraintdef(oid) into pk, def
+  from pg_constraint where conrelid = 'inhuurmedewerker_tarieven'::regclass and contype = 'p';
+  if pk is null or def not like '%percentage%' then
+    if pk is not null then execute format('alter table inhuurmedewerker_tarieven drop constraint %I', pk); end if;
+    alter table inhuurmedewerker_tarieven add constraint inhuurmedewerker_tarieven_pkey
+      primary key (inhuurmedewerker_id, functie_id, percentage);
+  end if;
+end $$;
 
 -- Proforma per klant per week (of dag), verdeling over ordernummers en facturen per ordernummer. Eén versie per proforma.
 create table if not exists proformas (

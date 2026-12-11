@@ -297,7 +297,8 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
         dto = new(id, reader.GetString(0), reader.GetBoolean(1), Str(reader, 2), Str(reader, 3), reader.GetString(4), [], reader.GetInt64(5));
     }
     if (dto is null) return null;
-    await using (var command = new NpgsqlCommand("select functie_id, prijs from inhuurmedewerker_tarieven where inhuurmedewerker_id = @id order by functie_id",
+    // Lijsten › Leveranciers toont en bewerkt het basistarief (100%); de tarieven voor 130/150/200% blijven daarbuiten bewaard.
+    await using (var command = new NpgsqlCommand("select functie_id, prijs from inhuurmedewerker_tarieven where inhuurmedewerker_id = @id and percentage = 100 order by functie_id",
       connection, transaction))
     {
       command.Parameters.AddWithValue("id", id);
@@ -337,12 +338,22 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     }
     if (request.Tarieven is not null)
     {
-      await Sql(connection, transaction, "delete from inhuurmedewerker_tarieven where inhuurmedewerker_id = @id", cancellationToken, ("id", id));
+      // Alleen het 100%-tarief vervangen; 130/150/200% blijven staan, behalve bij een functie die uit de lijst is gehaald.
+      await using (var wis = new NpgsqlCommand("""
+        delete from inhuurmedewerker_tarieven
+        where inhuurmedewerker_id = @id and (percentage = 100 or functie_id <> all(@functies))
+        """, connection, transaction))
+      {
+        wis.Parameters.AddWithValue("id", id);
+        wis.Parameters.Add(new NpgsqlParameter("functies", NpgsqlDbType.Array | NpgsqlDbType.Integer)
+          { Value = request.Tarieven.Select(t => t.FunctieId).ToArray() });
+        await wis.ExecuteNonQueryAsync(cancellationToken);
+      }
       foreach (var tarief in request.Tarieven)
       {
         await using var insert = new NpgsqlCommand("""
-          insert into inhuurmedewerker_tarieven (inhuurmedewerker_id, functie_id, prijs)
-          select @id, @functie, @prijs where exists (select 1 from functies where id = @functie)
+          insert into inhuurmedewerker_tarieven (inhuurmedewerker_id, functie_id, percentage, prijs)
+          select @id, @functie, 100, @prijs where exists (select 1 from functies where id = @functie)
           """, connection, transaction);
         insert.Parameters.AddWithValue("id", id); insert.Parameters.AddWithValue("functie", tarief.FunctieId); insert.Parameters.AddWithValue("prijs", tarief.Prijs);
         if (await insert.ExecuteNonQueryAsync(cancellationToken) == 0) { await transaction.RollbackAsync(cancellationToken); return new(FacturatieMutatie.Ongeldig, null); }

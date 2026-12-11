@@ -72,7 +72,8 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
           reader.GetString(3), Dec(reader, 4), Dec(reader, 5), Dec(reader, 6), Dec(reader, 7), reader.IsDBNull(8) ? null : reader.GetString(8)));
 
     var tarieven = new Dictionary<Guid, List<VerkoopInhuurTariefDto>>();
-    await using (var command = new NpgsqlCommand("select inhuurmedewerker_id, functie_id, prijs from inhuurmedewerker_tarieven", connection))
+    // basistarief (100%) per functie; de hogere percentages zijn voor overuren/toeslagen en tellen hier niet als 'het' tarief
+    await using (var command = new NpgsqlCommand("select inhuurmedewerker_id, functie_id, prijs from inhuurmedewerker_tarieven where percentage = 100", connection))
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken))
       {
