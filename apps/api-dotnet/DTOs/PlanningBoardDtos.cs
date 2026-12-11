@@ -9,7 +9,8 @@ public sealed record PlanningWorkSlipListDto(
   Guid Id, string Nummer, string Status, bool GewijzigdNaUitgifte,
   DateOnly Datum, TimeOnly? StartTijd, TimeOnly? EindTijd,
   string Medewerker, string Functie, Guid WerkopdrachtId, string WerkopdrachtNummer,
-  string Klant, string Omschrijving, DateTimeOffset? UitgereiktOp, DateTimeOffset? BinnenOp);
+  string Klant, string Omschrijving, DateTimeOffset? UitgereiktOp, DateTimeOffset? BinnenOp,
+  int? FunctieId = null, string? FunctieCode = null);
 
 public sealed record PlanningBoardAssignmentDto(
   Guid Id, DateOnly Datum, Guid? MedewerkerId, string? Medewerker,

@@ -20,7 +20,7 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
     var functies = new List<VerkoopFunctieDto>();
     await using (var command = new NpgsqlCommand("""
-      select f.id, f.naam, t.prijs, t.eenheid
+      select f.id, f.naam, t.prijs, t.eenheid, f.code
       from functies f
       left join lateral (select prijs, eenheid from standaard_tarieven s
         where s.functie_id = f.id and s.geldig_vanaf <= current_date order by s.geldig_vanaf desc, s.id desc limit 1) t on true
@@ -28,7 +28,8 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
       """, connection))
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken))
-        functies.Add(new(reader.GetInt32(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.IsDBNull(3) ? null : reader.GetString(3)));
+        functies.Add(new(reader.GetInt32(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+          reader.IsDBNull(4) ? null : reader.GetString(4)));
 
     var klant = new List<VerkoopKlantTariefDto>();
     await using (var command = new NpgsqlCommand(

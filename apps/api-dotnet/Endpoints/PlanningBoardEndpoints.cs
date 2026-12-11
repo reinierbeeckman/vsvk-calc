@@ -271,11 +271,11 @@ public static class PlanningBoardEndpoints
       var gekozen = vestigingId;
       var branch = gekozen != null || alleVestigingen == true || VsvkRoles.HasOrganizationWideAccess(user)
         ? null : VsvkRoles.GetVestiging(user);
-      var slips = await db.Werkbonnen.AsNoTracking()
+      var rijen = await db.Werkbonnen.AsNoTracking()
         .Where(slip => branch == null || slip.Inzet.Klus.Werkopdracht.Vestiging!.Naam == branch)
         .Where(slip => gekozen == null || slip.Inzet.Klus.Werkopdracht.VestigingId == gekozen)
         .OrderByDescending(slip => slip.Inzet.Datum).ThenByDescending(slip => slip.Nummer)
-        .Select(slip => new PlanningWorkSlipListDto(
+        .Select(slip => new { Behoefte = slip.Inzet.Behoefte, Dto = new PlanningWorkSlipListDto(
           slip.Id, slip.Nummer, slip.Status, slip.GewijzigdNaUitgifte,
           slip.Inzet.Datum, slip.Inzet.StartTijd, slip.Inzet.EindTijd,
           slip.Medewerker != null
@@ -298,8 +298,17 @@ public static class PlanningBoardEndpoints
           slip.Inzet.Klus.Werkopdracht.Klant.Bedrijfsnaam,
           slip.Inzet.Klus.Werkopdracht.KorteWerkomschrijving
             ?? slip.Inzet.Klus.Werkopdracht.Omschrijving,
-          slip.UitgereiktOp, slip.BinnenOp))
+          slip.UitgereiktOp, slip.BinnenOp, null, null) })
         .ToListAsync(cancellationToken);
+      // Functie van de plek in Wie & wat nodig (de rol in de behoeftesleutel) en de code daarvan uit Lijsten › Arbeid.
+      // Op de werkbon komt alleen de code; de administratie gebruikt de functie als standaard bij het digitaliseren.
+      var functies = await db.PlanningFuncties.AsNoTracking().Select(item => new { item.Id, item.Naam, item.Code })
+        .ToListAsync(cancellationToken);
+      var perNaam = functies.GroupBy(item => item.Naam.Trim().ToLowerInvariant())
+        .ToDictionary(group => group.Key, group => group.OrderBy(item => item.Id).First());
+      var slips = rijen.Select(rij => RolUitBehoefte(rij.Behoefte) is { } rol && perNaam.TryGetValue(rol, out var functie)
+        ? rij.Dto with { FunctieId = functie.Id, FunctieCode = string.IsNullOrWhiteSpace(functie.Code) ? null : functie.Code.Trim() }
+        : rij.Dto).ToList();
       return Results.Ok(slips);
     }).WithSummary("Werkbonnen met werkopdracht- en personeelscontext ophalen")
       .Produces<List<PlanningWorkSlipListDto>>(200).Produces(401).Produces(403);
@@ -733,5 +742,13 @@ public static class PlanningBoardEndpoints
   {
     context.Response.Headers.ETag = etag;
     context.Response.Headers.CacheControl = "private, no-store";
+  }
+
+  /// <summary>Rol uit een behoeftesleutel ("mens|rol|skill|…"), in kleine letters; null als er geen rol is.</summary>
+  internal static string? RolUitBehoefte(string? sleutel)
+  {
+    if (string.IsNullOrWhiteSpace(sleutel)) return null;
+    var delen = sleutel.Split('|');
+    return delen.Length > 1 && delen[0] == "mens" && !string.IsNullOrWhiteSpace(delen[1]) ? delen[1].Trim().ToLowerInvariant() : null;
   }
 }

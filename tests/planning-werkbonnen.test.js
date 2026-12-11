@@ -78,6 +78,13 @@ test('werkbon-voorbeeld bevat barcode, medewerker, klant, planning en uren', () 
   assert.ok(m.paperHTML(m.normSlip(lijstItem), null).includes('WB-0001-01'), 'ook zonder werkopdracht-details');
 });
 
+test('werkbon: alleen de code van de functie, niet de functienaam', () => {
+  const met = m.paperHTML(m.normSlip({ ...lijstItem, functieId: 7, functieCode: 'VKM2' }), null);
+  assert.ok(met.includes('class="wbcode"') && met.includes('VKM2'), 'code staat op de bon');
+  assert.ok(!met.includes('Machinist'), 'functienaam niet op de bon');
+  assert.ok(!m.paperHTML(m.normSlip(lijstItem), null).includes('class="wbcode"'), 'zonder code geen vakje');
+});
+
 test('tekst in de werkbon wordt geëscaped', () => {
   const html = m.paperHTML({ ...m.normSlip(lijstItem), mw: '<script>x</script>' }, null);
   assert.ok(!html.includes('<script>x'));

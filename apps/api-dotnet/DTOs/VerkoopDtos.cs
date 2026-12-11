@@ -1,6 +1,6 @@
 namespace Vsvk.Api.DTOs;
 
-public sealed record VerkoopFunctieDto(int Id, string Naam, decimal? Prijs, string? Eenheid);
+public sealed record VerkoopFunctieDto(int Id, string Naam, decimal? Prijs, string? Eenheid, string? Code = null);
 public sealed record VerkoopKlantTariefDto(int KlantId, int FunctieId, decimal Prijs);
 public sealed record VerkoopToeslagDto(string Id, string Naam, decimal Verkoop, decimal Zzp);
 public sealed record VerkoopMedewerkerDto(string Id, string Contract, decimal? Uurloon, int? FunctieId);

@@ -109,7 +109,9 @@
       id: x.id, nummer: x.nummer, status: UI_STATUS[x.status] || x.status, gewijzigd: !!x.gewijzigdNaUitgifte,
       datum: String(x.datum).slice(0, 10), start: uur(x.startTijd), eind: uur(x.eindTijd),
       mw: x.medewerker || '', functie: x.functie || '', woId: x.werkopdrachtId, wo: x.werkopdrachtNummer || '',
-      klant: x.klant || '', oms: x.omschrijving || '', uitgereiktOp: x.uitgereiktOp, binnenOp: x.binnenOp
+      klant: x.klant || '', oms: x.omschrijving || '', uitgereiktOp: x.uitgereiktOp, binnenOp: x.binnenOp,
+      // functie van de plek in Wie & wat nodig; op de bon staat alleen de code (Lijsten › Arbeid)
+      functieId: x.functieId ?? null, functieCode: x.functieCode || ''
     };
   }
   const ronde = r => addDays(r.datum, Math.floor(((r.start ?? 0) - GRENS) / 24) + 1);
@@ -354,7 +356,7 @@
     const tel = t => t ? `<a href="tel:${esc(t.replace(/\s+/g, ''))}">${esc(t)}</a>` : '<span class="geen">geen nummer</span>';
     return `<div class="paper">
     <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span><b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.nummer)}</b></span><br><span>${esc(langeDatum(w.datum))}</span></div></div>
-    <div class="wbkop"><span class="wbnaam">${esc(w.mw)}</span></div>
+    <div class="wbkop"><span class="wbnaam">${esc(w.mw)}</span>${w.functieCode ? `<span class="wbcode" title="Code arbeid">${esc(w.functieCode)}</span>` : ''}</div>
     <div class="wbtop">
       <div class="box wbplan"><span class="lbl">Klant &amp; planning</span>
         <div class="wbpgrid">
@@ -976,6 +978,14 @@
   }
   const inhuurVan = id => ((data.vkRefs && data.vkRefs.inhuur) || []).find(x => x.id === id) || null;
   const contractVan = id => ((data.vkRefs && data.vkRefs.medewerkers) || []).find(x => x.id === id) || null;
+  /* functie van de plek in Wie & wat nodig: de rol in de behoeftesleutel van de inzet ('mens|rol|…'), of wat de API bij de bon meegaf */
+  function functieVanPlek(i, w) {
+    if (w && w.functieId) return w.functieId;
+    const delen = String((i && i.behoefte) || '').split('|'), rol = delen[0] === 'mens' ? String(delen[1] || '').trim().toLowerCase() : '';
+    if (!rol) return null;
+    const f = (((data.vkRefs && data.vkRefs.functies) || []).find(x => String(x.naam || '').trim().toLowerCase() === rol));
+    return f ? f.id : null;
+  }
   const functieNaam = id => (((data.vkRefs && data.vkRefs.functies) || []).find(x => String(x.id) === String(id)) || {}).naam || '';
   function bonnenVan(g) {
     const perNummer = new Map(data.slips.map(w => [w.nummer, w])), uit = [];
@@ -996,7 +1006,7 @@
         if (!w) { if (!i.werkbon) blok.push('Nog geen werkbon voor ' + naam); continue; }
         const reg = regVan(w), bt = bonTijden(reg), ih = !i.medewerkerId && i.inhuurmedewerkerId ? inhuurVan(i.inhuurmedewerkerId) : null, zzpIh = !!(ih && ih.zzp);
         const ext = !i.medewerkerId && !zzpIh, c = i.medewerkerId ? contractVan(i.medewerkerId) : null, contract = zzpIh ? 'zzp' : ext ? 'inhuur' : (c && c.contract) || 'loondienst';
-        const functieId = (reg && reg.functieId) || (c && c.functieId) || (ih && ih.tarieven && ih.tarieven[0] && ih.tarieven[0].functieId) || '', wie = i.medewerkerId || i.inhuurmedewerkerId;
+        const functieId = (reg && reg.functieId) || functieVanPlek(i, w) || (c && c.functieId) || (ih && ih.tarieven && ih.tarieven[0] && ih.tarieven[0].functieId) || '', wie = i.medewerkerId || i.inhuurmedewerkerId;
         if (!bt) blok.push(`${w.nummer} (${naam}): tijden nog niet overgetikt` + (reg && reg.start && reg.eind ? ` · op de bon staat ${reg.start}–${reg.eind}` : ''));
         const zus = ext || !bt ? [] : vkGroepen(() => true).flatMap(x => x.key === g.key ? [] : bonnenVan(x).filter(y => y.w && (y.i.medewerkerId || y.i.inhuurmedewerkerId) === wie && x.datum === g.datum).map(y => bonTijden(regVan(y.w))).filter(Boolean));
         const reisDeel = bt && zus.length ? Math.round((bt.reis + zus.reduce((a, x) => a + x.reis, 0)) / (1 + zus.length)) : null;
@@ -1051,7 +1061,7 @@
     const uit = !!(ui.ukUit || (ui.ukOpen && ui.ukOpen.has(g.key)) || (!vast && u.blok.some(b => /reden/.test(b))));
     const TIJD = uit ? [['vertrek', 'Vertrek vestiging'], ['aankomst', 'Aankomst werk'], ['vertrekWerk', 'Vertrek werk'], ['terug', 'Terug vestiging']] : [['vertrek', 'Vertrek vestiging'], ['terug', 'Terug vestiging']];
     const inp = (r, f) => { const vastI = r.inkoopVast || !kan; const val = f === 'pauze' ? (r.reg && r.reg.pauzeMin != null ? r.reg.pauzeMin : '') : ((r.reg && r.reg.uren) || {})[f] || ''; return `<input id="uk_${r.bonId}_${f}" class="tijdin uki" data-uk="${r.bonId}|${f}" value="${esc(val)}" placeholder="${f === 'pauze' ? '0' : 'uu:mm'}" inputmode="numeric" ${vastI || !r.reg ? 'disabled' : ''} aria-label="${esc(r.naam)} ${f}">`; };
-    const fOpts = sel => `<option value="">— functie —</option>${((data.vkRefs && data.vkRefs.functies) || []).map(f => `<option value="${f.id}" ${String(f.id) === String(sel) ? 'selected' : ''}>${esc(f.naam)}${f.prijs != null ? ' · ' + euro(f.prijs) + '/' + esc(f.eenheid || 'uur') : ''}</option>`).join('')}`;
+    const fOpts = sel => `<option value="">— functie —</option>${((data.vkRefs && data.vkRefs.functies) || []).map(f => `<option value="${f.id}" ${String(f.id) === String(sel) ? 'selected' : ''}>${f.code ? esc(f.code) + ' · ' : ''}${esc(f.naam)}${f.prijs != null ? ' · ' + euro(f.prijs) + '/' + esc(f.eenheid || 'uur') : ''}</option>`).join('')}`;
     const tik = vast ? '' : `<div class="ukblok"><div class="ukkop"><h4>Uren${uit ? ' overtikken' : ''}</h4></div>
     <div class="scroll"><table class="uktab"><thead><tr><th>Medewerker</th><th>Functie</th>${TIJD.map(([, l]) => `<th>${l}</th>`).join('')}<th class="r">Pauze <small>min</small></th><th class="r">Totaal</th></tr></thead><tbody>
     ${u.rows.map(r => `<tr class="${r.bt ? '' : 'leeg'}" data-ukbon="${r.bonId}"><td><b>${esc(r.naam)}</b> <span class="chip ct-${r.contract}">${CT[r.contract] || r.contract}</span><small class="num">${esc(r.bon)}</small></td>
