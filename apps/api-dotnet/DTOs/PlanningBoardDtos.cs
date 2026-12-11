@@ -222,7 +222,7 @@ public sealed record PlanningBoardEquipmentInfoDto(
 public sealed record PlanningBoardEquipmentRateDto(string Omschrijving, string Eenheid, decimal? Prijs);
 
 public sealed record PlanningBoardAvailabilityDto(
-  List<PlanningBoardAbsenceDto> Afwezigheden, List<PlanningBoardEquipmentInfoDto> Materieel);
+  List<PlanningBoardAbsenceDto> Afwezigheden, List<PlanningBoardEquipmentInfoDto> Materieel, bool VrijSlepen = false);
 
 /// <summary>Werkvoorraad: opvulwerk zonder vaste datum, voor het overzicht.</summary>
 public sealed record PlanningOverviewStockDto(

@@ -118,6 +118,7 @@
 #planbord-scherm .blok .tags span.bad{border-color:var(--danger);color:var(--danger)}
 #planbord-scherm .blok.conflict{outline:2px dashed var(--danger);outline-offset:-2px}
 #planbord-scherm .blok.sel{box-shadow:0 0 0 2px var(--ink)}
+#planbord-scherm .blok.sleepopen{box-shadow:0 0 0 3px var(--signal,#e8a400);outline:2px dashed var(--ink);outline-offset:2px}
 #planbord-scherm .blok.target{box-shadow:0 0 0 3px var(--signal)}
 #planbord-scherm .blok.dim{opacity:.35}
 #planbord-scherm .blok .rz{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize;touch-action:none;z-index:2}

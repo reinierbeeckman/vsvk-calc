@@ -37,6 +37,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
         reis_heen_min = @reisHeen, reis_terug_min = @reisTerug, opslag_inhuur = @opslagInhuur,
         opslag_inkoop = @opslagInkoop, vroeg_korting = @vroegKorting, vroeg_dagen = @vroegDagen,
         loon_opslag = @loonOpslag, tarieven_op_bon = @tarievenOpBon, contact_op_bon = @contactOpBon,
+        vrij_slepen = coalesce(@vrijSlepen, vrij_slepen),
         version = version + 1, gewijzigd_op = now(), gewijzigd_door = @actor
       where id = 1 and version = @version
       """, connection, transaction))
@@ -50,6 +51,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
       update.Parameters.AddWithValue("loonOpslag", request.LoonOpslag);
       update.Parameters.AddWithValue("tarievenOpBon", request.TarievenOpBon);
       update.Parameters.AddWithValue("contactOpBon", request.ContactOpBon);
+      update.Parameters.Add(new NpgsqlParameter("vrijSlepen", NpgsqlTypes.NpgsqlDbType.Boolean) { Value = (object?)request.VrijSlepen ?? DBNull.Value });
       update.Parameters.AddWithValue("actor", actor);
       update.Parameters.AddWithValue("version", expectedVersion);
       if (await update.ExecuteNonQueryAsync(cancellationToken) == 0) return new(PlanningInstellingenMutatie.Conflict, null);
@@ -259,14 +261,22 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
 
     await using var settings = new NpgsqlCommand("""
       select reis_heen_min, reis_terug_min, opslag_inhuur, opslag_inkoop, vroeg_korting, vroeg_dagen,
-             loon_opslag, tarieven_op_bon, contact_op_bon, version
+             loon_opslag, tarieven_op_bon, contact_op_bon, version, vrij_slepen
       from planning_instellingen where id = 1
       """, connection, transaction);
     await using var row = await settings.ExecuteReaderAsync(cancellationToken);
     if (!await row.ReadAsync(cancellationToken)) throw new InvalidOperationException("Planninginstellingen ontbreken.");
     return new(row.GetInt32(0), row.GetInt32(1), row.GetDecimal(2), row.GetDecimal(3), row.GetDecimal(4),
       row.GetInt32(5), row.GetDecimal(6), row.GetBoolean(7), row.GetBoolean(8), toeslagen, vaardigheden, vestigingen,
-      row.GetInt64(9), categorieen);
+      row.GetInt64(9), categorieen, row.GetBoolean(10));
+  }
+
+  /// <summary>Planbord: mag er altijd op klussen gesleept worden, of moet een klus eerst open voor slepen?</summary>
+  public async Task<bool> VrijSlepenAsync(CancellationToken cancellationToken)
+  {
+    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+    await using var command = new NpgsqlCommand("select vrij_slepen from planning_instellingen where id = 1", connection);
+    return await command.ExecuteScalarAsync(cancellationToken) is true;
   }
 
   private static async Task<List<string>> NamenAsync(

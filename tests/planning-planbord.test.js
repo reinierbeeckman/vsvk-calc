@@ -568,3 +568,20 @@ test('materieelkaartje: kenteken, zoeknaam eronder, omschrijving gekleurd naar b
   assert.deepEqual(plain(m.matKaart({ kenteken: '', zoeknaam: 'HW-01', omschrijving: 'Hoogwerker' }, { cls: 'st-besch' })), { titel: 'HW-01', zoek: '', beschr: 'Hoogwerker', vrij: true }, 'zonder kenteken: zoeknaam als titel, niet dubbel');
   assert.equal(m.matKaart({ kenteken: 'AB-12', zoeknaam: 'AB-12', omschrijving: 'Aanhanger' }, { cls: 'st-besch' }).zoek, '', 'zoeknaam gelijk aan kenteken niet herhalen');
 });
+
+test('slepen op een klus mag pas als die klus open is gezet, tenzij de instelling vrij slepen aan staat', () => {
+  const oud = m.data.vrijSlepen;
+  try {
+    m.data.vrijSlepen = false;
+    assert.equal(m.sleepDicht('k1'), true, 'standaard dicht');
+    m.sleepOpenZet('k1');
+    assert.equal(m.sleepDicht('k1'), false, 'open gezette klus');
+    assert.equal(m.sleepDicht('k2'), true, 'andere klussen blijven dicht');
+    m.sleepOpenZet('k2');
+    assert.equal(m.sleepDicht('k1'), true, 'maar één klus tegelijk open');
+    m.sleepOpenZet('k2');
+    assert.equal(m.sleepDicht('k2'), true, 'nogmaals klikken zet hem weer dicht');
+    m.data.vrijSlepen = true;
+    assert.equal(m.sleepDicht('k1'), false, 'instelling: altijd vrij slepen');
+  } finally { m.data.vrijSlepen = oud; }
+});

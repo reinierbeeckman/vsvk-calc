@@ -127,6 +127,9 @@
     <div class="fg" style="max-width:420px"><label class="f">Opslag op inhuur (%)<input type="number" class="num" id="set_opih" data-setpct="opslagInhuur" min="0" max="500" step="1" value="${esc(s.opslagInhuur)}"${dis}></label><label class="f">Opslag op inkoop materiaal (%)<input type="number" class="num" id="set_opink" data-setpct="opslagInkoop" min="0" max="500" step="1" value="${esc(s.opslagInkoop)}"${dis}></label></div>
     <div class="fg" style="max-width:420px"><label class="f">Korting snelle betaling ZZP (%)<input type="number" class="num" id="set_vroegk" data-setpct="vroegKorting" min="0" max="20" step="0.5" value="${esc(s.vroegKorting)}"${dis}></label><label class="f">Snelle betaling binnen (dagen)<input type="number" class="num" id="set_vroegd" data-setpct="vroegDagen" min="1" max="60" step="1" value="${esc(s.vroegDagen)}"${dis}></label><label class="f">Werkgeverslasten op uurloon (%)<input type="number" class="num" id="set_loonop" data-setpct="loonOpslag" min="0" max="150" step="1" value="${esc(s.loonOpslag)}"${dis}></label></div>
     <p class="hint">Telt mee in de dagstaat en het factuurvoorstel. Al verwerkte dagen houden het percentage van dat moment. Per klant kies je in het factuurvoorstel of er per week of per dag gefactureerd wordt.</p></div>
+  <div class="fsec"><h3>Planbord</h3>
+    <span class="swl"><button class="sw" role="switch" aria-checked="${!!s.vrijSlepen}" data-set="vrijSlepen" aria-label="Altijd vrij op klussen slepen"${dis}></button>Altijd vrij op klussen slepen</span>
+    <p class="hint">Uit (standaard): je zet eerst een klus open met de knop <b>🔓 Open voor slepen</b> in de klus. Alleen op die klus kun je dan medewerkers, materieel en materiaal neerzetten; zo verrijk je niet per ongeluk de verkeerde klus. Aan: je kunt op elke klus slepen zonder hem eerst open te zetten. Klussen zelf verschuiven kan altijd.</p></div>
   <div class="fsec"><h3>Werkbon</h3>
     <span class="swl"><button class="sw" role="switch" aria-checked="${!!s.tarievenOpBon}" data-set="tarievenOpBon" aria-label="Tarief tonen op de werkbon"${dis}></button>Tarief tonen op de werkbon</span>
     <span class="swl"><button class="sw" role="switch" aria-checked="${!!s.contactOpBon}" data-set="contactOpBon" aria-label="Telefoonnummers van collega's tonen op de werkbon"${dis}></button>Telefoonnummers van collega's tonen op de werkbon</span>
@@ -152,7 +155,7 @@
     return {
       reisHeenMin: s.reisHeenMin, reisTerugMin: s.reisTerugMin, opslagInhuur: s.opslagInhuur, opslagInkoop: s.opslagInkoop,
       vroegKorting: s.vroegKorting, vroegDagen: s.vroegDagen, loonOpslag: s.loonOpslag, tarievenOpBon: s.tarievenOpBon,
-      contactOpBon: s.contactOpBon, toeslagen: s.toeslagen.map(t => ({ id: t.id, naam: t.naam, verkoop: t.verkoop, zzp: t.zzp }))
+      contactOpBon: s.contactOpBon, vrijSlepen: !!s.vrijSlepen, toeslagen: s.toeslagen.map(t => ({ id: t.id, naam: t.naam, verkoop: t.verkoop, zzp: t.zzp }))
     };
   }
   /* wijzig: functie die de wijziging op een (kopie van de) instellingen toepast; zo kan hij na 412 opnieuw. */

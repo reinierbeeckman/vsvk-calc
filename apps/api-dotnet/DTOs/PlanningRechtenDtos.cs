@@ -22,11 +22,12 @@ public sealed record PlanningToeslagDto(string Id, string Naam, decimal Verkoop,
 public sealed record PlanningInstellingenDto(
   int ReisHeenMin, int ReisTerugMin, decimal OpslagInhuur, decimal OpslagInkoop, decimal VroegKorting,
   int VroegDagen, decimal LoonOpslag, bool TarievenOpBon, bool ContactOpBon, List<PlanningToeslagDto> Toeslagen,
-  List<string> Vaardigheden, List<string> Vestigingen, long Version, List<string> Materieelcategorieen);
+  List<string> Vaardigheden, List<string> Vestigingen, long Version, List<string> Materieelcategorieen, bool VrijSlepen = false);
 
 public sealed record PlanningInstellingenWriteRequest(
   int ReisHeenMin, int ReisTerugMin, decimal OpslagInhuur, decimal OpslagInkoop, decimal VroegKorting,
-  int VroegDagen, decimal LoonOpslag, bool TarievenOpBon, bool ContactOpBon, List<PlanningToeslagDto>? Toeslagen);
+  int VroegDagen, decimal LoonOpslag, bool TarievenOpBon, bool ContactOpBon, List<PlanningToeslagDto>? Toeslagen,
+  bool? VrijSlepen = null);
 
 public sealed record PlanningVaardighedenWriteRequest(List<string>? Namen);
 

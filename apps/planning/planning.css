@@ -133,3 +133,6 @@ tr.subregel>td{padding:0 0 10px 34px;background:var(--surface-2, #f6f4ef)}
 .mtarieven .mtacties{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .mtarieven .mtnieuw,.mtarieven tr.mtbewerk>td{background:var(--surface-2, #f6f4ef);padding:10px}
 .mtarieven .mttabel td:nth-child(5),.mtarieven .mttabel td:nth-child(6),.mtarieven .mttabel td:nth-child(7){white-space:nowrap}
+
+/* Ruimte voor de scrollbalk altijd vasthouden: bij wisselen van tab verspringt de pagina dan niet opzij. */
+html{scrollbar-gutter:stable}

@@ -1450,6 +1450,27 @@
         }
       });
     }
+    /* Tab of subtab wisselen: houd de hoogte van de pagina even vast tot de nieuwe inhoud geladen is,
+       zodat het scherm niet inklapt naar een korte 'laden…'-melding en weer terugspringt. */
+    const hoogteVast = (() => {
+      let timer = null;
+      return () => {
+        const main = document.querySelector('main.wrap'); if (!main || typeof setTimeout !== 'function') return;
+        if (!timer) main.style.minHeight = main.offsetHeight + 'px';
+        clearTimeout(timer);
+        const start = Date.now();
+        const los = () => {
+          const laadt = document.documentElement?.hasAttribute?.('data-vsvk-loading');
+          if ((laadt || Date.now() - start < 600) && Date.now() - start < 3000) { timer = setTimeout(los, 100); return; }
+          timer = null; main.style.minHeight = '';
+        };
+        timer = setTimeout(los, 100);
+      };
+    })();
+    document.addEventListener?.('click', event => {
+      const knop = event.target?.closest?.('[data-section],[data-list],[role="tab"],.subnav button,.tabs button');
+      if (knop && !knop.disabled) hoogteVast();
+    }, true);
     document.querySelectorAll('[data-section]').forEach(button => button.addEventListener('click', () => showSection(button.dataset.section)));
     document.querySelectorAll('[data-list]').forEach(button => button.addEventListener('click', () => load(button.dataset.list)));
     document.querySelector('#add').addEventListener('click', openCreate);

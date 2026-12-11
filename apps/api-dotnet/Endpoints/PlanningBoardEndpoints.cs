@@ -101,7 +101,8 @@ public static class PlanningBoardEndpoints
       .Produces<PlanningOverviewSignalsDto>(200).Produces(400).Produces(401).Produces(403);
 
     group.MapGet("/planbord/beschikbaarheid", async (
-      DateOnly from, DateOnly to, VsvkDbContext db, HttpContext http, CancellationToken cancellationToken) =>
+      DateOnly from, DateOnly to, VsvkDbContext db, PlanningInstellingenRepository instellingen, HttpContext http,
+      CancellationToken cancellationToken) =>
     {
       if (to < from || to.DayNumber - from.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
       var absences = await db.Afwezigheden.AsNoTracking()
@@ -119,7 +120,8 @@ public static class PlanningBoardEndpoints
             .FirstOrDefault(), item.Zoeknaam))
         .ToListAsync(cancellationToken);
       http.Response.Headers.CacheControl = "private, no-store";
-      return Results.Ok(new PlanningBoardAvailabilityDto(absences, equipment));
+      var vrijSlepen = await instellingen.VrijSlepenAsync(cancellationToken);
+      return Results.Ok(new PlanningBoardAvailabilityDto(absences, equipment, vrijSlepen));
     }).WithSummary("Afwezigheid en materieelgegevens voor het planbord")
       .Produces<PlanningBoardAvailabilityDto>(200).Produces(400).Produces(401).Produces(403);
 
