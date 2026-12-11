@@ -63,6 +63,25 @@ public sealed class WerkbonRegistratieTests
   }
 
   [Fact]
+  public void ReistijdTerugApartWordtNietVerdeeld()
+  {
+    Assert.Equal((40, 25), WerkbonRegistratieRepository.ReisHeenTerug(new TimeOnly(6, 30), new TimeOnly(16, 0), 40, 25));
+    var (h, t) = WerkbonRegistratieRepository.ReisHeenTerug(new TimeOnly(7, 0), new TimeOnly(8, 0), 50, 50);
+    Assert.True(h + t <= 60);
+    Assert.False(WerkbonRegistratieRepository.Geldig(Request() with { ReistijdTerugMin = -1 }));
+    Assert.True(WerkbonRegistratieRepository.Geldig(Request() with { ReistijdTerugMin = 30 }));
+  }
+
+  [Fact]
+  public void OrdernummersWordenOpgeschoondEnBegrensd()
+  {
+    Assert.Equal(["PO-1", "PO-2"], WerkbonRegistratieRepository.SchoneOrdernummers([" PO-1 ", "", "PO-2"]));
+    Assert.Null(WerkbonRegistratieRepository.SchoneOrdernummers([new string('x', 101)]));
+    Assert.Null(WerkbonRegistratieRepository.SchoneOrdernummers(Enumerable.Range(0, 51).Select(i => "PO" + i).ToList()));
+    Assert.Null(WerkbonRegistratieRepository.SchoneOrdernummers(null));
+  }
+
+  [Fact]
   public void ReistijdNooitLangerDanDeDag()
   {
     var (h, t) = WerkbonRegistratieRepository.VerdeelReis(new TimeOnly(7, 0), new TimeOnly(8, 0), 200, 100, 100);

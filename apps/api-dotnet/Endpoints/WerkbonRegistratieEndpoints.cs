@@ -49,6 +49,24 @@ public static class WerkbonRegistratieEndpoints
     }).WithSummary("Gedigitaliseerde uren en extra's wijzigen met If-Match")
       .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
+    // Ordernummers van de klant (horen bij de werkopdracht) vanuit Digitaliseren; If-Match = versie van de werkopdracht.
+    group.MapPut("/{id:guid}/ordernummers", async (Guid id, WerkbonOrdernummersRequest request, ClaimsPrincipal user,
+      HttpContext http, WerkbonRegistratieRepository repository, CancellationToken cancellationToken) =>
+    {
+      if (!MagSchrijven(user)) return Results.Forbid();
+      var precondition = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      var nummers = WerkbonRegistratieRepository.SchoneOrdernummers(request.Ordernummers);
+      if (nummers is null) return Results.BadRequest("Maximaal 50 ordernummers van elk maximaal 100 tekens.");
+      var (status, resultaat) = await repository.SaveOrdernummersAsync(id, precondition.Version!.Value, nummers, Branch(user), cancellationToken);
+      if (status == WerkbonRegistratieMutatie.NietGevonden) return Results.NotFound();
+      if (status == WerkbonRegistratieMutatie.Conflict) return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      http.Response.Headers.ETag = StrongEtag.Format(resultaat!.Version);
+      http.Response.Headers.CacheControl = "private, no-store";
+      return Results.Ok(resultaat);
+    }).WithSummary("Ordernummers van de klant op de werkopdracht van deze werkbon wijzigen met If-Match")
+      .Produces<WerkbonOrdernummersDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
+
     // Inkoop: tijden corrigeren, vaststellen en heropenen (recht Bewerken op 3 Inkoop én een afrondrol).
     group.MapPut("/{id:guid}/uren", async (Guid id, WerkbonUrenWriteRequest request, ClaimsPrincipal user,
       HttpContext http, WerkbonInkoopRepository repository, CancellationToken cancellationToken) =>

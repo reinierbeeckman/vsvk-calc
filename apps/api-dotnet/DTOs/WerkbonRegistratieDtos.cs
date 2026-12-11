@@ -14,13 +14,14 @@ public sealed record WerkbonOrigineelDto(TimeOnly? Start, TimeOnly? Eind, int? R
 public sealed record WerkbonRegistratieDto(
   Guid WerkbonId, TimeOnly? Start, TimeOnly? Eind, int? ReistijdMin, int? PauzeMin, string? Opmerking,
   List<WerkbonExtraDto> Extra, string? OvergenomenDoor, DateTimeOffset? OvergenomenOp,
-  WerkbonOrigineelDto? Origineel, long Version, WerkbonUrenDto? Uren = null);
+  WerkbonOrigineelDto? Origineel, long Version, WerkbonUrenDto? Uren = null, int? ReistijdTerugMin = null);
 
 /// <summary>Per werkbon: telefoon van de medewerker (WhatsApp) en de registratie als die er is.</summary>
 public sealed record WerkbonDigitaalDto(Guid WerkbonId, string? Telefoon, WerkbonRegistratieDto? Registratie);
 
 public sealed record WerkbonRegistratieWriteRequest(
-  TimeOnly? Start, TimeOnly? Eind, int? ReistijdMin, int? PauzeMin, string? Opmerking, List<WerkbonExtraDto>? Extra);
+  TimeOnly? Start, TimeOnly? Eind, int? ReistijdMin, int? PauzeMin, string? Opmerking, List<WerkbonExtraDto>? Extra,
+  int? ReistijdTerugMin = null);
 
 /// <summary>Resultaat van opslaan: de registratie en de (eventueel bijgewerkte) status van de werkbon.</summary>
 public sealed record WerkbonRegistratieResultDto(WerkbonRegistratieDto Registratie, string Status);
@@ -35,6 +36,10 @@ public sealed record WerkbonUrenDto(
 public sealed record WerkbonUrenWriteRequest(
   TimeOnly? Vertrek, TimeOnly? Aankomst, TimeOnly? VertrekWerk, TimeOnly? Terug, int? PauzeMin,
   int? InkoopMin, string? InkoopReden);
+
+/// <summary>Ordernummers van de klant op de werkopdracht van een werkbon (gelden voor de hele werkopdracht).</summary>
+public sealed record WerkbonOrdernummersRequest(List<string>? Ordernummers);
+public sealed record WerkbonOrdernummersDto(Guid WerkopdrachtId, long Version, List<string> Ordernummers);
 
 public sealed record WerkbonVaststellenItem(Guid Id, long Version);
 public sealed record WerkbonVaststellenRequest(List<WerkbonVaststellenItem>? Bonnen);

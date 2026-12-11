@@ -891,3 +891,10 @@ alter table werkbon_registratie_extra add constraint ck_werkbon_registratie_extr
 alter table werkbon_registratie_extra drop constraint if exists ck_werkbon_registratie_extra_wie;
 alter table werkbon_registratie_extra add constraint ck_werkbon_registratie_extra_wie
   check (medewerker_id is null or inhuurmedewerker_id is null);
+
+-- Reistijd terug apart op de werkbon. Leeg = oude manier: reistijd_min is de totale reistijd en wordt verdeeld zoals gepland.
+-- Ingevuld = reistijd_min is de reistijd heen en reistijd_terug_min de reistijd terug, zoals de medewerker ze schreef.
+alter table werkbon_registraties add column if not exists reistijd_terug_min integer null;
+alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_reis_terug;
+alter table werkbon_registraties add constraint ck_werkbon_registraties_reis_terug
+  check (reistijd_terug_min is null or reistijd_terug_min between 0 and 1440);
