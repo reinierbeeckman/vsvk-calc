@@ -1,7 +1,12 @@
 namespace Vsvk.Api.DTOs;
 
-/// <summary>Extra meegenomen materiaal zoals het op de papieren werkbon staat.</summary>
-public sealed record WerkbonExtraDto(string Omschrijving, string Aantal, string Eenheid);
+/// <summary>
+/// Extra op de werkbon. Soort 'vrij' = meegenomen materiaal zoals het op papier staat. Bij het digitaliseren kan de
+/// administratie ook buiten de planning om afrekenen: 'mens' (MedewerkerId of InhuurmedewerkerId, FunctieId, Aantal = uren),
+/// 'materieel' (MaterieelId, Aantal in de eenheid van de tariefafspraak) of 'materiaal' (ArtikelId, Aantal).
+/// </summary>
+public sealed record WerkbonExtraDto(string Omschrijving, string Aantal, string Eenheid, string Soort = "vrij",
+  Guid? MedewerkerId = null, Guid? InhuurmedewerkerId = null, int? FunctieId = null, Guid? MaterieelId = null, Guid? ArtikelId = null);
 
 /// <summary>Wat er op papier stond toen de bon voor het eerst werd gedigitaliseerd.</summary>
 public sealed record WerkbonOrigineelDto(TimeOnly? Start, TimeOnly? Eind, int? ReistijdMin, int? PauzeMin);

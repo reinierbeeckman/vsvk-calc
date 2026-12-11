@@ -90,7 +90,15 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
           tarieven.TryGetValue(id, out var lijst) ? lijst : []));
       }
 
-    return new(functies, klant, toeslagen, opslag, medewerkers, materieel, inhuur, vroegKorting, vroegDagen, termijn);
+    var artikelen = new List<VerkoopArtikelDto>();
+    await using (var command = new NpgsqlCommand("""
+      select a.id, a.naam, e.naam, a.tarief from artikelen a join artikel_eenheden e on e.id = a.eenheid_id
+      where a.actief order by a.naam
+      """, connection))
+    await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+      while (await reader.ReadAsync(cancellationToken))
+        artikelen.Add(new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), Dec(reader, 3)));
+    return new(functies, klant, toeslagen, opslag, medewerkers, materieel, inhuur, vroegKorting, vroegDagen, termijn, artikelen);
   }
 
   private const string UrenstaatKolommen = """

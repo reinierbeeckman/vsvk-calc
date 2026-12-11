@@ -12,6 +12,8 @@ public sealed record VerkoopMedewerkerDto(string Id, string Contract, decimal? U
 public sealed record VerkoopMaterieelDto(Guid Id, string? Code, string? Naam, string Per, decimal? Uurprijs, decimal? Dagprijs, decimal? Weekprijs,
   decimal? Prijs = null, string? Afspraak = null);
 public sealed record VerkoopInhuurTariefDto(int FunctieId, decimal Prijs);
+/// <summary>Artikel (materiaal) met verkooptarief per eenheid; Tarief leeg = 'zie prijs' (geen vast tarief).</summary>
+public sealed record VerkoopArtikelDto(Guid Id, string Naam, string? Eenheid, decimal? Tarief);
 /// <summary>Inhuurmedewerker; ZZP'ers (eigen bedrijf) hebben KvK en een inkooptarief per functie voor de self-bill.</summary>
 public sealed record VerkoopInhuurDto(Guid Id, string Naam, bool Zzp, string? Kvk, List<VerkoopInhuurTariefDto> Tarieven);
 
@@ -19,7 +21,7 @@ public sealed record VerkoopInhuurDto(Guid Id, string Naam, bool Zzp, string? Kv
 public sealed record VerkoopReferentiesDto(
   List<VerkoopFunctieDto> Functies, List<VerkoopKlantTariefDto> KlantTarieven, List<VerkoopToeslagDto> Toeslagen,
   decimal LoonOpslag, List<VerkoopMedewerkerDto> Medewerkers, List<VerkoopMaterieelDto> Materieel, List<VerkoopInhuurDto> Inhuur,
-  decimal VroegKorting, int VroegDagen, int SbTermijn);
+  decimal VroegKorting, int VroegDagen, int SbTermijn, List<VerkoopArtikelDto>? Artikelen = null);
 
 public sealed record UrenstaatMaterieelUrenDto(Guid KlusId, Guid MaterieelId, int Minuten);
 public sealed record UrenstaatExtraDto(string? Omschrijving, decimal Aantal, decimal Prijs, string? Eenheid);

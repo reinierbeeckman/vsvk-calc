@@ -167,11 +167,11 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
   {
     var extra = new List<WerkbonExtraDto>();
     await using (var regels = new NpgsqlCommand(
-      "select omschrijving, aantal, eenheid from werkbon_registratie_extra where werkbon_id = @id order by volgorde", connection, transaction))
+      $"select {WerkbonRegistratieRepository.ExtraKolommen} from werkbon_registratie_extra where werkbon_id = @id order by volgorde", connection, transaction))
     {
       regels.Parameters.AddWithValue("id", werkbonId);
       await using var reader = await regels.ExecuteReaderAsync(cancellationToken);
-      while (await reader.ReadAsync(cancellationToken)) extra.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+      while (await reader.ReadAsync(cancellationToken)) extra.Add(WerkbonRegistratieRepository.LeesExtra(reader, 0));
     }
     await using var command = new NpgsqlCommand($"select {RegKolommen} from werkbon_registraties r where r.werkbon_id = @id", connection, transaction);
     command.Parameters.AddWithValue("id", werkbonId);

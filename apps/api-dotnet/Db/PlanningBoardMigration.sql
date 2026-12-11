@@ -858,3 +858,19 @@ alter table klus_behoeften add column if not exists inhuurmedewerker_id uuid nul
 alter table klus_behoeften drop constraint if exists ck_klus_behoeften_specifiek;
 alter table klus_behoeften add constraint ck_klus_behoeften_specifiek
   check (medewerker_id is null or inhuurmedewerker_id is null);
+
+-- Extra buiten de planning op een werkbon (Digitaliseren): naast vrije regels ook een medewerker (uren tegen het
+-- arbeidstarief van de functie), een stuk materieel of een materiaal (artikel), zodat Verkoop ze met tarief afrekent.
+alter table werkbon_registratie_extra
+  add column if not exists soort varchar(20) not null default 'vrij',
+  add column if not exists medewerker_id uuid null references user_information(keycloak_sub) on delete set null,
+  add column if not exists inhuurmedewerker_id uuid null references inhuurmedewerkers(id) on delete set null,
+  add column if not exists functie_id integer null references functies(id) on delete set null,
+  add column if not exists materieel_id uuid null references materieel(id) on delete set null,
+  add column if not exists artikel_id uuid null references artikelen(id) on delete set null;
+alter table werkbon_registratie_extra drop constraint if exists ck_werkbon_registratie_extra_soort;
+alter table werkbon_registratie_extra add constraint ck_werkbon_registratie_extra_soort
+  check (soort in ('vrij', 'mens', 'materieel', 'materiaal'));
+alter table werkbon_registratie_extra drop constraint if exists ck_werkbon_registratie_extra_wie;
+alter table werkbon_registratie_extra add constraint ck_werkbon_registratie_extra_wie
+  check (medewerker_id is null or inhuurmedewerker_id is null);

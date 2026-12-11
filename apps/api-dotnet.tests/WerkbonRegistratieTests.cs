@@ -33,6 +33,23 @@ public sealed class WerkbonRegistratieTests
     Assert.False(WerkbonRegistratieRepository.Geldig(Request(extra: [new(new string('x', 301), "1", "st")])));
   }
 
+  [Fact]
+  public void ExtraBuitenDePlanningMoetBijDeSoortPassen()
+  {
+    var mw = Guid.NewGuid(); var stuk = Guid.NewGuid(); var artikel = Guid.NewGuid();
+    bool Geldig(WerkbonExtraDto x) => WerkbonRegistratieRepository.Geldig(Request(extra: [x]));
+    Assert.True(Geldig(new("Jan", "4", "uur", "mens", MedewerkerId: mw, FunctieId: 3)));
+    Assert.True(Geldig(new("Piet", "2,5", "uur", "mens", InhuurmedewerkerId: mw)), "functie mag later");
+    Assert.True(Geldig(new("Kraan", "1", "dag", "materieel", MaterieelId: stuk)));
+    Assert.True(Geldig(new("Zand", "2", "m3", "materiaal", ArtikelId: artikel)));
+    Assert.False(Geldig(new("Jan", "4", "uur", "mens")), "mens zonder persoon");
+    Assert.False(Geldig(new("Jan", "4", "uur", "mens", MedewerkerId: mw, InhuurmedewerkerId: mw)), "niet allebei");
+    Assert.False(Geldig(new("Kraan", "1", "dag", "materieel")), "materieel zonder stuk");
+    Assert.False(Geldig(new("Zand", "2", "m3", "materiaal", MaterieelId: stuk)), "materiaal met verkeerde verwijzing");
+    Assert.False(Geldig(new("Zand", "2", "m3", "vrij", ArtikelId: artikel)), "vrije regel zonder verwijzing");
+    Assert.False(Geldig(new("?", "1", "st", "onbekend")));
+  }
+
   [Theory]
   [InlineData(45, 30, 30, 22, 23)]   // geschreven reistijd verdeeld zoals gepland (30/30 → helft)
   [InlineData(60, 45, 15, 45, 15)]   // naar verhouding van de planning

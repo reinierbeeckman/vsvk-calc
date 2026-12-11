@@ -157,18 +157,27 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       wis.Parameters.AddWithValue("id", werkbonId);
       await wis.ExecuteNonQueryAsync(cancellationToken);
     }
-    var extra = (request.Extra ?? []).Where(x => !string.IsNullOrWhiteSpace(x.Omschrijving) || !string.IsNullOrWhiteSpace(x.Aantal)).ToList();
+    var extra = (request.Extra ?? []).Where(x => !string.IsNullOrWhiteSpace(x.Omschrijving) || !string.IsNullOrWhiteSpace(x.Aantal)
+      || ExtraSoort(x) != "vrij").Select(Schoon).ToList();
     for (var index = 0; index < extra.Count; index++)
     {
+      var x = extra[index];
       await using var regel = new NpgsqlCommand("""
-        insert into werkbon_registratie_extra (werkbon_id, volgorde, omschrijving, aantal, eenheid)
-        values (@id, @volgorde, @omschrijving, @aantal, @eenheid)
+        insert into werkbon_registratie_extra (werkbon_id, volgorde, omschrijving, aantal, eenheid,
+          soort, medewerker_id, inhuurmedewerker_id, functie_id, materieel_id, artikel_id)
+        values (@id, @volgorde, @omschrijving, @aantal, @eenheid, @soort, @mw, @ih, @functie, @materieel, @artikel)
         """, connection, transaction);
       regel.Parameters.AddWithValue("id", werkbonId);
       regel.Parameters.AddWithValue("volgorde", index);
-      regel.Parameters.AddWithValue("omschrijving", (extra[index].Omschrijving ?? "").Trim());
-      regel.Parameters.AddWithValue("aantal", (extra[index].Aantal ?? "").Trim());
-      regel.Parameters.AddWithValue("eenheid", (extra[index].Eenheid ?? "").Trim());
+      regel.Parameters.AddWithValue("omschrijving", x.Omschrijving);
+      regel.Parameters.AddWithValue("aantal", x.Aantal);
+      regel.Parameters.AddWithValue("eenheid", x.Eenheid);
+      regel.Parameters.AddWithValue("soort", x.Soort);
+      regel.Parameters.Add(new NpgsqlParameter("mw", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)x.MedewerkerId ?? DBNull.Value });
+      regel.Parameters.Add(new NpgsqlParameter("ih", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)x.InhuurmedewerkerId ?? DBNull.Value });
+      regel.Parameters.Add(new NpgsqlParameter("functie", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)x.FunctieId ?? DBNull.Value });
+      regel.Parameters.Add(new NpgsqlParameter("materieel", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)x.MaterieelId ?? DBNull.Value });
+      regel.Parameters.Add(new NpgsqlParameter("artikel", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)x.ArtikelId ?? DBNull.Value });
       await regel.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -209,8 +218,7 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       lees.Parameters.AddWithValue("id", werkbonId);
       await using var reader = await lees.ExecuteReaderAsync(cancellationToken);
       await reader.ReadAsync(cancellationToken);
-      opgeslagen = Lees(reader, 0, extra.Select(x => new WerkbonExtraDto(
-        (x.Omschrijving ?? "").Trim(), (x.Aantal ?? "").Trim(), (x.Eenheid ?? "").Trim())).ToList());
+      opgeslagen = Lees(reader, 0, extra);
     }
     await transaction.CommitAsync(cancellationToken);
     return new(WerkbonRegistratieMutatie.Ok, new(opgeslagen, status));
@@ -265,7 +273,35 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     request.ReistijdMin is null or (>= 0 and <= 1440) && request.PauzeMin is null or (>= 0 and <= 1440) &&
     (request.Opmerking?.Length ?? 0) <= 2000 && (request.Extra?.Count ?? 0) <= 50 &&
     (request.Extra ?? []).All(x => (x.Omschrijving?.Length ?? 0) <= 300 && (x.Aantal?.Length ?? 0) <= 30 &&
-      (x.Eenheid?.Length ?? 0) <= 30);
+      (x.Eenheid?.Length ?? 0) <= 30 && ExtraGeldig(x));
+
+  private static string ExtraSoort(WerkbonExtraDto x) => string.IsNullOrWhiteSpace(x.Soort) ? "vrij" : x.Soort.Trim().ToLowerInvariant();
+
+  /// <summary>Soort klopt en de verwijzing past bij de soort: mens = medewerker óf inhuurmedewerker, materieel = stuk, materiaal = artikel.</summary>
+  internal static bool ExtraGeldig(WerkbonExtraDto x) => ExtraSoort(x) switch
+  {
+    "vrij" => x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null && x.ArtikelId is null,
+    "mens" => (x.MedewerkerId is null) != (x.InhuurmedewerkerId is null) && x.MaterieelId is null && x.ArtikelId is null && x.FunctieId is null or > 0,
+    "materieel" => x.MaterieelId is not null && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.ArtikelId is null,
+    "materiaal" => x.ArtikelId is not null && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null,
+    _ => false
+  };
+
+  private static WerkbonExtraDto Schoon(WerkbonExtraDto x) => x with
+  {
+    Omschrijving = (x.Omschrijving ?? "").Trim(), Aantal = (x.Aantal ?? "").Trim(), Eenheid = (x.Eenheid ?? "").Trim(), Soort = ExtraSoort(x)
+  };
+
+  /// <summary>Kolommen van werkbon_registratie_extra in de volgorde van <see cref="LeesExtra"/>.</summary>
+  internal const string ExtraKolommen =
+    "omschrijving, aantal, eenheid, soort, medewerker_id, inhuurmedewerker_id, functie_id, materieel_id, artikel_id";
+
+  internal static WerkbonExtraDto LeesExtra(NpgsqlDataReader reader, int o)
+  {
+    Guid? Id(int i) => reader.IsDBNull(o + i) ? null : reader.GetGuid(o + i);
+    return new(reader.GetString(o), reader.GetString(o + 1), reader.GetString(o + 2), reader.GetString(o + 3),
+      Id(4), Id(5), reader.IsDBNull(o + 6) ? null : reader.GetInt32(o + 6), Id(7), Id(8));
+  }
 
   private static string? Leeg(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -288,8 +324,8 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid? werkbonId, CancellationToken cancellationToken)
   {
     var result = new Dictionary<Guid, List<WerkbonExtraDto>>();
-    await using var command = new NpgsqlCommand("""
-      select werkbon_id, omschrijving, aantal, eenheid from werkbon_registratie_extra
+    await using var command = new NpgsqlCommand($"""
+      select werkbon_id, {ExtraKolommen} from werkbon_registratie_extra
       where @id::uuid is null or werkbon_id = @id::uuid order by werkbon_id, volgorde
       """, connection, transaction);
     command.Parameters.Add(new NpgsqlParameter("id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)werkbonId ?? DBNull.Value });
@@ -298,7 +334,7 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     {
       var id = reader.GetGuid(0);
       if (!result.TryGetValue(id, out var lijst)) result[id] = lijst = [];
-      lijst.Add(new(reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+      lijst.Add(LeesExtra(reader, 1));
     }
     return result;
   }
