@@ -78,6 +78,21 @@ test('werkbon-voorbeeld bevat barcode, medewerker, klant, planning en uren', () 
   assert.ok(m.paperHTML(m.normSlip(lijstItem), null).includes('WB-0001-01'), 'ook zonder werkopdracht-details');
 });
 
+test('digitaliseren: extra buiten de planning apart van de vrije regels, heen en terug naar de API', () => {
+  const r = plain(m.normReg({ werkbonId: 'b1', start: '07:30:00', eind: '16:00:00', version: 1, extra: [
+    { omschrijving: 'Zand', aantal: '2', eenheid: 'm3', soort: 'vrij' },
+    { omschrijving: 'Piet', aantal: '4,5', eenheid: 'uur', soort: 'mens', inhuurmedewerkerId: 'ih1', functieId: 3 },
+    { omschrijving: 'Kraan', aantal: '1', eenheid: 'dag', soort: 'materieel', materieelId: 'mt1' }] }));
+  assert.deepEqual(r.extra.map(x => x.omschr), ['Zand'], 'vrije regels blijven op de bon');
+  assert.deepEqual(r.extraT.map(x => [x.soort, x.wie || x.materieelId, x.aantal]), [['mens', 'ext:ih1', '4,5'], ['materieel', 'mt1', '1']]);
+  const api = plain(r.extraT.map(m.extraNaarApi));
+  assert.deepEqual([api[0].medewerkerId, api[0].inhuurmedewerkerId, api[0].functieId, api[0].materieelId], [null, 'ih1', 3, null]);
+  assert.deepEqual([api[1].soort, api[1].materieelId, api[1].artikelId, api[1].functieId], ['materieel', 'mt1', null, null]);
+  assert.equal(m.aantalGetal('4:30', true), 4.5);
+  assert.equal(m.aantalGetal('2,5', false), 2.5);
+  assert.equal(m.aantalGetal('', true), 0);
+});
+
 test('werkbon: alleen de code van de functie, niet de functienaam', () => {
   const met = m.paperHTML(m.normSlip({ ...lijstItem, functieId: 7, functieCode: 'VKM2' }), null);
   assert.ok(met.includes('class="wbcode"') && met.includes('VKM2'), 'code staat op de bon');
