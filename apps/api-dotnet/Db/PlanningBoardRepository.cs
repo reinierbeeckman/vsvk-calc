@@ -142,7 +142,9 @@ public sealed class PlanningBoardRepository(
       .OrderBy(employee => employee.DisplayName)
       .Select(employee => new PlanningBoardLookupDto(employee.KeycloakSubject, employee.DisplayName ?? "Onbekende medewerker"))
       .ToListAsync(cancellationToken);
-    var subcontractors = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Actief)
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardSubcontractorLookupDto(
         item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam,
@@ -205,7 +207,7 @@ public sealed class PlanningBoardRepository(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
         item.Telefoon, item.Email, item.Actief, item.Version,
         context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
-          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList(), item.UitDienstPer))
       .ToListAsync(cancellationToken);
 
   public async Task<PlanningBoardSaveResult> CreateAsync(
@@ -430,14 +432,17 @@ public sealed class PlanningBoardRepository(
     {
       Id = Guid.NewGuid(), LeverancierId = request.LeverancierId, Naam = request.Naam!.Trim(),
       Functie = request.Functie, Telefoon = request.Telefoon, Email = request.Email,
-      Actief = request.Actief, Version = 1
+      Actief = Vsvk.Api.Services.Dienstverband.IsActief(
+        request.Actief, request.UitDienstPer, Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday),
+      UitDienstPer = request.UitDienstPer, Version = 1
     };
     context.Inhuurmedewerkers.Add(item);
     await context.SaveChangesAsync(cancellationToken);
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(candidate => candidate.Id == item.Id)
       .Select(candidate => new PlanningSubcontractorListDto(
         candidate.Id, candidate.LeverancierId, candidate.Leverancier.Bedrijfsnaam, candidate.Naam,
-        candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version, null))
+        candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version, null,
+        candidate.UitDienstPer))
       .SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
@@ -485,6 +490,8 @@ public sealed class PlanningBoardRepository(
   {
     if (!await context.Leveranciers.AsNoTracking().AnyAsync(item => item.Id == request.LeverancierId, cancellationToken))
       return new(PlanningBoardSaveStatus.Invalid, null);
+    var actief = Vsvk.Api.Services.Dienstverband.IsActief(
+      request.Actief, request.UitDienstPer, Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday);
     var updated = await context.Inhuurmedewerkers.Where(item => item.Id == id && item.Version == version)
       .ExecuteUpdateAsync(setters => setters
         .SetProperty(item => item.Version, item => item.Version + 1)
@@ -493,7 +500,8 @@ public sealed class PlanningBoardRepository(
         .SetProperty(item => item.Functie, request.Functie)
         .SetProperty(item => item.Telefoon, request.Telefoon)
         .SetProperty(item => item.Email, request.Email)
-        .SetProperty(item => item.Actief, request.Actief), cancellationToken);
+        .SetProperty(item => item.UitDienstPer, request.UitDienstPer)
+        .SetProperty(item => item.Actief, actief), cancellationToken);
     if (updated == 0)
     {
       var exists = await context.Inhuurmedewerkers.AsNoTracking().AnyAsync(item => item.Id == id, cancellationToken);
@@ -502,7 +510,7 @@ public sealed class PlanningBoardRepository(
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Id == id)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
-        item.Telefoon, item.Email, item.Actief, item.Version, null)).SingleAsync(cancellationToken);
+        item.Telefoon, item.Email, item.Actief, item.Version, null, item.UitDienstPer)).SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
 

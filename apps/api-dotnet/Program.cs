@@ -33,6 +33,7 @@ builder.Services.AddScoped<VestigingRepository>();
 builder.Services.AddScoped<ArtikelRepository>();
 builder.Services.AddScoped<PlanningRepository>();
 builder.Services.AddScoped<TeamRepository>();
+builder.Services.AddHostedService<Vsvk.Api.Services.UitDienstVerwerker>();
 builder.Services.AddSingleton<PlanningRechtenRepository>();
 builder.Services.AddSingleton<PlanningRechtenCache>();
 builder.Services.AddSingleton<VestigingCache>();

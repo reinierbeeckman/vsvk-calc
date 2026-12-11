@@ -480,13 +480,17 @@ public sealed class PlanningKlusWindowRepository(
   }
 
   /// <summary>Alle inhuurmedewerkers met leverancier en functies, voor toetsen en voorstellen per behoefte.</summary>
-  private async Task<List<ExternalRow>> LoadExternalsAsync(CancellationToken cancellationToken) =>
-    await context.Inhuurmedewerkers.AsNoTracking()
+  private async Task<List<ExternalRow>> LoadExternalsAsync(CancellationToken cancellationToken)
+  {
+    var vandaag = TeamScheduleRules.NetherlandsToday;
+    return await context.Inhuurmedewerkers.AsNoTracking()
       .OrderBy(item => item.Naam)
-      .Select(item => new ExternalRow(item.Id, item.Naam, item.Leverancier.Bedrijfsnaam, item.Actief,
+      .Select(item => new ExternalRow(item.Id, item.Naam, item.Leverancier.Bedrijfsnaam,
+        item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag),
         context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
           .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList()))
       .ToListAsync(cancellationToken);
+  }
 
   private async Task<List<EmployeeRow>> LoadEmployeesAsync(CancellationToken cancellationToken) =>
     await context.UserInformation.AsNoTracking()

@@ -167,13 +167,14 @@ public sealed record PlanningRecentWorkOrderDto(
 /// <param name="Functies">Functies uit inhuurmedewerker_functies (alleen gevuld in de lijst).</param>
 public sealed record PlanningSubcontractorListDto(
   Guid Id, int LeverancierId, string Leverancier, string Naam, string? Functie,
-  string? Telefoon, string? Email, bool Actief, long Version, List<string>? Functies = null)
+  string? Telefoon, string? Email, bool Actief, long Version, List<string>? Functies = null, DateOnly? UitDienstPer = null)
 {
   public string ETag => StrongEtag.Format(Version);
 }
 
 public sealed record PlanningSubcontractorWriteDto(
-  int LeverancierId, string? Naam, string? Functie, string? Telefoon, string? Email, bool Actief = true);
+  int LeverancierId, string? Naam, string? Functie, string? Telefoon, string? Email, bool Actief = true,
+  DateOnly? UitDienstPer = null);
 
 public enum PlanningBoardSaveStatus { Saved, NotFound, Conflict, Invalid }
 public sealed record PlanningBoardSaveResult(PlanningBoardSaveStatus Status, PlanningBoardWorkOrderDto? WorkOrder);

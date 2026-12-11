@@ -712,6 +712,7 @@
           form.append(el('b', { textContent: zzp ? 'Nieuwe ZZP\'er' : 'Nieuwe inhuurmedewerker' }));
           const naam = veld(grid, 'Naam *', el('input', { maxLength: 255 })), functie = veld(grid, 'Functie', el('input', { maxLength: 200 }));
           const tel = veld(grid, 'Telefoon', el('input', { maxLength: 50, type: 'tel' })), mail = veld(grid, 'E-mail', el('input', { maxLength: 255, type: 'email' }));
+          const uit = veld(grid, 'Uit dienst per', el('input', { type: 'date' }));
           let kvk = null, btw = null, regel = null;
           if (zzp) {
             kvk = veld(grid, 'KvK-nummer *', el('input', { maxLength: 20, inputMode: 'numeric' }));
@@ -729,7 +730,7 @@
             ok.disabled = true; st.textContent = 'Toevoegen…';
             try {
               const nieuwRec = await request('/api/planning/inhuurmedewerkers', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ leverancierId: Number(leverancierId), naam: naam.value.trim(), functie: functie.value.trim() || null, telefoon: tel.value.trim() || null, email: mail.value.trim() || null, actief: true }) });
+                body: JSON.stringify({ leverancierId: Number(leverancierId), naam: naam.value.trim(), functie: functie.value.trim() || null, telefoon: tel.value.trim() || null, email: mail.value.trim() || null, actief: true, uitDienstPer: uit.value || null }) });
               if (zzp) await request('/api/planning/inhuurmedewerkers/' + encodeURIComponent(nieuwRec.id) + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + nieuwRec.version + '"' },
                 body: JSON.stringify({ zzp: true, kvk: kvk.value.trim(), btwNummer: btw.value.trim() || null, sbBtw: regel.value, tarieven: [] }) });
               await opnieuw();
@@ -753,7 +754,7 @@
         catch (error) { kaart.textContent = persoon.naam + ': ophalen mislukt (' + error.message + ')'; continue; }
         const teken = (rec, behoud) => {
           kaart.replaceChildren(); kaart.classList.toggle('off', stam.actief === false);
-          const v = behoud || { naam: stam.naam || '', functie: stam.functie || '', telefoon: stam.telefoon || '', email: stam.email || '', actief: stam.actief !== false,
+          const v = behoud || { naam: stam.naam || '', functie: stam.functie || '', telefoon: stam.telefoon || '', email: stam.email || '', actief: stam.actief !== false, uitDienstPer: stam.uitDienstPer || '',
             zzp: rec.zzp, kvk: rec.kvk || '', btwNummer: rec.btwNummer || '', sbBtw: rec.sbBtw || '21', tarieven: (rec.tarieven || []).map(t => ({ functieId: String(t.functieId), prijs: String(t.prijs) })) };
           const kop = el('div', { className: 'zzpkop' });
           const titel = el('b', { textContent: v.naam || 'Inhuurmedewerker' });
@@ -766,6 +767,7 @@
           const g1 = el('div', { className: 'fg' });
           const naam = veld(g1, 'Naam *', el('input', { value: v.naam, maxLength: 255, disabled: !canEdit })), functie = veld(g1, 'Functie', el('input', { value: v.functie, maxLength: 200, disabled: !canEdit }));
           const tel = veld(g1, 'Telefoon', el('input', { value: v.telefoon, maxLength: 50, type: 'tel', disabled: !canEdit })), mail = veld(g1, 'E-mail', el('input', { value: v.email, maxLength: 255, type: 'email', disabled: !canEdit }));
+          const uit = veld(g1, 'Uit dienst per', el('input', { value: v.uitDienstPer, type: 'date', disabled: !canEdit, title: 'Vanaf deze datum is de inhuurmedewerker automatisch inactief' }));
           kaart.append(g1);
           const zzpDeel = el('div', { className: 'zzpdeel' }); zzpDeel.hidden = !v.zzp; kaart.append(zzpDeel);
           const grid = el('div', { className: 'fg' });
@@ -802,9 +804,9 @@
           plus.addEventListener('click', () => { regels.push({ functieId: '', prijs: '' }); tekenRegels(); klaar(); });
           act.addEventListener('click', () => { const aan = act.getAttribute('aria-checked') !== 'true'; act.setAttribute('aria-checked', String(aan)); act.classList.toggle('on', aan); klaar(); });
           cb.addEventListener('change', () => { zzpDeel.hidden = !cb.checked; klaar(); });
-          [naam, functie, tel, mail, kvk, btw, regel].forEach(x => { x.addEventListener('input', klaar); x.addEventListener('change', klaar); });
+          [naam, functie, tel, mail, uit, kvk, btw, regel].forEach(x => { x.addEventListener('input', klaar); x.addEventListener('change', klaar); });
           opslaan.addEventListener('click', async () => {
-            const invoer = { naam: naam.value.trim(), functie: functie.value.trim(), telefoon: tel.value.trim(), email: mail.value.trim(), actief: act.getAttribute('aria-checked') === 'true',
+            const invoer = { naam: naam.value.trim(), functie: functie.value.trim(), telefoon: tel.value.trim(), email: mail.value.trim(), actief: act.getAttribute('aria-checked') === 'true', uitDienstPer: uit.value,
               zzp: cb.checked, kvk: kvk.value.trim(), btwNummer: btw.value.trim(), sbBtw: regel.value, tarieven: regels.filter(t => t.functieId).map(t => ({ ...t })) };
             if (!invoer.naam) { status.textContent = 'Vul de naam in.'; return; }
             if (invoer.zzp && !invoer.kvk) { status.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return; }
@@ -814,10 +816,10 @@
             const url = '/api/planning/inhuurmedewerkers/' + encodeURIComponent(persoon.id);
             try {
               let versie = basis.version;
-              const stamGewijzigd = invoer.naam !== (stam.naam || '') || invoer.functie !== (stam.functie || '') || invoer.telefoon !== (stam.telefoon || '') || invoer.email !== (stam.email || '') || invoer.actief !== (stam.actief !== false);
+              const stamGewijzigd = invoer.naam !== (stam.naam || '') || invoer.functie !== (stam.functie || '') || invoer.telefoon !== (stam.telefoon || '') || invoer.email !== (stam.email || '') || invoer.actief !== (stam.actief !== false) || invoer.uitDienstPer !== (stam.uitDienstPer || '');
               if (stamGewijzigd) {
                 stam = await request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' },
-                  body: JSON.stringify({ leverancierId: Number(leverancierId), naam: invoer.naam, functie: invoer.functie || null, telefoon: invoer.telefoon || null, email: invoer.email || null, actief: invoer.actief }) });
+                  body: JSON.stringify({ leverancierId: Number(leverancierId), naam: invoer.naam, functie: invoer.functie || null, telefoon: invoer.telefoon || null, email: invoer.email || null, actief: invoer.actief, uitDienstPer: invoer.uitDienstPer || null }) });
                 versie = stam.version;
               }
               basis = await request(url + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' },

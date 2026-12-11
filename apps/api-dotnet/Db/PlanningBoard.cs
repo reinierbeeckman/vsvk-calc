@@ -142,6 +142,8 @@ public sealed class Inhuurmedewerker
   public string? Telefoon { get; set; }
   public string? Email { get; set; }
   public bool Actief { get; set; } = true;
+  /// <summary>Vanaf deze datum niet meer inzetbaar; de API zet Actief dan op false (zie Services/Dienstverband).</summary>
+  public DateOnly? UitDienstPer { get; set; }
   public long Version { get; set; } = 1;
 }
 

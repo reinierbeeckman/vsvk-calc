@@ -537,6 +537,8 @@ alter table inhuurmedewerkers
   add column if not exists kvk varchar(20),
   add column if not exists btw_nummer varchar(30),
   add column if not exists sb_btw varchar(10) not null default '21';
+-- Uit dienst per: vanaf die datum is de inhuurmedewerker inactief. De API past die regel toe (bij opslaan en elke nacht).
+alter table inhuurmedewerkers add column if not exists uit_dienst_per date;
 alter table inhuurmedewerkers drop constraint if exists ck_inhuurmedewerkers_sb_btw;
 alter table inhuurmedewerkers add constraint ck_inhuurmedewerkers_sb_btw check (sb_btw in ('21', 'verlegd', 'geen'));
 create table if not exists inhuurmedewerker_tarieven (
