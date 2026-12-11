@@ -142,3 +142,12 @@ jobs:
 
           compose up -d --no-build
           compose ps
+
+          # Opruimen: per image de 3 nieuwste releases bewaren (de draaiende hoort daarbij); alleen eigen images.
+          for image in vsvk-calc-api vsvk-calc-bff vsvk-keycloak; do
+            docker image ls "ghcr.io/$owner/$image" --format '{{.Tag}}' \
+              | grep -E '^[0-9a-f]{40}$' | grep -vx "$SHA" | tail -n +3 \
+              | while read -r tag; do docker image rm "ghcr.io/$owner/$image:$tag" >/dev/null 2>&1 || true; done
+          done
+          docker image prune -f >/dev/null
+          df -h . | tail -1
