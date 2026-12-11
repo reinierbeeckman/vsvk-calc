@@ -186,17 +186,17 @@
      - loondienst: eigen medewerkers (user_information) plus inhuurmedewerkers met contract_type 'loondienst';
      - zzp: inhuurmedewerkers met contract_type 'zzp';
      - extern: externe inhuur (bureaus), apart omdat die niet in de dagelijkse planning horen.
-     Oude bewaarde keuzes: 'intern' = loondienst, 'alles' en onbekend = planbaar.
+     Oude bewaarde keuzes: 'intern' = loondienst; 'alles', 'extern' (was zzp + extern samen) en onbekend = planbaar.
      Staat iemand zowel bij de medewerkers als als loondienst-inhuur (zelfde naam), dan telt alleen de medewerker.
      intern = medewerkers, extern = de inhuurmedewerkers die in deze keuze vallen. */
-  const MENS_KEUZES = [['planbaar', 'Loondienst + ZZP'], ['loondienst', 'Loondienst'], ['zzp', 'ZZP'], ['extern', 'Extern inhuur']];
+  const MENS_KEUZES = [['planbaar', 'Loondienst + ZZP'], ['loondienst', 'Loondienst'], ['zzp', 'ZZP'], ['externinhuur', 'Extern inhuur']];
   const mensenKeuze = soort => soort === 'intern' ? 'loondienst' : MENS_KEUZES.some(([k]) => k === soort) ? soort : 'planbaar';
   const contractVan = x => !x ? 'extern' : x.contract === 'loondienst' || x.contract === 'zzp' ? x.contract : 'extern';
   const isLoondienst = x => contractVan(x) === 'loondienst';
   const naamSleutel = x => String((x && x.naam) || '').trim().toLocaleLowerCase('nl');
   function mensenPool(soort, mw, inhuur) {
     const keuze = mensenKeuze(soort), mws = (mw || []).slice().sort(byName), namen = new Set(mws.map(naamSleutel));
-    const wil = { planbaar: ['loondienst', 'zzp'], loondienst: ['loondienst'], zzp: ['zzp'], extern: ['extern'] }[keuze];
+    const wil = { planbaar: ['loondienst', 'zzp'], loondienst: ['loondienst'], zzp: ['zzp'], externinhuur: ['extern'] }[keuze];
     return {
       intern: keuze === 'planbaar' || keuze === 'loondienst' ? mws : [],
       extern: (inhuur || []).filter(x => wil.includes(contractVan(x)) && !(isLoondienst(x) && namen.has(naamSleutel(x)))).sort(byName)
@@ -1148,7 +1148,7 @@
           ${toonSect('los') ? `          ${sectKop('los', 'Te plannen', los.length, null, los.length ? 'teb' : '')}
           ${dicht.los ? '' : (losRow || `<div class="grow"><div class="rh"><b class="okt">Alles is gepland</b></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:1">${nowL}</div></div>`)}` : ''}
           ${toonSect('mw') ? `          ${sectKop('mw', 'Medewerkers', mwsZ.length + ihZ.length, mensTot)}
-          ${dicht.mw ? '' : (mensRows || `<div class="empty">${mensTot ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : mensenKeuze(ui.mensen) === 'extern' ? 'Geen externe inhuur. Voeg die toe via Lijsten › Leveranciers.' : mensenKeuze(ui.mensen) === 'zzp' ? 'Geen zzp\'ers op het planbord.' : 'Nog geen medewerkers op het planbord. Voeg ze toe onder Lijsten.'}</div>`)}` : ''}
+          ${dicht.mw ? '' : (mensRows || `<div class="empty">${mensTot ? (toon === 'bezet' ? 'Niemand ingepland op deze dag.' : 'Iedereen is ingepland.') : mensenKeuze(ui.mensen) === 'externinhuur' ? 'Geen externe inhuur. Voeg die toe via Lijsten › Leveranciers.' : mensenKeuze(ui.mensen) === 'zzp' ? 'Geen zzp\'ers op het planbord.' : 'Nog geen medewerkers op het planbord. Voeg ze toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('mat') ? `          ${sectKop('mat', 'Materieel', matsZ.length, mats.length)}
           ${dicht.mat ? '' : (matRows || `<div class="empty">${mats.length ? (toon === 'bezet' ? 'Geen materieel ingepland op deze dag.' : 'Al het materieel is ingepland.') : 'Nog geen materieel. Voeg het toe onder Lijsten.'}</div>`)}` : ''}
           ${toonSect('art') ? `          ${sectKop('art', 'Materiaal', artRijen.length)}

@@ -295,7 +295,8 @@ test('mensenlijst: loondienst + zzp (standaard), loondienst, zzp of extern inhuu
   assert.deepEqual(plain(ids('planbaar')), ['m1', 'h2', 'h1'], 'h4 is dezelfde Jan als medewerker: telt één keer');
   assert.deepEqual(plain(ids('loondienst')), ['m1', 'h2']);
   assert.deepEqual(plain(ids('zzp')), ['h1']);
-  assert.deepEqual(plain(ids('extern')), ['h3']);
+  assert.deepEqual(plain(ids('externinhuur')), ['h3']);
+  assert.deepEqual(plain(ids('extern')), ['m1', 'h2', 'h1'], 'oude bewaarde keuze extern (zzp + extern) = standaard');
   assert.deepEqual(plain(ids('intern')), ['m1', 'h2'], 'oude bewaarde keuze intern = loondienst');
   assert.deepEqual(plain(ids('alles')), ['m1', 'h2', 'h1'], 'oude keuze alles = loondienst + zzp');
   assert.deepEqual(plain(ids('onzin')), ['m1', 'h2', 'h1']);
