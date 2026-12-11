@@ -93,6 +93,28 @@ test('digitaliseren: extra buiten de planning apart van de vrije regels, heen en
   assert.equal(m.aantalGetal('', true), 0);
 });
 
+test('digitaliseren: reistijd heen en terug, ordernummer invulbaar en ✕ bij extra meegenomen', () => {
+  const order = { ordernummers: ['PO-1'], klussen: [] };
+  const html = m.paperHTML(m.normSlip(lijstItem), order, true);
+  assert.ok(html.includes('<th>Reistijd heen</th>') && html.includes('<th>Reistijd terug</th>'));
+  assert.ok(html.includes('id="t_reist"'));
+  assert.match(html, /id="t_ordernr" value="PO-1"/);
+  assert.ok(html.includes('data-act="exdel"'));
+  assert.ok(!m.paperHTML(m.normSlip(lijstItem), order).includes('t_ordernr'), 'op de geprinte bon geen invulveld');
+  assert.ok(m.paperHTML(m.normSlip(lijstItem), order).includes('<th>Reistijd terug</th>'), 'kolom ook op de geprinte bon');
+});
+
+test('digitaliseren: werkelijk en verkoop volgens de spelregels', () => {
+  const slip = { ...m.normSlip(lijstItem), id: 'zzz', mw: 'Uniek Persoon' };
+  const basis = { slip, order: null, reg: { start: '06:30', eind: '16:00', reis: '0:30', reisTerug: '0:45', pauze: '30' } };
+  const o = m.urenOverzicht(basis);
+  assert.equal(o.bruto, 570); assert.equal(o.reis, 75); assert.equal(o.tot, 540);
+  assert.equal(o.voorstel, 540, 'per kwartier naar boven');
+  assert.equal(m.urenOverzicht({ ...basis, reg: { ...basis.reg, start: '07:00', eind: '09:10' } }).voorstel, 240, 'minimaal 4 uur');
+  assert.equal(m.urenOverzicht({ ...basis, reg: { ...basis.reg, start: '07:00', eind: '15:10', pauze: '0' } }).voorstel, 495, '8:10 wordt 8:15');
+  assert.equal(m.urenOverzicht({ ...basis, reg: { start: '', eind: '' } }), null);
+});
+
 test('werkbon: alleen de code van de functie, niet de functienaam', () => {
   const met = m.paperHTML(m.normSlip({ ...lijstItem, functieId: 7, functieCode: 'VKM2' }), null);
   assert.ok(met.includes('class="wbcode"') && met.includes('VKM2'), 'code staat op de bon');
@@ -156,7 +178,7 @@ test('bekijk-popup heeft Status, WhatsApp, Uren invullen en een PDF-keuzemenu (b
   assert.match(html, /<button class="btn primary" data-wbpdf="b1" data-pdfwijze="browser"[^>]*>PDF<\/button>/);
   assert.match(html, /data-wbpdf="b1" data-pdfwijze="browser">Openen in browser/);
   assert.match(html, /data-wbpdf="b1" data-pdfwijze="acrobat">Openen in Acrobat/);
-  assert.match(html, /<td>07:00<\/td><td><\/td><td><\/td><td>15:30<\/td><td>8,5 u<\/td>/);
+  assert.match(html, /<td>07:00<\/td><td><\/td><td><\/td><td>15:30<\/td><td><\/td><td>8,5 u<\/td>/);
   m.ui.view = 'alle';
   assert.doesNotMatch(m.modalHTML(), /Uren invullen/);
   m.ui.modal = null; m.data.dig = new Map();

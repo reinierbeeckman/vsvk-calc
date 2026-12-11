@@ -616,3 +616,14 @@
 #werkbonnen-scherm .extbuiten .extrij .exe{font-size:12px;color:var(--muted)}
 #werkbonnen-scherm .extbuiten .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #werkbonnen-scherm tr.ukbonx td{background:var(--info-soft,#eef5fb)}
+
+/* Digitaliseren › Uren voor inkoop en verkoop (geschreven → werkelijk → verkoop) */
+#werkbonnen-scherm .urovz{margin:14px 0 6px;padding:12px 14px;border:1px solid var(--line);background:var(--surface)}
+#werkbonnen-scherm .urovz h3{margin:0 0 6px;font-size:14px}
+#werkbonnen-scherm .urovz table{width:100%;border-collapse:collapse}
+#werkbonnen-scherm .urovz th{width:150px;text-align:left;font-size:12px;padding:5px 8px 5px 0;vertical-align:middle}
+#werkbonnen-scherm .urovz td{font-size:12.5px;padding:5px 0;border-top:1px solid var(--line)}
+#werkbonnen-scherm .urovz #t_verkoop{width:90px;text-align:right}
+#werkbonnen-scherm .urovz select{max-width:100%}
+#werkbonnen-scherm .invulbon td.exrij{display:flex;gap:4px;align-items:center}
+#werkbonnen-scherm .invulbon .exweg{flex:none;padding:0 6px}

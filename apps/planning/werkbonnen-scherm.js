@@ -141,7 +141,7 @@
   function normReg(r) {
     if (!r) return null;
     return {
-      start: hhmm(r.start), eind: hhmm(r.eind), reis: minHm(r.reistijdMin), pauze: r.pauzeMin == null ? '' : String(r.pauzeMin),
+      start: hhmm(r.start), eind: hhmm(r.eind), reis: minHm(r.reistijdMin), reisTerug: minHm(r.reistijdTerugMin), pauze: r.pauzeMin == null ? '' : String(r.pauzeMin),
       opmerking: r.opmerking || '', extra: (r.extra || []).filter(x => !x.soort || x.soort === 'vrij').map(x => ({ omschr: x.omschrijving || '', aantal: x.aantal || '', eenheid: x.eenheid || '' })),
       extraT: (r.extra || []).filter(x => x.soort && x.soort !== 'vrij').map(extraUitApi),
       overgenomen: r.overgenomenOp ? { door: r.overgenomenDoor || '', op: r.overgenomenOp } : null,
@@ -383,7 +383,7 @@
       <div class="box wboms"><span class="lbl">Werkomschrijving</span>
         <div class="wbpgrid">
           <span>Omschrijving</span><b>${esc(o.korteWerkomschrijving || w.oms || '—')}</b>
-          <span>Ordernr. klant</span><b>${esc((o.ordernummers || []).join(', ') || '—')}</b>
+          <span>Ordernr. klant</span><b>${invul && order ? `<input class="pin" id="t_ordernr" value="${esc((o.ordernummers || []).join(', '))}" placeholder="ordernummer" aria-label="Ordernummer klant (geldt voor de hele werkopdracht)" title="Geldt voor de hele werkopdracht">` : esc((o.ordernummers || []).join(', ') || '—')}</b>
           <span>Contact locatie</span><b>${esc([o.contactLocatieNaam, o.contactLocatieTelefoon].filter(Boolean).join(' · ') || '—')}</b>
         </div></div>
     </div>
@@ -392,11 +392,11 @@
     ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.start != null ? tijdD(p.start) : '—'}</b>${p.vertrek != null && p.vertrek !== p.start ? `<br><small>vertrek ${tijdD(p.vertrek)}</small>` : ''}</td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="wbduo"><div><h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.length ? materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('') : '<tr><td colspan="3" class="wbleeg">Geen materialen gepland</td></tr>'}</tbody></table></div>
     <div><h4>Extra meegenomen materialen</h4>
-    <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${extra.map((x, n) => invul ? `<tr><td><input class="pin" data-exo="${n}" value="${esc(x.omschr || '')}" aria-label="Omschrijving regel ${n + 1}"></td><td><input class="pin" data-exa="${n}" value="${esc(x.aantal || '')}" aria-label="Aantal regel ${n + 1}"></td><td><input class="pin" data-exe="${n}" value="${esc(x.eenheid || '')}" aria-label="Eenheid regel ${n + 1}"></td></tr>` : `<tr><td>${esc(x.omschr || '')}</td><td>${esc(x.aantal || '')}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>${invul ? '<div><button class="btn sm" data-act="explus">+ Regel</button></div>' : ''}</div></div>
+    <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${extra.map((x, n) => invul ? `<tr><td><input class="pin" data-exo="${n}" value="${esc(x.omschr || '')}" aria-label="Omschrijving regel ${n + 1}"></td><td><input class="pin" data-exa="${n}" value="${esc(x.aantal || '')}" aria-label="Aantal regel ${n + 1}"></td><td class="exrij"><input class="pin" data-exe="${n}" value="${esc(x.eenheid || '')}" aria-label="Eenheid regel ${n + 1}"><button type="button" class="btn ghost sm exweg" data-act="exdel" data-i="${n}" aria-label="Regel ${n + 1} weghalen" title="Regel weghalen">✕</button></td></tr>` : `<tr><td>${esc(x.omschr || '')}</td><td>${esc(x.aantal || '')}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>${invul ? '<div><button class="btn sm" data-act="explus">+ Regel</button></div>' : ''}</div></div>
     <h4>Uren</h4>
-    <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd</th><th>Pauze</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>
-      ${invul ? `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${IV('t_start', rg.start, '', 'time')}</td><td>${IV('t_reis', rg.reis, '0:45')}</td><td>${IV('t_pauze', rg.pauze, 'min')}</td><td>${IV('t_eind', rg.eind, '', 'time')}</td><td id="t_tot" class="num">${regTotaal(rg) != null ? hmu(regTotaal(rg)) + ' u' : ''}</td></tr>` : `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${esc(rg.start)}</td><td>${esc(rg.reis)}</td><td>${rg.pauze ? esc(rg.pauze) + ' min' : ''}</td><td>${esc(rg.eind)}</td><td>${regTotaal(rg) != null ? urenTxt(regTotaal(rg)) + ' u' : ''}</td></tr>
-      <tr class="tline"><td></td><td></td><td></td><td></td><td></td><td></td></tr>`}</tbody></table>
+    <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd heen</th><th>Pauze</th><th>Eindtijd</th><th>Reistijd terug</th><th>Totaal</th></tr></thead><tbody>
+      ${invul ? `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${IV('t_start', rg.start, '', 'time')}</td><td>${IV('t_reis', rg.reis, '0:30')}</td><td>${IV('t_pauze', rg.pauze, 'min')}</td><td>${IV('t_eind', rg.eind, '', 'time')}</td><td>${IV('t_reist', rg.reisTerug, '0:30')}</td><td id="t_tot" class="num">${regTotaal(rg) != null ? hmu(regTotaal(rg)) + ' u' : ''}</td></tr>` : `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${esc(rg.start)}</td><td>${esc(rg.reis)}</td><td>${rg.pauze ? esc(rg.pauze) + ' min' : ''}</td><td>${esc(rg.eind)}</td><td>${esc(rg.reisTerug || '')}</td><td>${regTotaal(rg) != null ? urenTxt(regTotaal(rg)) + ' u' : ''}</td></tr>
+      <tr class="tline"><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`}</tbody></table>
     <h4>Opmerkingen</h4>${invul ? `<textarea class="pin" id="t_opm" rows="3" aria-label="Opmerkingen">${esc(rg.opmerking || '')}</textarea>` : `<table><tbody><tr><td class="wbopm">${esc(rg.opmerking || '')}</td></tr></tbody></table>`}
     <div class="foot"><span>VSVK · Werkbon ${esc(w.nummer)}</span><span>Lever deze bon na afloop in bij de planning</span></div>
   </div>`;
@@ -1679,6 +1679,7 @@
       <div class="mbody">${m.fout ? `<div class="wbwijz groot">${m.fout}</div>` : ''}
         <p class="hint tijdwarn" id="t_warn">${esc(tijdWarn(m.reg, w, m.order))}</p>
         <div class="invulbon">${paperHTML(w, m.order, true)}</div>
+        ${urenOvHTML(m)}
         ${extraTHTML(m)}
         <p class="hint">Controleren en corrigeren doet de bedrijfsleider daarna bij Binnen &amp; digitaliseren › Per dag.${r && r.overgenomen ? ` · Eerder gedigitaliseerd door ${esc(r.overgenomen.door)} op ${esc(tijdStip(r.overgenomen.op))}` : ''}</p>
       </div>
@@ -1744,7 +1745,10 @@
   function leesTijd() {
     const m = ui.modal; if (!m || m.type !== 'tijd') return;
     const r = m.reg, q = sel => ctx.container.querySelector(sel), v = id => { const el = q('#' + id); return el ? el.value : ''; };
-    r.start = v('t_start'); r.reis = v('t_reis'); r.pauze = v('t_pauze'); r.eind = v('t_eind'); r.opmerking = v('t_opm');
+    r.start = v('t_start'); r.reis = v('t_reis'); r.reisTerug = v('t_reist'); r.pauze = v('t_pauze'); r.eind = v('t_eind'); r.opmerking = v('t_opm');
+    if (q('#t_ordernr')) m.ordernr = v('t_ordernr');
+    if (q('#t_verkoop')) m.verkoop = v('t_verkoop');
+    if (q('#t_functie')) m.functieId = v('t_functie');
     const ex = [...ctx.container.querySelectorAll('.modal [data-exo]')].map(el => {
       const n = el.dataset.exo; return { omschr: el.value || '', aantal: (q(`.modal [data-exa="${n}"]`) || {}).value || '', eenheid: (q(`.modal [data-exe="${n}"]`) || {}).value || '' };
     });
@@ -1805,6 +1809,84 @@
       ${rijen.map(rij).join('') || ''}
       <div class="row">${EXTRA_SOORTEN.map(([k, l]) => `<button type="button" class="btn sm" data-act="extplus" data-soort="${k}">${l}</button>`).join('')}</div></section>`;
   }
+  /* Uren in het digitaliseerscherm: wat er geschreven is, wat dat werkelijk is (inkoop) en wat verkocht kan worden
+     volgens de spelregels van Verkoop (afronden per kwartier naar boven, minimaal 4 uur, reistijd gedeeld met andere
+     bonnen van dezelfde medewerker op die dag). Tijden zoals op de bon: start = vertrek, eind = terug. */
+  function urenOverzicht(m) {
+    const r = m.reg, w = m.slip, a = hmNaarUur(r.start), b = hmNaarUur(r.eind);
+    if (a == null || b == null) return null;
+    let bruto = Math.round((b - a) * 60); if (bruto <= 0) bruto += 1440;
+    const pauze = Math.max(0, Math.round(parseFloat(String(r.pauze || '').replace(',', '.')) || 0));
+    const heen = duurMin(r.reis) || 0, terug = String(r.reisTerug || '').trim() ? (duurMin(r.reisTerug) || 0) : null;
+    const reis = Math.min(bruto, heen + (terug || 0)), tot = Math.max(0, bruto - pauze);
+    const zus = data.slips.filter(x => x.id !== w.id && x.mw && x.mw === w.mw && x.datum === w.datum && x.status !== 'Vervallen')
+      .map(x => bonTijden(regVan(x))).filter(Boolean);
+    const reisDeel = zus.length ? Math.round((reis + zus.reduce((t, x) => t + x.reis, 0)) / (1 + zus.length)) : null;
+    const vBasis = reisDeel != null ? tot - reis + reisDeel : tot;
+    const hit = m.order ? inzettenVan(m.order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
+    const ih = hit && !hit.i.medewerkerId && hit.i.inhuurmedewerkerId ? inhuurVan(hit.i.inhuurmedewerkerId) : null;
+    return { bruto, pauze, heen, terug, reis, tot, reisDeel, zus: zus.length, voorstel: Math.max(240, Math.ceil(vBasis / 15) * 15),
+      zzp: !!(ih && ih.zzp), betaald: Math.max(0, tot - Math.round(reis / 2)), plekFunctie: hit ? functieVanPlek(hit.i, w) : (w.functieId || null) };
+  }
+  function urenOvTeksten(m) {
+    const o = urenOverzicht(m);
+    if (!o) return { ges: 'vul start- en eindtijd in', werk: '—', vk: '—', voorstel: '' };
+    const reisTxt = o.terug == null ? (o.heen ? 'reistijd ' + dTxt(o.heen) + ' (wordt verdeeld)' : 'geen reistijd') : 'reis heen ' + dTxt(o.heen) + ', terug ' + dTxt(o.terug);
+    return {
+      ges: `${m.reg.start}–${m.reg.eind} · ${reisTxt} · pauze ${o.pauze} min · ${dTxt(o.bruto)} u`,
+      werk: `${dTxt(o.tot)} u (vertrek tot terug min pauze)` + (o.zzp ? ` · zzp betaald ${dTxt(o.betaald)} u (min ½ reistijd)` : ''),
+      vk: `voorstel ${dTxt(o.voorstel)} u · per kwartier naar boven, minimaal 4 uur` + (o.zus ? ` · reistijd gedeeld met ${o.zus} andere bon${o.zus === 1 ? '' : 'nen'}` : ''),
+      voorstel: dTxt(o.voorstel)
+    };
+  }
+  function urenOvHTML(m) {
+    const t = urenOvTeksten(m), o = urenOverzicht(m), reg = regVan(m.slip);
+    if (m.verkoop == null) m.verkoop = m.verkoopStart = reg && reg.verkoopMin != null ? dTxt(reg.verkoopMin) : '';
+    if (m.functieId == null) m.functieId = m.functieStart = String((reg && reg.functieId) || (o && o.plekFunctie) || m.slip.functieId || '');
+    const functies = ((data.vkRefs && data.vkRefs.functies) || []);
+    return `<section class="urovz"><h3>Uren voor inkoop en verkoop</h3>
+      <table><tbody>
+        <tr><th>Geschreven</th><td id="t_ov_ges" colspan="2">${esc(t.ges)}</td></tr>
+        <tr><th>Werkelijk (inkoop)</th><td id="t_ov_werk" colspan="2">${esc(t.werk)}</td></tr>
+        <tr><th>Verkoop</th><td id="t_ov_vk">${esc(t.vk)}</td><td><input class="pin" id="t_verkoop" value="${esc(m.verkoop)}" placeholder="${esc(t.voorstel)}" aria-label="Verkochte uren" title="Leeg = het voorstel volgens de spelregels"></td></tr>
+        ${functies.length ? `<tr><th>Functie (tarief)</th><td colspan="2"><select id="t_functie" aria-label="Functie en tarief"><option value="">— functie —</option>${functies.map(f => `<option value="${f.id}" ${String(f.id) === String(m.functieId) ? 'selected' : ''}>${f.code ? esc(f.code) + ' · ' : ''}${esc(f.naam)}</option>`).join('')}</select></td></tr>` : ''}
+      </tbody></table></section>`;
+  }
+  /* Na opslaan van de bon: verkoopuren en functie bij de bon (vervolgstap Verkoop) en het ordernummer op de werkopdracht. */
+  async function naDigitaliseren(m, w, dig, vkMin) {
+    const reg = dig.reg, functieId = m.functieId ? +m.functieId : null;
+    // alleen als de gebruiker verkoopuren of functie hier zelf heeft aangepast; anders rekent Verkoop met het voorstel
+    const gewijzigd = String(m.verkoop || '').trim() !== String(m.verkoopStart || '').trim() || String(m.functieId || '') !== String(m.functieStart || '');
+    if (reg && gewijzigd) {
+      try {
+        const r = await ctx.request('/api/planning/werkbonnen/' + w.id + '/verkoop', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + reg.version + '"' },
+          body: JSON.stringify({ verkoopMin: vkMin, functieId }) });
+        dig.reg = normReg(r && r.registratie ? r.registratie : r);
+      } catch (error) { toast('Uren zijn opgeslagen, maar verkoopuren/functie niet: ' + error.message, true); }
+    }
+    const o = m.order;
+    if (o && m.ordernr != null) {
+      const nieuw = String(m.ordernr).split(/[,;]/).map(x => x.trim()).filter(Boolean), oud = (o.ordernummers || []).map(x => String(x).trim()).filter(Boolean);
+      if (nieuw.join('|') !== oud.join('|')) {
+        try {
+          const r = await ctx.request('/api/planning/werkbonnen/' + w.id + '/ordernummers', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + o.version + '"' },
+            body: JSON.stringify({ ordernummers: nieuw }) });
+          o.ordernummers = r.ordernummers; o.version = r.version;
+        } catch (error) {
+          toast(error.status === 412 ? 'Het ordernummer is niet opgeslagen: de werkopdracht is intussen gewijzigd. Open de bon opnieuw en voer het nummer nogmaals in.' : 'Ordernummer niet opgeslagen: ' + error.message, true);
+          data.orders.delete(w.woId);
+        }
+      }
+    }
+  }
+  function urenOvBij() {
+    const m = ui.modal; if (!m || m.type !== 'tijd') return;
+    const t = urenOvTeksten(m), q = id => ctx.container.querySelector('#' + id);
+    if (q('t_ov_ges')) q('t_ov_ges').textContent = t.ges;
+    if (q('t_ov_werk')) q('t_ov_werk').textContent = t.werk;
+    if (q('t_ov_vk')) q('t_ov_vk').textContent = t.vk;
+    if (q('t_verkoop')) q('t_verkoop').placeholder = t.voorstel;
+  }
   async function openTijd(id) {
     const w = data.slips.find(x => x.id === id); if (!w) return;
     laadExtraRefs().then(() => { if (ui.modal && ui.modal.type === 'tijd') { leesTijd(); render(); } }).catch(() => {});
@@ -1828,12 +1910,16 @@
     const tijdOk = v => !v || /^\d{1,2}:\d{2}$/.test(v);
     if (!tijdOk(r.start) || !tijdOk(r.eind)) { toast('Vul start- en eindtijd in als uu:mm.', true); return; }
     const reis = r.reis ? duurMin(r.reis) : null;
-    if (r.reis && reis == null) { toast('Reistijd: vul in als u:mm (bijv. 0:45) of in minuten.', true); return; }
+    if (r.reis && reis == null) { toast('Reistijd heen: vul in als u:mm (bijv. 0:45) of in minuten.', true); return; }
+    const reisTerug = String(r.reisTerug || '').trim() ? duurMin(r.reisTerug) : null;
+    if (String(r.reisTerug || '').trim() && reisTerug == null) { toast('Reistijd terug: vul in als u:mm (bijv. 0:45) of in minuten.', true); return; }
+    const vkMin = String(m.verkoop || '').trim() ? duurMin(m.verkoop) : null;
+    if (String(m.verkoop || '').trim() && (vkMin == null || vkMin > 1440)) { toast('Verkochte uren: vul in als u:mm (bijv. 8:30).', true); return; }
     const pauze = String(r.pauze || '').trim() === '' ? null : Math.round(parseFloat(String(r.pauze).replace(',', '.')));
     if (pauze != null && !(pauze >= 0 && pauze <= 1440)) { toast('Pauze: vul het aantal minuten in.', true); return; }
     const body = {
       start: r.start ? r.start.padStart(5, '0') + ':00' : null, eind: r.eind ? r.eind.padStart(5, '0') + ':00' : null,
-      reistijdMin: reis, pauzeMin: pauze, opmerking: String(r.opmerking || '').trim() || null,
+      reistijdMin: reis, reistijdTerugMin: reisTerug, pauzeMin: pauze, opmerking: String(r.opmerking || '').trim() || null,
       extra: [...r.extra.map(x => ({ omschrijving: String(x.omschr || ''), aantal: String(x.aantal || ''), eenheid: String(x.eenheid || '') })),
         ...(r.extraT || []).filter(extraCompleet).map(extraNaarApi)]
     };
@@ -1847,6 +1933,7 @@
       });
       const dig = data.dig.get(w.id) || { tel: null }; dig.reg = normReg(res.registratie); data.dig.set(w.id, dig);
       w.status = UI_STATUS[res.status] || w.status;
+      await naDigitaliseren(m, w, dig, vkMin);
       const volg = volgende ? tijdenNogLijst().filter(x => x.id !== w.id) : [];
       ui.busy = false;
       if (volg.length) { const vd = volg.find(x => ronde(x) === ronde(w)) || volg[0]; toast(w.nummer + ' gedigitaliseerd · nu ' + vd.nummer); await openTijd(vd.id); }
@@ -1974,6 +2061,7 @@
     else if (a === 'tijdsave') await tijdOpslaan(!!d.volg);
     else if (a === 'extplus' && ui.modal && ui.modal.type === 'tijd') { leesTijd(); const r = ui.modal.reg; r.extraT = [...(r.extraT || []), { soort: d.soort, wie: '', functieId: null, materieelId: '', artikelId: '', aantal: '', eenheid: d.soort === 'mens' ? 'uur' : '', omschr: '' }]; render(); }
     else if (a === 'extdel' && ui.modal && ui.modal.type === 'tijd') { leesTijd(); ui.modal.reg.extraT = (ui.modal.reg.extraT || []).filter((x, n) => n !== +d.i); render(); }
+    else if (a === 'exdel' && ui.modal && ui.modal.type === 'tijd') { leesTijd(); ui.modal.reg.extra = (ui.modal.reg.extra || []).filter((x, n) => n !== +d.i); render(); }
     else if (a === 'explus' && ui.modal && ui.modal.type === 'tijd') { leesTijd(); ui.modal.reg.extra = [...(ui.modal.reg.extra || []), { omschr: '', aantal: '', eenheid: '' }]; render(); }
     else if (a === 'dagnav') { const st = dagStand(), d0 = st === 'alle' ? vandaag() : st; dagZet(d.n === 'v' ? vandaag() : d.n === 'm' ? addDays(vandaag(), 1) : addDays(d0, +d.n)); render(); }
     else if (a === 'dagalle') { dagZet(dagStand() === 'alle' ? vandaag() : 'alle'); render(); }
@@ -2031,8 +2119,8 @@
   }
   function invoer(e) {
     if (e.target.id === 'wbq') { ui.filter.q = e.target.value; render(); return; }
-    if (ui.modal && ui.modal.type === 'tijd' && ['t_start', 't_eind', 't_pauze'].includes(e.target.id)) {
-      leesTijd();
+    if (ui.modal && ui.modal.type === 'tijd' && ['t_start', 't_eind', 't_pauze', 't_reis', 't_reist'].includes(e.target.id)) {
+      leesTijd(); urenOvBij();
       const t = regTotaal(ui.modal.reg), tot = ctx.container.querySelector('#t_tot'), wn = ctx.container.querySelector('#t_warn');
       if (tot) tot.textContent = t != null ? hmu(t) + ' u' : '';
       if (wn) wn.textContent = tijdWarn(ui.modal.reg, ui.modal.slip, ui.modal.order);
@@ -2081,6 +2169,6 @@
 
   window.VsvkWerkbonnen = {
     open,
-    model: { extraNaarApi, extraUitApi, aantalGetal, vertrekUur, pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
+    model: { urenOverzicht, extraNaarApi, extraUitApi, aantalGetal, vertrekUur, pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML }
   };
 }());
