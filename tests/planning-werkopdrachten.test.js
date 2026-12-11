@@ -134,11 +134,25 @@ test('Specifiek maken: één regel per persoon/stuk, met gekozen medewerker; ops
   w.mensen[1].mw = 'mw-piet'; w.materieel[0].mid = 'gm-07';
   const out = m.naarApi(w, refs);
   assert.deepEqual(plain(out.behoeften), [
-    { aantal: 2, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: null },
-    { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-piet' },
-    { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-jan' }]);
+    { aantal: 2, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: null, inhuurmedewerkerId: null },
+    { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-piet', inhuurmedewerkerId: null },
+    { aantal: 1, rol: 'Grondwerker', skill: null, soort: 'mens', medewerkerId: 'mw-jan', inhuurmedewerkerId: null }]);
   assert.deepEqual(plain(out.materieel.map(x => [x.aantal, x.materieelId])), [[1, 'gm-07'], [1, null]]);
   assert.equal(out.materieel.reduce((a, x) => a + x.aantal, 0), 2);
+});
+
+test('Specifiek maken: inhuurmedewerker (ook loondienst) kiezen en weer inlezen', () => {
+  const d = { ...detail, behoeften: [{ aantal: 1, rol: null, skill: null, soort: 'mens', inhuurmedewerkerId: 'ih-anna' }], materieel: [] };
+  const w = m.uitApi(d, refs);
+  assert.deepEqual(plain(w.mensen.map(l => l.mw)), ['ext:ih-anna']);
+  w.mensen.push({ ...w.mensen[0], id: 'x2', mw: 'mw-jan' });
+  const out = m.naarApi(w, refs);
+  assert.deepEqual(plain(out.behoeften.map(x => [x.medewerkerId, x.inhuurmedewerkerId])), [[null, 'ih-anna'], ['mw-jan', null]]);
+  const lijst = m.mensKeuzelijst({ medewerkers: [{ id: 'mw-jan', naam: 'Jan', functie: 'Grondwerker' }],
+    inhuurmedewerkers: [{ id: 'ih-anna', naam: 'Anna', functie: null, leverancier: 'VSVK', contractType: 'loondienst' },
+      { id: 'ih-bob', naam: 'Bob', functie: 'Vakman', leverancier: 'Bureau', contractType: 'extern' }] });
+  assert.deepEqual(plain(lijst.map(m.mwLabel)), ['Anna', 'Bob · Vakman · inhuur via Bureau', 'Jan · Grondwerker']);
+  assert.equal(m.mwVanTekst(lijst, 'Bob · Vakman · inhuur via Bureau'), 'ext:ih-bob');
 });
 
 test('Specifiek maken: medewerker kiezen via label, onbekende tekst = niemand', () => {

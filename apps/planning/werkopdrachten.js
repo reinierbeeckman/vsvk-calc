@@ -125,7 +125,14 @@
     for (const l of lijst || []) { if (!(+l.aantal > 0)) continue; const k = sleutel(l), x = per.get(k); if (x) x.aantal += Math.round(+l.aantal); else { const n = { ...l, aantal: Math.round(+l.aantal) }; per.set(k, n); uit.push(n); } }
     return uit;
   }
-  const mwLabel = m => (m.naam || 'Medewerker') + (m.functie ? ' · ' + m.functie : '');
+  const mwLabel = m => (m.naam || 'Medewerker') + (m.functie ? ' · ' + m.functie : '') + (m.via ? ' · ' + m.via : '');
+  /* Specifiek maken: inhuurmedewerkers staan in dezelfde keuzelijst met id 'ext:<id>' */
+  const isExtern = id => String(id || '').startsWith('ext:');
+  const mensKeuzelijst = form => [
+    ...(form.medewerkers || []),
+    ...(form.inhuurmedewerkers || []).map(x => ({ id: 'ext:' + x.id, naam: x.naam, functie: x.functie || '',
+      via: x.contractType === 'loondienst' ? '' : 'inhuur' + (x.leverancier ? ' via ' + x.leverancier : '') }))
+  ].sort((a, b) => String(a.naam || '').localeCompare(String(b.naam || ''), 'nl'));
   const mwVanTekst = (lijst, tekst) => {
     const t = String(tekst || '').trim().toLowerCase(); if (!t) return '';
     const m = (lijst || []).find(x => mwLabel(x).toLowerCase() === t) || (lijst || []).find(x => String(x.naam || '').toLowerCase() === t);
@@ -160,7 +167,7 @@
       besteller: { naam: d.bestellerNaam || '', telefoon: d.bestellerTelefoon || '', email: d.bestellerEmail || '', _keuze: d.bestellerId != null ? String(d.bestellerId) : (d.bestellerNaam ? '_ander' : '') },
       ordernrs: (d.ordernummers || []).length ? d.ordernummers.slice() : [''],
       pauze: d.pauzeMinuten ?? 30, multi: !!d.meerdereDiensten,
-      mensen: perStuk((d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens').map(n => ({ aantal: n.aantal, rol: n.rol || '', skill: n.skill || '', mw: n.medewerkerId || '' })), 'mw'),
+      mensen: perStuk((d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens').map(n => ({ aantal: n.aantal, rol: n.rol || '', skill: n.skill || '', mw: n.medewerkerId || (n.inhuurmedewerkerId ? 'ext:' + n.inhuurmedewerkerId : '') })), 'mw'),
       materieel: perStuk((d.materieel || []).map(n => ({ aantal: n.aantal, type: n.rol || '', grp: n.materieelCategorieId || null, oudGrp: n.materieelCategorieId ? null : (n.materieelGroepId || null), mid: n.materieelId || '', verhuur: !!n.losseVerhuur })), 'mid'),
       artikelen: (d.materialen || []).filter(m => !m.extra).map(m => ({ id: m.artikelId || '', aantal: m.aantal, oms: m.omschrijving || '', eenheid: m.eenheid || '', cat: '' })),
       _extraMat: (d.materialen || []).filter(m => m.extra), // op het planbord gesleept: niet in dit formulier, wel bewaren
@@ -214,7 +221,7 @@
       pauzeMinuten: Math.max(0, Math.round(+w.pauze || 0)), meerdereDiensten: !!w.multi, ordernummers: orders,
       // reistijd van de tijdbalk: wordt de reistijd van de klussen (werkbon: vertrek VSVK = start − reistijd)
       reisHeenMinuten: Math.round(wTijden(w).rh * 60), reisTerugMinuten: Math.round(wTijden(w).rt * 60),
-      behoeften: bundel(w.mensen, l => [l.rol || '', l.skill || '', l.mw || ''].join('|')).map(l => ({ aantal: l.aantal, rol: l.rol || null, skill: l.skill || null, soort: 'mens', medewerkerId: l.mw || null })),
+      behoeften: bundel(w.mensen, l => [l.rol || '', l.skill || '', l.mw || ''].join('|')).map(l => ({ aantal: l.aantal, rol: l.rol || null, skill: l.skill || null, soort: 'mens', medewerkerId: l.mw && !isExtern(l.mw) ? l.mw : null, inhuurmedewerkerId: isExtern(l.mw) ? l.mw.slice(4) : null })),
       materieel: bundel(w.materieel, l => [l.type || '', l.grp || '', l.oudGrp || '', l.mid || '', l.verhuur ? 1 : 0].join('|')).map(l => ({
         aantal: Math.round(+l.aantal), materieelCategorieId: l.grp || groep(l.type), materieelGroepId: (l.grp || groep(l.type)) ? null : (l.oudGrp || null), materieelId: l.mid || null, type: l.type || null, losseVerhuur: !!l.verhuur
       })),
@@ -278,7 +285,7 @@
     data.refs = {
       klanten: form.klanten || [], vestigingen: form.vestigingen || [], functies: form.functies || [],
       materieelTypes: form.materieelTypes || [], materieel: form.materieel || [], artikelen: form.artikelen || [],
-      medewerkers: form.medewerkers || []
+      medewerkers: mensKeuzelijst(form)
     };
     return data.refs;
   }
@@ -988,6 +995,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { isMateriaal, MATERIAAL_CAT, mwLabel, mwVanTekst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
+    model: { isMateriaal, MATERIAAL_CAT, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());

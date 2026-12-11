@@ -127,6 +127,8 @@ public sealed class KlusBehoefte
   public MaterieelCategorie? MaterieelCategorie { get; set; }
   /// <summary>Specifieke medewerker voor deze plek (Wie &amp; wat nodig › Specifiek maken); alleen bij soort mens, aantal 1.</summary>
   public Guid? MedewerkerId { get; set; }
+  /// <summary>Specifieke inhuurmedewerker voor deze plek (ook loondienst uit inhuurmedewerkers); nooit samen met MedewerkerId.</summary>
+  public Guid? InhuurmedewerkerId { get; set; }
   /// <summary>Vaste volgorde van de behoefteregels binnen de klus (zoals ingevoerd).</summary>
   public int Volgorde { get; set; }
   public bool LosseVerhuur { get; set; }

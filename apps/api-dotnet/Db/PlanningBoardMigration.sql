@@ -846,3 +846,9 @@ alter table werkopdrachten add column if not exists achteraf boolean not null de
 
 -- Wie & wat nodig › Specifiek maken: een plek voor een bepaalde medewerker
 alter table klus_behoeften add column if not exists medewerker_id uuid null;
+-- ... of een bepaalde inhuurmedewerker (ook loondienst uit inhuurmedewerkers); nooit allebei
+alter table klus_behoeften add column if not exists inhuurmedewerker_id uuid null
+  references inhuurmedewerkers(id) on delete set null;
+alter table klus_behoeften drop constraint if exists ck_klus_behoeften_specifiek;
+alter table klus_behoeften add constraint ck_klus_behoeften_specifiek
+  check (medewerker_id is null or inhuurmedewerker_id is null);

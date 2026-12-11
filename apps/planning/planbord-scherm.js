@@ -260,15 +260,17 @@
   const gelijk = (a, b) => String(a || '').toLocaleLowerCase('nl') === String(b || '').toLocaleLowerCase('nl');
   /* Sleutel van een behoefteregel (gelijk aan RegelSleutel in de API): zo onthoudt een inzet op welk vak hij bewust is gezet */
   const regelSleutel = l => [!l.soort || l.soort === 'mens' ? 'mens' : 'materieel', String(l.rol || '').trim().toLowerCase(), String(l.skill || '').trim().toLowerCase(),
-    l.materieelId || '', l.materieelGroepId || '', l.materieelCategorieId || ''].join('|') + (l.medewerkerId ? '|mw:' + l.medewerkerId : '');
+    l.materieelId || '', l.materieelGroepId || '', l.materieelCategorieId || ''].join('|') + (l.medewerkerId ? '|mw:' + l.medewerkerId : l.inhuurmedewerkerId ? '|ext:' + l.inhuurmedewerkerId : '');
   function mwPast(id, l, datum) {
     if (l.medewerkerId) return l.medewerkerId === id; // Specifiek maken: alleen deze medewerker (ook als hij niet in de lijst staat)
+    if (l.inhuurmedewerkerId) return false; // specifiek een inhuurmedewerker gevraagd
     const m = data.mw.find(x => x.id === id); if (!m) return false;
     return (!l.rol || gelijk(l.rol, m.functie)) && (!l.skill || (m.skills || []).some(s => gelijk(s.naam, l.skill) && (!s.geldigTot || s.geldigTot >= datum)));
   }
   /* Inhuur: past alleen als de gevraagde functie in zijn functies (inhuurmedewerker_functies) staat; vaardigheden kennen we niet */
   const ihFuncties = id => ((data.ihPool || []).find(x => x.id === id) || {}).functies || [];
   function ihPast(id, l) {
+    if (l.inhuurmedewerkerId) return l.inhuurmedewerkerId === id; // Specifiek maken: alleen deze inhuurmedewerker
     return !l.medewerkerId && (!l.rol || ihFuncties(id).some(f => gelijk(f, l.rol))) && !l.skill;
   }
   function matPast(id, l) {
@@ -373,6 +375,7 @@
       if (soort !== regel.soort) return false;
       if (soort === 'mens') {
         if (regel.behoefte.medewerkerId) return regel.behoefte.medewerkerId === resource.id;
+        if (regel.behoefte.inhuurmedewerkerId) return resource.id === regel.behoefte.inhuurmedewerkerId || resource.id === 'ext:' + regel.behoefte.inhuurmedewerkerId;
         return (!regel.behoefte.rol || regel.behoefte.rol.toLocaleLowerCase() === String(resource.functie || '').toLocaleLowerCase())
           && (!regel.behoefte.skill || (resource.skills || []).some(skill =>
             String(skill).toLocaleLowerCase() === String(regel.behoefte.skill).toLocaleLowerCase()));
