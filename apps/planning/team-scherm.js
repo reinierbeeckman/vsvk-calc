@@ -55,7 +55,7 @@
   }
 
   /* ---------- toestand ---------- */
-  const ui = { view: 'afw', start: null };
+  const ui = { view: 'afw', start: null, nietDecl: false };
   const model = { signals: null, roster: null, certs: null };
   let ctx = null, perms = {}, loadSeq = 0, toastTimer = null, timer = null, onFocus = null;
   let kaart = null, afw = null, verv = null, tsel = null, impactSeq = 0, impactTimer = null;
@@ -148,7 +148,7 @@
       weeks.push(`<th class="wk" colspan="${groep.length}">Week ${weeknr(groep[0])} · ${kort(groep[0])} – ${kort(groep[groep.length - 1])}</th>`);
     }
     const head = days.map((d, i) => `<th class="dh ${isWeekend(d) ? 'we' : ''} ${d === nu ? 'today' : ''} ${i % 7 === 0 ? 'ma' : ''}">${DAG[parseD(d).getDay()].slice(0, 2)}<br>${parseD(d).getDate()}</th>`).join('');
-    const row = (soort, item) => `<tr><th class="nm" scope="row" data-kaart="${soort}:${esc(item.id)}" tabindex="0"><b>${item.signaal ? `<i class="sig ${esc(item.signaal.st)}" title="${esc(item.signaal.tekst)}"></i>` : ''}${esc(item.naam)}</b><small>${esc(item.sub || (soort === 'mat' ? 'Materieel' : ''))}</small></th>${days.map((d, i) => {
+    const row = (soort, item) => `<tr class="${item.opPlanbord === false ? 'nietdecl' : ''}"><th class="nm" scope="row" data-kaart="${soort}:${esc(item.id)}" data-hk="${soort}:${esc(item.id)}" tabindex="0"><b>${item.signaal ? `<i class="sig ${esc(item.signaal.st)}" title="${esc(item.signaal.tekst)}"></i>` : ''}${esc(item.naam)}</b><small>${esc(item.sub || (soort === 'mat' ? 'Materieel' : ''))}</small></th>${days.map((d, i) => {
       const c = (item.cellen || {})[d] || {}, a = c.afwezigheid;
       const tt = (c.tooltip || []).join('\n');
       return `<td class="tc ${isWeekend(d) ? 'we' : ''} ${i % 7 === 0 ? 'ma' : ''} ${c.botsing ? 'clash' : ''}" data-cell="${soort}|${esc(item.id)}|${d}" ${a ? `data-afw="${esc(a.id)}"` : ''} title="${esc(langeDatum(d) + (tt ? '\n' + tt : ''))}">${a ? `<span class="ab ${a.deel ? 'deel' : ''}" style="--kc:var(--${esc(a.kleur || afwKleur(a.type))})">${esc(a.kort || AFW_KORT[a.type] || '')}</span>` : ''}${c.dag ? '<i class="dn dag"></i>' : ''}${c.nacht ? '<i class="dn nacht"></i>' : ''}</td>`;
@@ -157,13 +157,56 @@
     return `<div class="filters">
       <div class="daybar" style="padding:0;border:0;background:none"><div class="nav"><button class="btn" data-act="teamweek" data-n="-7" aria-label="Vorige week">◀</button><button class="btn" data-act="teamnu">Deze week</button><button class="btn" data-act="teamweek" data-n="7" aria-label="Volgende week">▶</button></div></div>
       <button class="btn primary" data-act="afwnieuw"${dis}>+ Afwezigheid</button><button class="btn danger" data-act="ziekmelden"${dis}>Ziekmelding</button><button class="btn" data-act="matniet"${dis}>+ Onderhoud / verhuur</button>
+      <label class="switch" style="margin-left:auto"><input type="checkbox" data-nietdecl="1" ${ui.nietDecl ? 'checked' : ''}> Niet declarabel tonen</label>
     </div>
     <p class="hint">Sleep over de dagen in een rij om een periode te melden. Klik op een gekleurd vak om het te wijzigen. Een oranje driehoek linksboven = overdag ingepland, een donkere driehoek rechtsonder = 's nachts (meeste uren tussen 18:00 en 06:00, op de dag dat de dienst begint). Een rode rand betekent dat het botst met afwezigheid.</p>
     <div class="scroll"><table class="tgrid" style="width:calc(180px + 36px * ${days.length})"><colgroup><col style="width:180px">${days.map(() => '<col style="width:36px">').join('')}</colgroup><thead><tr><th class="nm" style="cursor:default"></th>${weeks.join('')}</tr><tr><th class="nm" style="cursor:default;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Medewerkers</th>${head}</tr></thead><tbody>
-      ${(r.medewerkers || []).map(m => row('mw', m)).join('')}
+      ${zichtbareMedewerkers(r).map(m => row('mw', m)).join('')}
       ${(r.materieel || []).length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${r.materieel.map(t => row('mat', t)).join('')}` : ''}
     </tbody></table></div>
     <div class="tlegend"><span><i class="dnleg"><b class="dag"></b></i>Dag ingepland</span><span><i class="dnleg"><b class="nacht"></b></i>Nacht ingepland</span><span><i class="dnleg"><b class="dag"></b><b class="nacht"></b></i>Dag én nacht</span>${[...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
+  }
+
+  /* niet declarabel = niet op het planbord; standaard verborgen in het rooster */
+  function zichtbareMedewerkers(r) { return (r.medewerkers || []).filter(m => ui.nietDecl || m.opPlanbord !== false); }
+  const CONTRACT_LABEL = { intern: 'Intern', loondienst: 'Loondienst (inhuur)', zzp: 'ZZP' };
+
+  /* hoverkaartje bij een naam in het rooster (geen title-attribuut) */
+  let hkTimer = null;
+  function hoverKaartHTML(soort, id) {
+    const item = resources(soort).find(x => x.id === id); if (!item) return '';
+    const regels = soort === 'mat'
+      ? [['Materieel', item.sub || '']]
+      : [['Functie', item.sub || ''], ['Contract', CONTRACT_LABEL[item.contract] || ''], ['Planbord', item.opPlanbord === false ? 'Niet declarabel' : '']];
+    if (item.signaal) regels.push(['Let op', item.signaal.tekst]);
+    return `<b>${esc(item.naam)}</b>${regels.filter(([, v]) => v).map(([l, v]) => `<small>${esc(l)}: ${esc(v)}</small>`).join('')}`;
+  }
+  function toonHover(el) {
+    const hk = ctx.container.querySelector('[data-team-hk]'); if (!hk || !el.isConnected) return;
+    const [soort, id] = el.dataset.hk.split(':'), html = hoverKaartHTML(soort, id); if (!html) return;
+    hk.innerHTML = html; hk.hidden = false;
+    const r = el.getBoundingClientRect(); hk.style.left = (r.right + 8) + 'px'; hk.style.top = r.top + 'px';
+  }
+  function verbergHover() { clearTimeout(hkTimer); const hk = ctx?.container.querySelector('[data-team-hk]'); if (hk) hk.hidden = true; }
+  function onMouseOver(e) {
+    const el = e.target.closest ? e.target.closest('[data-hk]') : null;
+    if (!el) return; clearTimeout(hkTimer); hkTimer = setTimeout(() => toonHover(el), 350);
+  }
+  function onMouseOut(e) {
+    const el = e.target.closest ? e.target.closest('[data-hk]') : null;
+    if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) verbergHover();
+  }
+
+  async function kaartPlanbordOpslaan(nietDeclarabel) {
+    const { card } = kaart;
+    try {
+      const saved = await ctx.request('/api/team/medewerkers/' + card.id + '/planbord', json('PUT', { opPlanbord: !nietDeclarabel }, card.version));
+      if (kaart && kaart.id === card.id) { kaart.card = saved; renderKaart(); }
+      toast(nietDeclarabel ? 'Niet declarabel: staat niet meer op het planbord' : 'Declarabel: staat weer op het planbord'); verversen();
+    } catch (reason) {
+      toast(fout(reason, 'Opslaan'), true);
+      if (reason.status === 412 && kaart) await openKaart(kaart.soort, kaart.id);
+    }
   }
 
   function certViewHTML() {
@@ -210,7 +253,7 @@
     const { soort, card: r } = kaart, nu = vandaag(), mat = soort === 'mat';
     const velden = mat
       ? [['ID', r.code], ['Omschrijving', r.omschrijving], ['Type', r.type], ['Kenteken / serienr', r.kenteken || r.serienummer], ['Specificatie', r.specificatie]]
-      : [['Personeelsnr', r.personeelsnummer], ['Naam', r.naam], ['Functie', r.functie], ['Telefoon', r.telefoon], ['E-mail', r.email]];
+      : [['Personeelsnr', r.personeelsnummer], ['Naam', r.naam], ['Functie', r.functie], ['Contract', CONTRACT_LABEL[r.contract] || r.contract], ['Telefoon', r.telefoon], ['E-mail', r.email]];
     const dis = can.certEdit ? '' : 'disabled';
     let certs = '';
     if (can.cert) {
@@ -234,6 +277,7 @@
     showModal(`<div class="mhead"><div><h2>${esc(mat ? [r.code, r.omschrijving].filter(Boolean).join(' · ') : r.naam)}</h2><p class="hint" style="margin:4px 0 0 15px">${esc(mat ? (r.type || 'Materieel') : (r.functie || 'Medewerker'))}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
   <div class="mbody">
     <div class="fg">${velden.map(([l, v]) => `<label class="f">${l}<input value="${esc(v || '')}" readonly></label>`).join('')}<label class="f">Vestiging<input value="${esc(r.vestiging || '')}" readonly></label></div>
+    ${mat ? '' : `<label class="switch"><input type="checkbox" data-kf="nietdecl" ${r.opPlanbord === false ? 'checked' : ''} ${can.afwEdit || can.certEdit ? '' : 'disabled'}> Niet declarabel <span class="hint">(staat dan niet op het planbord)</span></label>`}
     ${can.cert ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Keuring' : 'Vaardigheden &amp; certificaten'}</h3>${mat ? '' : '<span class="hint">Laat de datum leeg als het niet verloopt</span>'}</div>${certs}</div>` : ''}
     ${can.afw ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Niet beschikbaar' : 'Afwezigheid'}</h3><div class="row">${mat ? '' : `<button class="btn sm danger" data-act="afwziek"${dAfw}>Ziek melden</button>`}<button class="btn sm" data-act="afwnieuw"${dAfw}>+ ${mat ? 'Onderhoud of verhuur' : 'Afwezigheid'}</button></div></div>
       <div class="alist">${afws.map(a => `<div class="arow ${(a.tot || a.van) < nu ? 'past' : ''}" style="--kc:var(--${afwKleur(a.type)})"><div class="t"><b>${esc(a.type)}</b><span>${afwPeriode(a)}${a.opmerking ? ' · ' + esc(a.opmerking) : ''}</span></div><div class="row">${a.geraakteKlussen && (a.tot || a.van) >= nu ? `<span class="chip ws-open">${meervoud(a.geraakteKlussen, 'klus', 'klussen')}</span>${can.afwEdit ? `<button class="btn sm" data-act="oplossen" data-id="${esc(a.id)}">Vervangen</button>` : ''}` : ''}<button class="btn sm" data-act="afwedit" data-id="${esc(a.id)}">Wijzigen</button></div></div>`).join('') || '<p class="hint">Niets gepland.</p>'}</div>
@@ -514,6 +558,8 @@
     if (kaart && d.kcs) { kaartCertOpslaan(d.kcs, 'heeft', t.checked); return; }
     if (kaart && d.kcd) { kaartCertOpslaan(d.kcd, 'datum', t.value); return; }
     if (kaart && d.kf === 'keuring') { kaartKeuringOpslaan(t.value); return; }
+    if (kaart && d.kf === 'nietdecl') { kaartPlanbordOpslaan(t.checked); return; }
+    if (d.nietdecl) { ui.nietDecl = t.checked; render(); return; }
     if (afw && d.af) {
       if (d.af === 'opm') { afw.opm = t.value; return; }
       afw[d.af] = (d.af === 'start' || d.af === 'eind') ? parseFloat(t.value) : t.value;
@@ -566,12 +612,13 @@
     if (gekoppeld !== c) {
       c.addEventListener('click', onClick); c.addEventListener('change', onChange); c.addEventListener('input', onInput);
       c.addEventListener('keydown', onKeyDown); c.addEventListener('pointerdown', onPointerDown);
+      c.addEventListener('mouseover', onMouseOver); c.addEventListener('mouseout', onMouseOut);
       gekoppeld = c;
     }
     document.addEventListener('pointermove', onPointerMove);
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerCancel);
-    c.innerHTML = '<div data-team-app><div class="empty">Teamgegevens laden…</div></div><div data-team-layer></div>';
+    c.innerHTML = '<div data-team-app><div class="empty">Teamgegevens laden…</div></div><div data-team-layer></div><div class="team-hk" data-team-hk role="tooltip" hidden></div>';
     const finish = window.VsvkLoading?.begin() || (() => {});
     try { await load(); render(); }
     catch (reason) { app().innerHTML = `<div class="empty">Teamgegevens laden mislukt: ${esc(reason.message)}</div>`; }
@@ -591,5 +638,5 @@
     }
   }
 
-  window.VsvkTeam = { open, stop, model: { ui, model, teamHTML, afwGridHTML, certViewHTML, keurStatus, afwPeriode, afwKleur, set perms(v) { perms = v; } } };
+  window.VsvkTeam = { open, stop, model: { ui, model, teamHTML, zichtbareMedewerkers, hoverKaartHTML, afwGridHTML, certViewHTML, keurStatus, afwPeriode, afwKleur, set perms(v) { perms = v; } } };
 })();

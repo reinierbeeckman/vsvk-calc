@@ -28,7 +28,8 @@ function setup(permissions) {
     rooster: {
       dagen: datums.map((datum, i) => ({ datum, weekend: i % 7 > 4, vandaag: false, week: 48 + Math.floor(i / 7) })),
       medewerkers: [{ id: 'm1', naam: 'Jan', sub: 'Grondwerker', signaal: { st: 'verlopen', tekst: 'VCA verlopen' },
-        cellen: { '2026-11-23': { afwezigheid: { id: 'a1', type: 'Verlof', kort: 'V', kleur: 'k2', deel: false }, dag: true, nacht: false, botsing: true, tooltip: ['Verlof'] } } }],
+        cellen: { '2026-11-23': { afwezigheid: { id: 'a1', type: 'Verlof', kort: 'V', kleur: 'k2', deel: false }, dag: true, nacht: false, botsing: true, tooltip: ['Verlof'] } } },
+        { id: 'z1', naam: 'Piet Zzp', sub: 'Machinist · zzp', contract: 'zzp', opPlanbord: false, signaal: null, cellen: {} }],
       materieel: [{ id: 'x1', naam: 'K01 · Kraanwagen', sub: 'Kranen', signaal: null, cellen: { '2026-11-24': { afwezigheid: null, dag: false, nacht: true, botsing: false, tooltip: [] } } }]
     },
     certificaten: { aandachtspunten: [{ soort: 'mw', id: 'm1', wie: 'Jan', wat: 'VCA', vervaldatum: '2026-11-01', status: 'verlopen', dagenTot: -22, klussenNaVerval: 2 }],
@@ -124,4 +125,25 @@ test('keuringsstatussen en perioden volgen het prototype', () => {
   assert.equal(m.afwPeriode({ van: '2026-12-01', tot: '2026-12-01', heleDag: false, startUur: 8, eindUur: 12.5 }), '01-12-2026 · 08:00–12:30');
   assert.equal(m.afwKleur('Ziek'), 'danger');
   assert.equal(m.afwKleur('Onbekend'), 'k8');
+});
+
+test('niet declarabele medewerkers zijn standaard verborgen en komen terug met de schakelaar', async () => {
+  const t = setup(alles); await t.open();
+  const m = t.window.VsvkTeam.model;
+  assert.doesNotMatch(t.app.innerHTML, /Piet Zzp/);
+  assert.match(t.app.innerHTML, /data-nietdecl="1"/);
+  assert.match(t.app.innerHTML, />\s*Niet declarabel tonen</);
+  m.ui.nietDecl = true;
+  const html = m.afwGridHTML();
+  assert.match(html, /<tr class="nietdecl"><th class="nm" scope="row" data-kaart="mw:z1" data-hk="mw:z1"/);
+  assert.equal(m.zichtbareMedewerkers(m.model.roster).length, 2);
+  m.ui.nietDecl = false;
+});
+
+test('hoverkaartje toont materieel en contract zonder title-attribuut', async () => {
+  const t = setup(alles); await t.open();
+  const m = t.window.VsvkTeam.model;
+  assert.match(m.hoverKaartHTML('mat', 'x1'), /<b>K01 · Kraanwagen<\/b><small>Materieel: Kranen<\/small>/);
+  assert.match(m.hoverKaartHTML('mw', 'z1'), /Contract: ZZP.*Planbord: Niet declarabel/);
+  assert.doesNotMatch(t.app.innerHTML, /data-kaart="mat:x1"[^>]*title=/);
 });
