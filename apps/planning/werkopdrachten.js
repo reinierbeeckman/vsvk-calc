@@ -125,6 +125,9 @@
     for (const l of lijst || []) { if (!(+l.aantal > 0)) continue; const k = sleutel(l), x = per.get(k); if (x) x.aantal += Math.round(+l.aantal); else { const n = { ...l, aantal: Math.round(+l.aantal) }; per.set(k, n); uit.push(n); } }
     return uit;
   }
+  /* Een tab die je verlaat (Volgende, Vorige of een tabknop bovenaan) telt als bevestigd; het vinkje
+     verschijnt alleen als die tab ook goed is ingevuld. 'opslaan' is geen stap. */
+  const tabVerlaten = (klaar, van) => { const s = new Set(klaar || []); if (van && van !== 'opslaan') s.add(van); return s; };
   const mwLabel = m => (m.naam || 'Medewerker') + (m.functie ? ' · ' + m.functie : '') + (m.via ? ' · ' + m.via : '');
   /* Specifiek maken: inhuurmedewerkers staan in dezelfde keuzelijst met id 'ext:<id>' */
   const isExtern = id => String(id || '').startsWith('ext:');
@@ -817,7 +820,7 @@
     if (d.wkleur) { w.kleur = d.wkleur; render(); return true; }
     if (d.cap) { kapCap(d.cap, d.k, +d.d); return true; }
     if (d.wkopie) { kopieer(d.wkopie); return true; }
-    if (d.wtab) { if (d.wvan) { ui.wklaar = ui.wklaar || new Set(); ui.wklaar.add(d.wvan); } ui.wtab = d.wtab; render(); const nav = ctx.container.querySelector('.wtabs'); if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: 'start' }); return true; }
+    if (d.wtab) { ui.wklaar = tabVerlaten(ui.wklaar, d.wvan || ui.wtab); ui.wtab = d.wtab; render(); const nav = ctx.container.querySelector('.wtabs'); if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: 'start' }); return true; }
     if (d.wnaar) { const x = document.getElementById(d.wnaar); if (x) { x.scrollIntoView({ behavior: 'smooth', block: 'start' }); const f = x.querySelector('input:not([type=hidden]),select,textarea'); if (f) setTimeout(() => f.focus({ preventScroll: true }), 350); } return true; }
     if (a === 'wordplus') { w.ordernrs.push(''); render(); setTimeout(() => { const x = ctx.container.querySelectorAll('[data-ordnr]'); if (x.length) x[x.length - 1].focus(); }, 0); return true; }
     if (a === 'wordmin') { w.ordernrs.splice(+d.i, 1); if (!w.ordernrs.length) w.ordernrs.push(''); render(); return true; }
@@ -995,6 +998,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { isMateriaal, MATERIAAL_CAT, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
+    model: { isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());

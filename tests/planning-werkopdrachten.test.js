@@ -141,6 +141,16 @@ test('Specifiek maken: één regel per persoon/stuk, met gekozen medewerker; ops
   assert.equal(out.materieel.reduce((a, x) => a + x.aantal, 0), 2);
 });
 
+test('tabs: de tab die je verlaat telt als bevestigd, ook via de tabknoppen; opslaan niet', () => {
+  let klaar = m.tabVerlaten(new Set(), 'klant');
+  assert.deepEqual(plain([...klaar]), ['klant']);
+  klaar = m.tabVerlaten(klaar, 'wanneer');
+  assert.deepEqual(plain([...klaar]), ['klant', 'wanneer'], 'overgeslagen tab blijft onbevestigd');
+  klaar = m.tabVerlaten(klaar, 'opslaan');
+  assert.deepEqual(plain([...klaar]), ['klant', 'wanneer']);
+  assert.deepEqual(plain([...m.tabVerlaten(undefined, '')]), []);
+});
+
 test('Specifiek maken: inhuurmedewerker (ook loondienst) kiezen en weer inlezen', () => {
   const d = { ...detail, behoeften: [{ aantal: 1, rol: null, skill: null, soort: 'mens', inhuurmedewerkerId: 'ih-anna' }], materieel: [] };
   const w = m.uitApi(d, refs);
