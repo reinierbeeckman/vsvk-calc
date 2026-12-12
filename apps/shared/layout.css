@@ -80,3 +80,28 @@ html.vsvk-andere-vest header.top .account-vest select{border:0;border-bottom:2px
 /* zonder label "Vestiging": de keuzelijst direct onder de lijn */
 header.top .account{row-gap:4px}
 header.top .account-vest{padding-top:4px}
+/* Deploystatus onder de vestiging (stijl "scanner"): 5 px hoog, even breed als de keuzelijst */
+header.top .deploy-balk{grid-column:1/-1;position:relative;display:block;width:100%;padding:4px 0;margin:0;border:0;background:none;cursor:default;font:inherit}
+header.top .deploy-balk[hidden]{display:none}
+header.top .deploy-balk.ok{cursor:pointer}
+header.top .deploy-balk .rail{position:relative;display:block;height:5px;overflow:hidden;background:#ffd9c7;box-shadow:0 0 7px rgba(255,78,2,.5)}
+header.top .deploy-balk .spot,header.top .deploy-balk .vul{position:absolute;top:0;bottom:0}
+header.top .deploy-balk .spot{width:12%;background:linear-gradient(90deg,transparent,rgba(255,78,2,.6) 40%,#ff4e02 70%,#fff 92%,#fff);animation:dpl-heen 1.1s linear infinite alternate}
+header.top .deploy-balk .vul{left:0;width:0;opacity:0}
+header.top .deploy-balk .vul::after{content:"";position:absolute;right:0;top:0;bottom:0;width:10px;background:linear-gradient(90deg,transparent,#fff)}
+header.top .deploy-balk.ok .vul{background:#1f9a46}
+header.top .deploy-balk.err .vul{background:#d32f2f}
+header.top .deploy-balk.ok .spot,header.top .deploy-balk.err .spot{animation:dpl-heen 1.1s linear infinite alternate,dpl-uit .4s linear forwards}
+header.top .deploy-balk.ok .vul,header.top .deploy-balk.err .vul{animation:dpl-veeg 1.8s .3s linear forwards}
+header.top .deploy-balk.ok .vul::after,header.top .deploy-balk.err .vul::after{animation:dpl-kop 2.1s linear forwards}
+header.top .deploy-balk.ok .rail{animation:dpl-ok 2.1s linear forwards}
+header.top .deploy-balk.err .rail{animation:dpl-err 2.1s linear forwards}
+@keyframes dpl-heen{from{left:-6%}to{left:94%}}
+@keyframes dpl-uit{to{opacity:0}}
+@keyframes dpl-veeg{0%{width:0;opacity:1;filter:none}80%{width:100%;filter:none}88%{filter:brightness(1.8)}100%{width:100%;opacity:1;filter:none}}
+@keyframes dpl-kop{0%,80%{opacity:1}100%{opacity:0}}
+@keyframes dpl-ok{0%,15%{background:#ffd9c7;box-shadow:0 0 7px rgba(255,78,2,.5)}100%{background:#cdebd6;box-shadow:0 0 8px rgba(31,154,70,.6)}}
+@keyframes dpl-err{0%,15%{background:#ffd9c7;box-shadow:0 0 7px rgba(255,78,2,.5)}100%{background:#f6cccc;box-shadow:0 0 8px rgba(211,47,47,.6)}}
+header.top .deploy-tip{display:none;position:absolute;right:0;top:calc(100% + 4px);z-index:20;white-space:nowrap;font:600 11.5px var(--f-body);padding:5px 9px;background:var(--head-ink);color:var(--head);box-shadow:0 4px 12px rgba(0,0,0,.18)}
+header.top .deploy-balk:hover .deploy-tip,header.top .deploy-balk:focus-visible .deploy-tip{display:block}
+@media(prefers-reduced-motion:reduce){header.top .deploy-balk .rail,header.top .deploy-balk .spot,header.top .deploy-balk .vul,header.top .deploy-balk .vul::after{animation:none!important}header.top .deploy-balk.upd .rail{background:#ff4e02}header.top .deploy-balk .spot{display:none}header.top .deploy-balk.ok .vul,header.top .deploy-balk.err .vul{opacity:1;width:100%}header.top .deploy-balk .vul::after{display:none}}

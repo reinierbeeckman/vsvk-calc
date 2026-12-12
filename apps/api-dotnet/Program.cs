@@ -400,6 +400,7 @@ app.MapVerkoopEndpoints();
 app.MapFacturatieEndpoints();
 app.MapOrdernummerEndpoints();
 app.MapPlanbordMemoEndpoints();
+app.MapDeployStatusEndpoints();
 app.MapUserProfileEndpoints();
 
 // Example endpoint (stays for now)

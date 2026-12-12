@@ -85,3 +85,13 @@ insert into planning_toeslagen (id, naam, volgorde, verkoop_pct, zzp_pct) values
   ('feestdag', 'Feestdag', 3, 100, 50),
   ('overuren', 'Overuren (na contracturen per week)', 4, 0, 0)
 on conflict (id) do nothing;
+
+-- Stand van de lopende uitrol (alleen acceptatie): de workflow schrijft hem, de header toont een statusbalk.
+create table if not exists deploy_status (
+  id smallint primary key,
+  fase varchar(12) not null,
+  sha varchar(40) null,
+  bijgewerkt timestamptz not null default now(),
+  constraint ck_deploy_status_id check (id = 1),
+  constraint ck_deploy_status_fase check (fase in ('bouwen', 'uitrollen', 'klaar', 'mislukt'))
+);

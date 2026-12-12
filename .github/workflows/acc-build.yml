@@ -77,6 +77,51 @@ jobs:
           cache-from: type=gha,scope=acc-keycloak
           cache-to: type=gha,mode=max,scope=acc-keycloak
 
+  # Meldt meteen bij een push op acceptatie dat er een nieuwe versie komt (statusbalk in de header).
+  aankondigen:
+    if: ${{ vars.ACC_DEPLOY == 'true' }}
+    runs-on: [self-hosted, acc]
+    steps:
+      - name: Status bouwen
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
+        run: |
+          set -eu
+          cd "$DEPLOY_DIR"
+          status() {
+            # Stand voor de statusbalk in de header; een fout hier mag de uitrol nooit tegenhouden.
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml exec -T postgres \
+              sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 <<SQL || true
+          insert into deploy_status (id, fase, sha, bijgewerkt) values (1, '$1', '$SHA', now())
+          on conflict (id) do update set fase = excluded.fase, sha = excluded.sha, bijgewerkt = now();
+          SQL
+          }
+          status bouwen
+
+  # Build of deploy mislukt: rode statusbalk (de vorige versie draait dan nog, of de deploy stopte halverwege).
+  mislukt:
+    if: ${{ failure() && vars.ACC_DEPLOY == 'true' }}
+    needs: [build, deploy]
+    runs-on: [self-hosted, acc]
+    steps:
+      - name: Status mislukt
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
+        run: |
+          set -eu
+          cd "$DEPLOY_DIR"
+          status() {
+            # Stand voor de statusbalk in de header; een fout hier mag de uitrol nooit tegenhouden.
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml exec -T postgres \
+              sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 <<SQL || true
+          insert into deploy_status (id, fase, sha, bijgewerkt) values (1, '$1', '$SHA', now())
+          on conflict (id) do update set fase = excluded.fase, sha = excluded.sha, bijgewerkt = now();
+          SQL
+          }
+          status mislukt
+
   # Automatisch uitrollen kan alleen vanaf een runner die de acceptatieserver bereikt (VPN).
   # Registreer die eenmalig als self-hosted runner met label "acc" en zet de repository-variabele
   # ACC_DEPLOY op "true". Zonder die variabele wordt deze job overgeslagen.
@@ -101,6 +146,14 @@ jobs:
 
           compose() {
             docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml "$@"
+          }
+          status() {
+            # Stand voor de statusbalk in de header; een fout hier mag de uitrol nooit tegenhouden.
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml exec -T postgres \
+              sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 <<SQL || true
+          insert into deploy_status (id, fase, sha, bijgewerkt) values (1, '$1', '$SHA', now())
+          on conflict (id) do update set fase = excluded.fase, sha = excluded.sha, bijgewerkt = now();
+          SQL
           }
 
           if [ ! -w .env ] || [ "$(grep -c '^IMAGE_TAG=' .env || true)" -ne 1 ]; then
@@ -135,6 +188,7 @@ jobs:
           done
           ls -lh backups | tail -n 4
 
+          status uitrollen
           compose stop bff api
           compose --profile migrate run --rm --no-deps migrate
 
@@ -143,6 +197,7 @@ jobs:
 
           compose up -d --no-build
           compose ps
+          status klaar
 
           # Opruimen: per image de 3 nieuwste releases bewaren (de draaiende hoort daarbij); alleen eigen images.
           for image in vsvk-calc-api vsvk-calc-bff vsvk-keycloak; do

@@ -161,3 +161,18 @@ test('vestigingkeuze: standaard de eigen vestiging, keuze per gebruiker bewaard,
   assert.equal(view3.window.VsvkVestiging.init(lijst, null), 'alle');
   assert.equal(view3.classes.has('vsvk-andere-vest'), false);
 });
+
+test('deploystatus: balk alleen bij bouwen/uitrollen (recent), klaar na laden en mislukt (recent)', () => {
+  const view = renderHeader({ application: 'planning', external: true });
+  const w = view.window.VsvkDeploy.weergave;
+  const nu = Date.parse('2026-12-12T10:00:00Z'), geladen = Date.parse('2026-12-12T09:55:00Z');
+  const st = (fase, min) => ({ fase, bijgewerkt: new Date(nu - min * 60000).toISOString() });
+  assert.equal(w(null, geladen, nu), null);
+  assert.equal(w(st('bouwen', 1), geladen, nu).klasse, 'upd');
+  assert.equal(w(st('uitrollen', 1), geladen, nu).tekst, 'Nieuwe versie wordt geplaatst · de site is zo even weg');
+  assert.equal(w(st('bouwen', 45), geladen, nu), null, 'blijft niet eeuwig hangen');
+  assert.equal(w(st('klaar', 1), geladen, nu).klasse, 'ok', 'klaar nadat de pagina geladen is: herladen');
+  assert.equal(w(st('klaar', 10), geladen, nu), null, 'al klaar voor het laden: niets tonen');
+  assert.equal(w(st('mislukt', 30), geladen, nu).klasse, 'err');
+  assert.equal(w(st('mislukt', 180), geladen, nu), null);
+});
