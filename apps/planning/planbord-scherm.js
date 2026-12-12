@@ -245,6 +245,14 @@
      Staat iemand zowel bij de medewerkers als als loondienst-inhuur (zelfde naam), dan telt alleen de medewerker.
      intern = medewerkers, extern = de inhuurmedewerkers die in de keuze vallen. */
   const MENS_SOORTEN = [['loondienst', 'Loondienst'], ['zzp', 'ZZP'], ['extern', 'Extern inhuur']];
+  const MENS_KORT = { loondienst: 'Loondienst', zzp: 'ZZP', extern: 'Extern' };
+  const POOL_ICOON = {
+    medewerkers: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.8.3 5 2.6 5 5.8"/>',
+    materieel: '<path d="M3 17h13v-5l-3-4H3z"/><path d="M16 12h3l2 3v2h-5"/><circle cx="7" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>',
+    materiaal: '<path d="M4 8l8-4 8 4-8 4z"/><path d="M4 8v8l8 4 8-4V8"/><path d="M12 12v8"/>',
+    voorraad: '<rect x="4" y="4" width="16" height="16"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    ploegen: '<circle cx="7" cy="9" r="2.5"/><circle cx="17" cy="9" r="2.5"/><circle cx="12" cy="7" r="2.5"/><path d="M2.5 19c.5-3 2.3-5 4.5-5M21.5 19c-.5-3-2.3-5-4.5-5M7 20c0-3 2.2-5.5 5-5.5s5 2.5 5 5.5"/>'
+  };
   const MENS_STANDAARD = ['loondienst', 'zzp'];
   function mensenSelectie(waarde) {
     const t = String(waarde ?? '').trim();
@@ -1143,10 +1151,12 @@
       materieel: 'Sleep materieel op een klus.', voorraad: 'Werkopdrachten zonder datum. Sleep er een op een uur in het bord: hij wordt op deze dag en dat tijdstip ingepland.', materiaal: 'Bovenaan wat er op deze dag nodig is. Sleep een materiaal op een klus om het toe te voegen.',
       ploegen: 'Sleep een ploeg op een klus: iedereen en het materieel komen er in één keer op. Sleep namen of materieel uit het planbord op een ploeg om hem samen te stellen.'
     }[ui.pool];
-    const tab = ([k, l, n]) => `<button role="tab" data-pool="${k}" aria-selected="${ui.pool === k}">${l}<span class="pn">${n}</span></button>`;
-    const mensN = (p => p.intern.length + p.extern.length)(mensenPool(ui.mensen, data.mw, data.ihZicht));
+    const tab = ([k, l, n]) => `<button role="tab" data-pool="${k}" aria-selected="${ui.pool === k}" aria-label="${l} (${n})"><svg viewBox="0 0 24 24" aria-hidden="true">${POOL_ICOON[k]}</svg><span class="pl">${l}</span><span class="pn">${n}</span></button>`;
+    const aantalMensen = sel => (p => p.intern.length + p.extern.length)(mensenPool(sel, data.mw, data.ihZicht));
+    const mensN = aantalMensen(ui.mensen);
     const gekozen = mensenSelectie(ui.mensen);
-    const soortKeuze = `<div class="mwsoort" role="group" aria-label="Welke mensen tonen op het planbord">${MENS_SOORTEN.map(([k, l]) => `<label class="mwk ${gekozen.includes(k) ? 'aan' : ''}"><input type="checkbox" data-mwsoort="${k}" ${gekozen.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div>`;
+    // alleen bij Mensen; een lege regel houdt de rijen van het paneel op hun plek
+    const soortKeuze = ui.pool !== 'medewerkers' ? '<div class="mwseg-leeg"></div>' : `<div class="mwseg"><div role="group" aria-label="Welke mensen tonen op het planbord">${MENS_SOORTEN.map(([k, l]) => `<button type="button" data-mwsoort="${k}" aria-pressed="${gekozen.includes(k)}" aria-label="${l}: ${aantalMensen(mensenWaarde([k]))}">${MENS_KORT[k]} <span>${aantalMensen(mensenWaarde([k]))}</span></button>`).join('')}</div></div>`;
     const tabs = [['medewerkers', 'Mensen', mensN], ['materieel', 'Materieel', data.mat.length], ['materiaal', 'Materiaal', data.artikelen.length]];
     return `<aside class="pool">
       <div class="pool-tabs" role="tablist">${tabs.map(tab).join('')}${tab(['voorraad', 'Voorraad', data.voorraad.length])}${tab(['ploegen', 'Ploegen', data.ploegen.length])}</div>
@@ -2236,6 +2246,10 @@
       return true;
     }
     if (drawer && d.kwMwchip) { drawer.pick = drawer.pick === d.kwMwchip ? null : d.kwMwchip; renderDrawer(); return true; }
+    if (d.mwsoort) {
+      const sel = mensenSelectie(ui.mensen), aan = sel.includes(d.mwsoort);
+      ui.mensen = mensenWaarde(aan ? sel.filter(k => k !== d.mwsoort) : [...sel, d.mwsoort]); bewaar('vsvk-pb-mensen', ui.mensen); render(); return true;
+    }
     if (d.pool) { ui.pool = poolKeuze(d.pool); ui.q = ''; bewaar('vsvk-pb-pool', ui.pool); render(); return true; }
     if (d.zoom) { ui.zoom = +d.zoom; bewaar('vsvk-pb-zoom', ui.zoom); render(); return true; }
     if (d.sk === 'sluit') { sluitSnel(); return true; }
@@ -2298,7 +2312,7 @@
       if (drag && drag.started) return;
       if (Date.now() - (ui.sleepEinde || 0) < 400) return; // klik die bij het loslaten van een sleep hoort: snelkaart niet sluiten
       if (ui.oc && e.target.matches && e.target.matches('.modal[data-modalbg]')) { sluitOc(); return; }
-      const knop = e.target.closest ? e.target.closest('[data-act],[data-mpdel],[data-pool],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-ih],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
+      const knop = e.target.closest ? e.target.closest('[data-act],[data-mpdel],[data-pool],[data-mwsoort],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-ih],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }

@@ -48,12 +48,6 @@
 #planbord-scherm .empty{padding:22px;color:var(--muted);text-align:center;border:1px dashed var(--line)}
 #planbord-scherm .planner{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;align-items:start}
 #planbord-scherm .pool{background:var(--surface);border:1px solid var(--line);position:sticky;top:110px;display:grid;grid-template-rows:auto auto auto minmax(0,1fr);max-height:calc(100vh - 130px);min-width:0}
-#planbord-scherm .pool-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px;border-bottom:1px solid var(--line);background:var(--surface)}
-#planbord-scherm .pool-tabs button{font:400 12px var(--f-display);text-transform:uppercase;letter-spacing:.03em;padding:11px 6px;background:var(--surface);border:1.5px solid var(--ink);color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
-#planbord-scherm .pool-tabs button:hover{background:var(--beige-light)}
-#planbord-scherm .pool-tabs button[aria-selected="true"]{background:rgba(255,78,2,.09);color:var(--ink);border-color:var(--signal);box-shadow:inset 0 -3px 0 var(--signal);font-weight:700}
-#planbord-scherm .pool-tabs button{border-color:var(--line);box-shadow:0 1px 2px rgba(0,0,0,.07)}
-#planbord-scherm .pool-tabs button .pn{font:600 10.5px var(--f-mono);opacity:.7}
 #planbord-scherm .pool-search{padding:8px;display:grid;gap:6px}
 #planbord-scherm .pool-list{overflow-y:auto;padding:0 8px 8px;display:grid;gap:5px;align-content:start}
 #planbord-scherm .pi{border:1px solid var(--line);background:var(--surface);padding:6px 8px 6px 10px;cursor:grab;touch-action:pan-y;display:grid;gap:1px;position:relative;user-select:none}
@@ -249,7 +243,6 @@
 #planbord-scherm .hkw small{color:var(--muted)}
 #planbord-scherm .hkw em{font-style:normal;color:var(--danger);font-weight:700}
 #planbord-scherm .hksec p{margin:0;color:var(--ink)}
-#planbord-scherm .pool-tabs button[data-pool="voorraad"]{grid-column:auto}
 #planbord-scherm #snelkaart{position:fixed;z-index:58;width:390px;max-width:calc(100vw - 16px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-top:5px solid var(--kc,var(--signal));box-shadow:var(--shadow);font-size:13px}
 #planbord-scherm #snelkaart[hidden]{display:none}
 #planbord-scherm .skkop{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 8px 8px 14px;background:var(--surface-2);border-bottom:1px solid var(--line)}
@@ -476,8 +469,6 @@
 #planbord-scherm .compact .wkcel{min-height:28px}
 #planbord-scherm .compact .blok.wkchip small{display:none}
 #planbord-scherm .pool{min-width:0;overflow:hidden}
-#planbord-scherm .pool-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
-#planbord-scherm .pool-tabs button{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px;padding-right:4px;letter-spacing:.02em}
 #planbord-scherm .pool-list .pi{min-width:0;max-width:100%;box-sizing:border-box}
 #planbord-scherm .pbar .wknav{flex:none}
 #planbord-scherm .pbar .wklbl.pbdag{width:auto!important;min-width:250px;white-space:nowrap;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:6px;align-self:stretch}
@@ -777,10 +768,6 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .blok > b,#planbord-scherm .blok > small{position:relative;z-index:1}
 #planbord-scherm .blok .tags{z-index:1}
 /* mensenlijst: schakelaars Loondienst / ZZP / Extern inhuur en ingehuurde krachten */
-#planbord-scherm .pool .mwsoort{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
-#planbord-scherm .pool .mwk{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:5px;font:600 11.5px var(--f-body);padding:5px 4px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none}
-#planbord-scherm .pool .mwk input{margin:0;width:auto;accent-color:var(--signal)}
-#planbord-scherm .pool .mwk.aan{color:var(--ink);border-color:var(--signal);background:rgba(255,78,2,.07)}
 #planbord-scherm .pi.pih{gap:0;padding:5px 8px 5px 10px;border-left:3px solid var(--muted)}
 #planbord-scherm .pi.pih b{font-weight:700;color:var(--ink)}
 #planbord-scherm .pi.pih.busy b{font-weight:400;color:var(--muted)}
@@ -826,3 +813,23 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
   #planbord-scherm .maglijst{box-shadow:none;width:100%;padding:0}
   #planbord-scherm .magkop .row{display:none}
 }
+
+/* Lijstkeuze links (ontwerp "Iconentabs"): vijf tabs op één regel met pictogram, naam en aantal; actieve tab oranje streep bovenaan */
+#planbord-scherm .pool-tabs{display:flex;border-bottom:1px solid var(--line);background:var(--surface)}
+#planbord-scherm .pool-tabs button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 7px;border:0;border-top:3px solid transparent;background:transparent;color:var(--muted);cursor:pointer}
+#planbord-scherm .pool-tabs button:hover{background:var(--beige-light);color:var(--ink)}
+#planbord-scherm .pool-tabs button[aria-selected="true"]{border-top-color:var(--signal);background:rgba(255,78,2,.07);color:var(--ink)}
+#planbord-scherm .pool-tabs button:focus-visible{outline:2px solid var(--signal);outline-offset:-2px}
+#planbord-scherm .pool-tabs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#planbord-scherm .pool-tabs .pl{font:700 8.5px var(--f-body);text-transform:uppercase;white-space:nowrap}
+#planbord-scherm .pool-tabs .pn{font:600 10.5px var(--f-body);color:var(--muted)}
+#planbord-scherm .pool-tabs button[aria-selected="true"] .pn{color:var(--signal)}
+/* Mensenkeuze: één doorlopende balk, meerdere tegelijk aan */
+#planbord-scherm .pool .mwseg{padding:8px 10px;border-bottom:1px solid var(--line)}
+#planbord-scherm .pool .mwseg>div{display:flex;border:1.5px solid var(--signal)}
+#planbord-scherm .pool .mwseg button{flex:1 1 0;min-width:0;padding:6px 2px;border:0;background:var(--surface);color:var(--muted);font:700 10.5px var(--f-body);white-space:nowrap;cursor:pointer}
+#planbord-scherm .pool .mwseg button+button{border-left:1px solid var(--line)}
+#planbord-scherm .pool .mwseg button[aria-pressed="true"]{background:var(--signal);color:#fff}
+#planbord-scherm .pool .mwseg button[aria-pressed="true"]+button{border-left-color:var(--signal)}
+#planbord-scherm .pool .mwseg button span{font-size:9.5px;font-weight:600;opacity:.8}
+#planbord-scherm .pool .mwseg button:focus-visible{outline:2px solid var(--ink);outline-offset:-3px}
