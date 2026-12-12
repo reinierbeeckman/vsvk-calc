@@ -1478,7 +1478,7 @@
     const u = ks.reduce((a, k) => a + k.duur, 0);
     const tel = x.telefoon ? `<br>📞 ${esc(x.telefoon)}${x.telLev ? ` <small>(algemeen nummer ${esc(x.lev || 'leverancier')})</small>` : ''}` : '';
     const sk = (x.functies || []).map(f => `<span class="chip">${esc(f)}</span>`).join('');
-    return `<div class="hkkop" style="--kc:var(--k7)"><b>${esc(x.naam)}</b><small>${esc(['Inhuur', x.lev].filter(Boolean).join(' · '))}</small></div>
+    return `<div class="hkkop" style="--kc:var(--k7)"><b>${esc(x.naam)}</b><small>${esc([({ loondienst: 'Loondienst', zzp: 'ZZP' })[contractVan(x)] || 'Extern inhuur', x.lev].filter(Boolean).join(' · '))}</small></div>
       <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig · ${esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${tel}</div>
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
       ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;

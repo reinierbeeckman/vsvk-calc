@@ -340,18 +340,19 @@ test('planbord: inhuurregels tonen de inhuurlijst plus wie al op een klus staat,
 test('hoverkaart inhuur: vaardigheden en telefoon, anders het nummer van de leverancier', () => {
   m.data.ihPool = [
     { id: 'h1', naam: 'Abdi M.', lev: 'TCN', telefoon: '0612345678', telLev: false, functies: ['Grondwerker', 'Verkeersregelaar'] },
-    { id: 'h2', naam: 'Abby M.', lev: 'JDA', telefoon: '010-1234567', telLev: true, functies: [] },
+    { id: 'h2', naam: 'Abby M.', lev: 'JDA', telefoon: '010-1234567', telLev: true, functies: [], contract: 'loondienst' },
     { id: 'h3', naam: '<b>X</b>', lev: 'WHA', telefoon: null, telLev: false, functies: ['<i>'] }
   ];
   const eigen = m.hkIhHTML('h1');
   assert.match(eigen, /Abdi M\./);
-  assert.match(eigen, /Inhuur · TCN/);
+  assert.match(eigen, /Extern inhuur · TCN/);
   assert.match(eigen, /0612345678/);
   assert.doesNotMatch(eigen, /leverancier/);
   assert.match(eigen, /<h4>Vaardigheden<\/h4>/);
   assert.match(eigen, /<span class="chip">Grondwerker<\/span><span class="chip">Verkeersregelaar<\/span>/);
 
   const viaLev = m.hkIhHTML('h2');
+  assert.match(viaLev, /<small>Loondienst · JDA<\/small>/, 'contracttype i.p.v. "Inhuur"');
   assert.match(viaLev, /010-1234567/);
   assert.match(viaLev, /algemeen nummer JDA/);
   assert.doesNotMatch(viaLev, /Vaardigheden/);

@@ -777,8 +777,8 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .blok > b,#planbord-scherm .blok > small{position:relative;z-index:1}
 #planbord-scherm .blok .tags{z-index:1}
 /* mensenlijst: schakelaars Loondienst / ZZP / Extern inhuur en ingehuurde krachten */
-#planbord-scherm .pool .mwsoort{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
-#planbord-scherm .pool .mwk{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;font:600 11.5px var(--f-body);padding:5px 4px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none}
+#planbord-scherm .pool .mwsoort{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+#planbord-scherm .pool .mwk{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:5px;font:600 11.5px var(--f-body);padding:5px 4px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none}
 #planbord-scherm .pool .mwk input{margin:0;width:auto;accent-color:var(--signal)}
 #planbord-scherm .pool .mwk.aan{color:var(--ink);border-color:var(--signal);background:rgba(255,78,2,.07)}
 #planbord-scherm .pi.pih{gap:0;padding:5px 8px 5px 10px;border-left:3px solid var(--muted)}
