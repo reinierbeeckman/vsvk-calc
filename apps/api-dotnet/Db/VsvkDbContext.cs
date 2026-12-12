@@ -600,6 +600,14 @@ public sealed class VsvkDbContext : DbContext
     userSkill.Property(skill => skill.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
     userSkill.HasIndex(skill => skill.Name).IsUnique();
 
+    var inhuurSkill = modelBuilder.Entity<InhuurmedewerkerSkill>();
+    inhuurSkill.ToTable("inhuurmedewerker_skills");
+    inhuurSkill.HasKey(skill => new { skill.InhuurmedewerkerId, skill.SkillId });
+    inhuurSkill.Property(skill => skill.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
+    inhuurSkill.Property(skill => skill.SkillId).HasColumnName("skill_id");
+    inhuurSkill.Property(skill => skill.GeldigTot).HasColumnName("geldig_tot").HasColumnType("date");
+    inhuurSkill.HasOne(skill => skill.Skill).WithMany().HasForeignKey(skill => skill.SkillId).OnDelete(DeleteBehavior.Restrict);
+
     var userInformationSkill = modelBuilder.Entity<UserInformationSkill>();
     userInformationSkill.ToTable("user_skills");
     userInformationSkill.HasKey(skill => new { skill.KeycloakSubject, skill.SkillId });

@@ -106,6 +106,23 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
       await using var reader = await check.ExecuteReaderAsync(cancellationToken);
       while (await reader.ReadAsync(cancellationToken)) inGebruik.Add(reader.GetString(0));
     }
+    // ook certificaten van medewerkers uit inhuurmedewerkers tellen (tabel bestaat pas na de Team-migratie)
+    await using (var bestaat = new NpgsqlCommand("select to_regclass('inhuurmedewerker_skills') is not null", connection, transaction))
+    {
+      if (await bestaat.ExecuteScalarAsync(cancellationToken) is true)
+      {
+        await using var checkInhuur = new NpgsqlCommand("""
+          select s.name from skills s
+          where not (lower(btrim(s.name)) = any(@namen))
+            and exists (select 1 from inhuurmedewerker_skills ih where ih.skill_id = s.id)
+          order by s.name
+          """, connection, transaction);
+        checkInhuur.Parameters.AddWithValue("namen", lijst.Select(naam => naam.ToLowerInvariant()).ToArray());
+        await using var reader = await checkInhuur.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+          if (!inGebruik.Contains(reader.GetString(0))) inGebruik.Add(reader.GetString(0));
+      }
+    }
     if (inGebruik.Count > 0) return new(PlanningInstellingenMutatie.InGebruik, null, inGebruik);
 
     await using (var delete = new NpgsqlCommand(

@@ -108,3 +108,16 @@ begin
       where inhuurmedewerker_id is not null;
   end if;
 end $$;
+
+-- Certificaten en vaardigheden ook voor medewerkers uit inhuurmedewerkers (zelfde vaardighedenlijst als user_skills).
+do $$
+begin
+  if to_regclass('inhuurmedewerkers') is not null then
+    create table if not exists inhuurmedewerker_skills (
+      inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete cascade,
+      skill_id uuid not null references skills(id) on delete restrict,
+      geldig_tot date null,
+      primary key (inhuurmedewerker_id, skill_id)
+    );
+  end if;
+end $$;

@@ -43,8 +43,8 @@ public static class TeamEndpoints
       TeamRepository repository, CancellationToken cancellationToken) =>
     {
       if (VsvkRoles.GetTeamAccess(user, TeamPermission.Afwezigheid) == TeamAccess.None) return Results.Forbid();
-      if (dagen != 28 || van.DayOfWeek != DayOfWeek.Monday)
-        return Results.BadRequest("Het rooster begint op maandag en bevat precies 28 dagen.");
+      if (dagen < 28 || dagen > 56 || dagen % 7 != 0 || van.DayOfWeek != DayOfWeek.Monday)
+        return Results.BadRequest("Het rooster begint op maandag en bevat 4 tot 8 hele weken.");
       var branch = await ResolveBranchAsync(vestiging, user, repository, cancellationToken);
       if (branch.Denied) return Results.Forbid();
       var result = await repository.GetRosterAsync(van, dagen, branch.Id,

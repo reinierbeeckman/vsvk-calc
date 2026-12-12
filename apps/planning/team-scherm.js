@@ -7,7 +7,7 @@
    * (scripts/extract-prototype-css.js) en geldt alleen binnen #team-scherm.
    *
    * Koppeling met de database (alleen bestaande API, /api/team):
-   *   signalen, rooster?van&dagen=28, certificaten          leesmodellen voor tegels, raster en certificaten
+   *   signalen, rooster?van&dagen=28..56 (zoveel weken als passen), certificaten          leesmodellen voor tegels, raster en certificaten
    *   medewerkers|materieel/{id}/kaart                       kaart met afwezigheden en komende inzet
    *   afwezigheden (POST, PUT/DELETE met If-Match), afwezigheden/impact, afwezigheden/{id}/dag-eruit
    *   afwezigheden/{id}/vervanging (GET + POST)
@@ -89,7 +89,7 @@
     const seq = ++loadSeq;
     const [signals, roster, certs] = await Promise.all([
       ctx.request('/api/team/signalen'),
-      can.afw ? ctx.request('/api/team/rooster?van=' + ui.start + '&dagen=28') : Promise.resolve(null),
+      can.afw ? ctx.request('/api/team/rooster?van=' + ui.start + '&dagen=' + roosterDagen()) : Promise.resolve(null),
       can.cert ? ctx.request('/api/team/certificaten') : Promise.resolve(null)
     ]);
     if (seq !== loadSeq) return false;
@@ -103,10 +103,21 @@
   async function loadRoster() {
     const seq = ++loadSeq;
     try {
-      const roster = await ctx.request('/api/team/rooster?van=' + ui.start + '&dagen=28');
+      const roster = await ctx.request('/api/team/rooster?van=' + ui.start + '&dagen=' + roosterDagen());
       if (seq !== loadSeq) return;
       model.roster = roster; render();
     } catch (reason) { toast('Rooster laden mislukt: ' + reason.message, true); }
+  }
+  /* Zoveel weken als er naast de namenkolom (180 px) passen, 36 px per dag: 4 tot 8 weken. */
+  function roosterDagen() {
+    const breedte = (app() && app().clientWidth) || 0;
+    const weken = Math.max(4, Math.min(8, Math.floor((breedte - 180 - 24) / (36 * 7))));
+    return (Number.isFinite(weken) ? weken : 4) * 7;
+  }
+  let breedteTimer = null;
+  function onResize() {
+    clearTimeout(breedteTimer);
+    breedteTimer = setTimeout(() => { if (model.roster && (model.roster.dagen || []).length !== roosterDagen()) loadRoster(); }, 250);
   }
   const resources = soort => (soort === 'mat' ? model.roster?.materieel : model.roster?.medewerkers) || [];
   const wieNaam = (soort, id) => (resources(soort).find(r => r.id === id) || {}).naam || '';
@@ -624,12 +635,14 @@
     catch (reason) { app().innerHTML = `<div class="empty">Teamgegevens laden mislukt: ${esc(reason.message)}</div>`; }
     finally { finish(); }
     onFocus = () => { if (!modalOpen() && !tsel) verversen(); };
+    window.addEventListener?.('resize', onResize);
     window.addEventListener?.('focus', onFocus);
     if (window.setInterval) timer = window.setInterval(() => { if (!modalOpen() && !tsel) verversen(); }, 60000);
   }
   function stop() {
     if (timer) window.clearInterval?.(timer);
     if (onFocus) window.removeEventListener?.('focus', onFocus);
+    window.removeEventListener?.('resize', onResize);
     timer = null; onFocus = null; loadSeq++;
     if (typeof document !== 'undefined' && document.removeEventListener) {
       document.removeEventListener('pointermove', onPointerMove);

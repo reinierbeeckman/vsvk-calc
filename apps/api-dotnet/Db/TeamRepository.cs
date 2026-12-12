@@ -250,7 +250,10 @@ public sealed partial class TeamRepository(VsvkDbContext context)
   {
     var employeeExists = await context.UserInformation.AsNoTracking()
       .AnyAsync(item => item.KeycloakSubject == employeeId, cancellationToken);
-    if (!employeeExists) return new(false, true, null);
+    if (!employeeExists)
+      return await context.Inhuurmedewerkers.AsNoTracking().AnyAsync(item => item.Id == employeeId, cancellationToken)
+        ? await SaveInhuurSkillsAsync(employeeId, version, skills, actor, cancellationToken)
+        : new(false, true, null);
 
     var skillNames = skills.Select(item => item.Skill.Trim()).ToList();
     if (skillNames.Any(string.IsNullOrWhiteSpace) ||
@@ -298,6 +301,54 @@ public sealed partial class TeamRepository(VsvkDbContext context)
     context.TeamAuditEvents.Add(new TeamAuditEvent
     {
       EntityType = "certificaat", EntityId = employeeId, Operation = "update", Actor = actor,
+      OccurredAt = DateTimeOffset.UtcNow, OldVersion = version, NewVersion = version + 1,
+      OldState = string.Join(';', oldSkills), NewState = string.Join(';', newSkills)
+    });
+    await context.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return new(false, false, version + 1);
+  }
+
+  /// <summary>Certificaten van een medewerker uit inhuurmedewerkers; versie van de inhuurmedewerker als If-Match.</summary>
+  private async Task<TeamMutationResult> SaveInhuurSkillsAsync(
+    Guid id, long version, IReadOnlyList<TeamSkillWriteDto> skills, string actor, CancellationToken cancellationToken)
+  {
+    var skillNames = skills.Select(item => item.Skill.Trim()).ToList();
+    if (skillNames.Any(string.IsNullOrWhiteSpace) ||
+        skillNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != skillNames.Count)
+      return new(false, false, null);
+    var skillIds = await context.Skills.AsNoTracking()
+      .Where(item => skillNames.Contains(item.Name))
+      .Select(item => new { item.Id, item.Name })
+      .ToDictionaryAsync(item => item.Name, item => item.Id, StringComparer.Ordinal, cancellationToken);
+    if (skillIds.Count != skillNames.Count) return new(false, false, null);
+    var oldSkills = await context.Set<InhuurmedewerkerSkill>().AsNoTracking()
+      .Where(item => item.InhuurmedewerkerId == id)
+      .OrderBy(item => item.Skill.Name)
+      .Select(item => item.Skill.Name + ":" + (item.GeldigTot.HasValue
+        ? item.GeldigTot.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ""))
+      .ToListAsync(cancellationToken);
+    var newSkills = skills.Where(item => item.Heeft)
+      .OrderBy(item => item.Skill, StringComparer.Ordinal)
+      .Select(item => item.Skill.Trim() + ":" + (item.GeldigTot.HasValue
+        ? item.GeldigTot.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ""))
+      .ToList();
+
+    await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+    var updated = await context.Inhuurmedewerkers.Where(item => item.Id == id && item.Version == version)
+      .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Version, item => item.Version + 1), cancellationToken);
+    if (updated == 0)
+    {
+      await transaction.RollbackAsync(cancellationToken);
+      return new(true, false, null);
+    }
+    await context.Set<InhuurmedewerkerSkill>().Where(item => item.InhuurmedewerkerId == id)
+      .ExecuteDeleteAsync(cancellationToken);
+    context.Set<InhuurmedewerkerSkill>().AddRange(skills.Where(item => item.Heeft).Select(item =>
+      new InhuurmedewerkerSkill { InhuurmedewerkerId = id, SkillId = skillIds[item.Skill.Trim()], GeldigTot = item.GeldigTot }));
+    context.TeamAuditEvents.Add(new TeamAuditEvent
+    {
+      EntityType = "certificaat", EntityId = id, Operation = "update", Actor = actor,
       OccurredAt = DateTimeOffset.UtcNow, OldVersion = version, NewVersion = version + 1,
       OldState = string.Join(';', oldSkills), NewState = string.Join(';', newSkills)
     });
