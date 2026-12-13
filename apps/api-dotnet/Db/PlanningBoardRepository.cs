@@ -132,6 +132,12 @@ public sealed class PlanningBoardRepository(
         """, cancellationToken);
   }
 
+  /// <summary>Namen van eigen medewerkers (gebruikers) op niet declarabel. Hun inhuurrij in loondienst met dezelfde naam
+  /// is dezelfde persoon en hoort dan ook niet op het planbord.</summary>
+  private IQueryable<string> NietDeclarabeleNamen() =>
+    context.UserInformation.Where(user => user.IsActive && !user.OpPlanbord && user.DisplayName != null)
+      .Select(user => user.DisplayName!.Trim().ToLower());
+
   public async Task<PlanningBoardReferencesDto> GetReferencesAsync(CancellationToken cancellationToken)
   {
     var customers = await context.Klanten.AsNoTracking().Where(customer => customer.Aan)
@@ -143,8 +149,10 @@ public sealed class PlanningBoardRepository(
       .Select(employee => new PlanningBoardLookupDto(employee.KeycloakSubject, employee.DisplayName ?? "Onbekende medewerker"))
       .ToListAsync(cancellationToken);
     var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var nietDeclarabel = NietDeclarabeleNamen();
     var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
       .Where(item => item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
+      .Where(item => !(item.ContractType == InhuurContract.Loondienst && nietDeclarabel.Contains(item.Naam.Trim().ToLower())))
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardSubcontractorLookupDto(
         item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam,
@@ -203,9 +211,11 @@ public sealed class PlanningBoardRepository(
       .OrderBy(item => item.DisplayName)
       .Select(item => new PlanningWorkOrderEmployeeLookupDto(item.KeycloakSubject, item.DisplayName ?? "Onbekende medewerker", item.JobTitle))
       .ToListAsync(cancellationToken);
+    var nietDeclarabel = NietDeclarabeleNamen();
     // Specifiek maken: ook alle inzetbare inhuurmedewerkers (loondienst, zzp en extern)
     var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
       .Where(item => item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
+      .Where(item => !(item.ContractType == InhuurContract.Loondienst && nietDeclarabel.Contains(item.Naam.Trim().ToLower())))
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningWorkOrderSubcontractorLookupDto(item.Id, item.Naam, item.Functie, item.Leverancier.Bedrijfsnaam, item.ContractType))
       .ToListAsync(cancellationToken);
