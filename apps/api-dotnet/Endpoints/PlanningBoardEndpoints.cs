@@ -308,9 +308,14 @@ public static class PlanningBoardEndpoints
         .ToListAsync(cancellationToken);
       var perNaam = functies.GroupBy(item => item.Naam.Trim().ToLowerInvariant())
         .ToDictionary(group => group.Key, group => group.OrderBy(item => item.Id).First());
-      var slips = rijen.Select(rij => RolUitBehoefte(rij.Behoefte) is { } rol && perNaam.TryGetValue(rol, out var functie)
-        ? rij.Dto with { FunctieId = functie.Id, FunctieCode = string.IsNullOrWhiteSpace(functie.Code) ? null : functie.Code.Trim() }
-        : rij.Dto).ToList();
+      // Geen plek met rol (bijv. direct op de klus gesleept): dan de functie van de medewerker zelf, als die in Arbeid staat.
+      var slips = rijen.Select(rij =>
+      {
+        var rol = RolUitBehoefte(rij.Behoefte) ?? (string.IsNullOrWhiteSpace(rij.Dto.Functie) ? null : rij.Dto.Functie.Trim().ToLowerInvariant());
+        return rol is not null && perNaam.TryGetValue(rol, out var functie)
+          ? rij.Dto with { FunctieId = functie.Id, FunctieCode = string.IsNullOrWhiteSpace(functie.Code) ? null : functie.Code.Trim() }
+          : rij.Dto;
+      }).ToList();
       return Results.Ok(slips);
     }).WithSummary("Werkbonnen met werkopdracht- en personeelscontext ophalen")
       .Produces<List<PlanningWorkSlipListDto>>(200).Produces(401).Produces(403);
