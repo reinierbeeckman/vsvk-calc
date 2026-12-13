@@ -293,7 +293,7 @@
     if (data.refs) return data.refs;
     const form = await ctx.request('/api/planning/werkopdrachten/form-referenties');
     data.refs = {
-      klanten: form.klanten || [], vestigingen: form.vestigingen || [], functies: form.functies || [],
+      klanten: form.klanten || [], vestigingen: form.vestigingen || [], functies: form.functies || [], functieCodes: form.functieCodes || {},
       materieelTypes: form.materieelTypes || [], materieel: form.materieel || [], artikelen: form.artikelen || [],
       medewerkers: mensKeuzelijst(form)
     };
@@ -444,7 +444,8 @@
       /* beschikbaarheid per functie/type is nog niet gekoppeld (0): dan geen drukte van andere opdrachten tonen, alleen wat hier gevraagd wordt */
       if (!c.cap) c = { ...c, gevraagd: c.nu, bekend: false, dag: '' };
       const n = c.nu, g = c.gevraagd, pct = c.cap ? g / c.cap : 0, st = !c.cap ? ['rustig', ''] : !c.bekend ? ['rustig', '…'] : pct > 1 ? ['over', 'Overvraagd'] : pct >= 1 ? ['vol', 'Vol'] : pct >= .7 ? ['druk', 'Druk'] : ['rustig', 'Rustig'];
-      return `<div class="caprij ${n ? 'aan' : ''}"><div class="capnaam">${esc(lbl)}</div><div class="capstep"><button type="button" class="capbtn" data-cap="${soort}" data-k="${esc(key)}" data-d="-1" ${n ? '' : 'disabled'} aria-label="Eén minder ${esc(lbl)}">−</button><b>${n}</b><button type="button" class="capbtn" data-cap="${soort}" data-k="${esc(key)}" data-d="1" aria-label="Eén meer ${esc(lbl)}">+</button></div>${soort === 'mat' && n ? `<label class="verhkeus" title="Zonder machinist: geen bediener nodig op de planning"><input type="checkbox" data-wverhuur="${esc(key)}" ${(w.materieel || []).filter(l => l.type === key).every(l => l.verhuur) ? 'checked' : ''}> losse verhuur</label>` : ''}<div class="capdruk d-${st[0]}" title="${esc(c.uitleg)}"><span class="capbalk"><i style="width:${Math.min(100, Math.round(pct * 100))}%"></i></span><span class="capt">${c.cap ? `<b>${st[1]}</b> ${g}/${c.cap}` : `<span class="hint" title="Beschikbaarheid nog niet gekoppeld">${n ? n + ' gevraagd' : ''}</span>`}${c.dag ? ' · ' + esc(datumKort(c.dag)) : ''}</span></div></div>`;
+      const code = soort === 'mens' ? (refs.functieCodes || {})[key] : '';
+      return `<div class="caprij ${n ? 'aan' : ''}"><div class="capnaam">${esc(lbl)}${code ? ` <span class="capcode">${esc(code)}</span>` : ''}</div><div class="capstep"><button type="button" class="capbtn" data-cap="${soort}" data-k="${esc(key)}" data-d="-1" ${n ? '' : 'disabled'} aria-label="Eén minder ${esc(lbl)}">−</button><b>${n}</b><button type="button" class="capbtn" data-cap="${soort}" data-k="${esc(key)}" data-d="1" aria-label="Eén meer ${esc(lbl)}">+</button></div>${soort === 'mat' && n ? `<label class="verhkeus" title="Zonder machinist: geen bediener nodig op de planning"><input type="checkbox" data-wverhuur="${esc(key)}" ${(w.materieel || []).filter(l => l.type === key).every(l => l.verhuur) ? 'checked' : ''}> losse verhuur</label>` : ''}<div class="capdruk d-${st[0]}" title="${esc(c.uitleg)}"><span class="capbalk"><i style="width:${Math.min(100, Math.round(pct * 100))}%"></i></span><span class="capt">${c.cap ? `<b>${st[1]}</b> ${g}/${c.cap}` : `<span class="hint" title="Beschikbaarheid nog niet gekoppeld">${n ? n + ' gevraagd' : ''}</span>`}${c.dag ? ' · ' + esc(datumKort(c.dag)) : ''}</span></div></div>`;
     };
     const ordernrs = w.ordernrs && w.ordernrs.length ? w.ordernrs : [''];
     const dienstenHTML = () => {

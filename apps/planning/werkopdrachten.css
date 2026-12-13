@@ -503,3 +503,4 @@ body.wsleept,body.wsleept *{cursor:ew-resize!important;user-select:none!importan
 #werkopdrachten-panel .intveld{position:relative;display:block}
 #werkopdrachten-panel .intveld textarea{width:100%;padding-right:72px}
 #werkopdrachten-panel .intlabel{position:absolute;top:7px;right:8px;padding:2px 7px;border:1px solid var(--ink);background-color:var(--surface);color:var(--ink);font:700 10.5px/1.3 var(--f-display,inherit);letter-spacing:.06em;text-transform:uppercase;pointer-events:none}
+#werkopdrachten-panel .capnaam .capcode{font:600 11px var(--f-mono,ui-monospace,monospace);color:var(--muted);background:var(--beige-light,#eeebe4);padding:1px 5px;margin-left:6px;letter-spacing:.02em}

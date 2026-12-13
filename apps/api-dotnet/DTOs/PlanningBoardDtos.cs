@@ -149,7 +149,8 @@ public sealed record PlanningWorkOrderFormReferencesDto(
   List<string> Functies,
   List<PlanningMaterialLookupDto> MaterieelTypes, List<PlanningEquipmentLookupDto> Materieel,
   List<PlanningArticleLookupDto> Artikelen, List<PlanningWorkOrderEmployeeLookupDto>? Medewerkers = null,
-  List<PlanningWorkOrderSubcontractorLookupDto>? Inhuurmedewerkers = null);
+  List<PlanningWorkOrderSubcontractorLookupDto>? Inhuurmedewerkers = null,
+  Dictionary<string, string>? FunctieCodes = null);
 /// <summary>Actieve eigen medewerker voor 'Specifiek maken' in Wie &amp; wat nodig.</summary>
 public sealed record PlanningWorkOrderEmployeeLookupDto(Guid Id, string Naam, string? Functie);
 /// <summary>Inhuurmedewerker voor Specifiek maken; ContractType 'loondienst', 'zzp' of 'extern'.</summary>

@@ -181,9 +181,13 @@ public sealed class PlanningBoardRepository(
     // Functies voor 'Wie & wat nodig' = de lijst Arbeid: actieve functies met een geldend standaardtarief
     // (de tabel functies bevat ook competenties van inhuurmedewerkers zonder arbeidstarief).
     var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
-    var functions = await context.PlanningFuncties.AsNoTracking()
+    var functieRijen = await context.PlanningFuncties.AsNoTracking()
       .Where(item => item.Aan && context.PlanningStandaardTarieven.Any(rate => rate.FunctieId == item.Id && rate.GeldigVanaf <= vandaag))
-      .OrderBy(item => item.Naam).Select(item => item.Naam).ToListAsync(cancellationToken);
+      .OrderBy(item => item.Naam).Select(item => new { item.Naam, item.Code }).ToListAsync(cancellationToken);
+    var functions = functieRijen.Select(item => item.Naam).ToList();
+    // code van het type arbeid achter de omschrijving in Wie & wat nodig
+    var functieCodes = functieRijen.Where(item => !string.IsNullOrWhiteSpace(item.Code))
+      .GroupBy(item => item.Naam).ToDictionary(group => group.Key, group => group.First().Code!.Trim());
     // "Types" in Wie & wat nodig zijn de materieelcategorieën (hoofdindeling), niet de materieelgroepen uit de import.
     var equipmentTypes = await context.MaterieelCategorieen.AsNoTracking().OrderBy(item => item.Volgorde).ThenBy(item => item.Naam)
       .Select(item => new PlanningMaterialLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
@@ -205,7 +209,7 @@ public sealed class PlanningBoardRepository(
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningWorkOrderSubcontractorLookupDto(item.Id, item.Naam, item.Functie, item.Leverancier.Bedrijfsnaam, item.ContractType))
       .ToListAsync(cancellationToken);
-    return new(customers, branches, functions, equipmentTypes, equipment, articles, employees, subcontractors);
+    return new(customers, branches, functions, equipmentTypes, equipment, articles, employees, subcontractors, functieCodes);
   }
 
   public Task<List<PlanningSubcontractorListDto>> ListSubcontractorsAsync(CancellationToken cancellationToken) =>
