@@ -23,6 +23,7 @@ header.top .logo-svg{display:block;height:30px;width:auto;max-width:100%}
 header.top .brand span{font:700 12px/1.2 var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--head-muted);border-left:1px solid var(--header-line);padding-left:16px}
 header.top .app-switcher{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 header.top .app-switcher a{display:inline-flex;align-items:center;font:400 13px var(--f-display);text-transform:uppercase;letter-spacing:.03em;color:var(--head-muted);text-decoration:none;padding:8px 12px;background:var(--head);border:1px solid var(--header-line);box-shadow:0 1px 2px rgba(0,0,0,.07);white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s,color .12s}
+header.top .app-switcher a[hidden]{display:none}
 header.top .app-switcher a:hover{background:var(--head-hover);border-color:var(--head-muted);color:var(--head-ink)}
 header.top .app-switcher a:active,header.top .app-switcher a[aria-current="page"]{background:rgba(255,78,2,.08);color:var(--head-ink);border-color:var(--brand-orange);box-shadow:inset 0 -3px 0 var(--brand-orange)}
 header.top .app-switcher a:focus-visible{outline:2px solid var(--brand-orange);outline-offset:1px}
