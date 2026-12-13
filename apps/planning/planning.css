@@ -136,3 +136,8 @@ tr.subregel>td{padding:0 0 10px 34px;background:var(--surface-2, #f6f4ef)}
 
 /* Ruimte voor de scrollbalk altijd vasthouden: bij wisselen van tab verspringt de pagina dan niet opzij. */
 html{scrollbar-gutter:stable}
+/* Lijsten › Medewerkers: soort (eigen, loondienst, zzp, extern inhuur) */
+.chip.ct-intern{border-color:var(--ink);color:var(--ink)}
+.chip.ct-loondienst{border-color:var(--signal);color:var(--ink);box-shadow:inset 3px 0 0 var(--signal)}
+.chip.ct-zzp{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip.ct-extern{background:var(--beige-light,#eeebe4);color:var(--ink)}

@@ -173,7 +173,8 @@ public sealed record PlanningRecentWorkOrderDto(
 /// <param name="Functies">Functies uit inhuurmedewerker_functies (alleen gevuld in de lijst).</param>
 public sealed record PlanningSubcontractorListDto(
   Guid Id, int LeverancierId, string Leverancier, string Naam, string? Functie,
-  string? Telefoon, string? Email, bool Actief, long Version, List<string>? Functies = null, DateOnly? UitDienstPer = null)
+  string? Telefoon, string? Email, bool Actief, long Version, List<string>? Functies = null, DateOnly? UitDienstPer = null,
+  string? ContractType = null, string? Vestiging = null)
 {
   public string ETag => StrongEtag.Format(Version);
 }

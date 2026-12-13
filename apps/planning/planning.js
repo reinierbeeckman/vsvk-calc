@@ -1,6 +1,6 @@
     'use strict';
     const definitions = {
-      medewerkers: { title: 'Medewerkers', singular: 'Medewerker', description: 'Contactgegevens en vaardigheden. Open een medewerker voor certificaten en vervaldata. Zet iemand uit om hem of haar van het planbord te halen.', path: '/api/planning/medewerkers', columns: [['Actief','actief'],['Personeelsnr','personeelsnummer'],['Naam','naam'],['Functie','functie'],['Telefoon','telefoon'],['E-mail','email'],['Vestiging','vestiging'],['Vaardigheden','skills']] },
+      medewerkers: { title: 'Medewerkers', singular: 'Medewerker', description: 'Contactgegevens en vaardigheden. Open een medewerker voor certificaten en vervaldata. Zet iemand uit om hem of haar van het planbord te halen.', path: '/api/planning/medewerkers', columns: [['Actief','actief'],['Personeelsnr','personeelsnummer'],['Naam','naam'],['Soort','soort'],['Functie','functie'],['Telefoon','telefoon'],['E-mail','email'],['Vestiging','vestiging'],['Vaardigheden','skills']] },
       klanten: { title: 'Klanten', singular: 'Klant', description: 'Klantgegevens en contactpersonen. Open een klant voor de volledige beschikbare gegevens.', path: '/api/planning/klanten', columns: [['Actief','actief'],['Debiteurnr','debiteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats'],['Standaard besteller','standaardBesteller']] },
       materieel: { title: 'Materieel', singular: 'Materieel', description: 'Machines, voertuigen en gereedschap. Deel elke machine in een categorie in; de planning vraagt materieel per categorie. Zet een machine uit om hem van het planbord te halen.', path: '/api/planning/materieel', columns: [['Actief','actief'],['Omschrijving','omschrijving'],['Categorie','materieelcategorie'],['Groep','materieelgroep'],['Vestiging','standplaats'],['Kenteken','kenteken'],['Merk','merk'],['Zoeknaam','zoeknaam'],['Serienummer','serienummer']] },
       artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Actief','actief'],['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief']] },
@@ -160,13 +160,29 @@
       countVersions.set(list, version);
       const counter = document.querySelector('[data-list="' + list + '"] .list-count');
       try {
-        const result = await request(definitions[list].path);
+        let result = await request(definitions[list].path);
+        if (list === 'medewerkers') result = await metInhuur(result);
         if (countVersions.get(list) === version) { counter.textContent = result.length; counter.hidden = false; }
         return result;
       } catch (error) {
         if (countVersions.get(list) === version) counter.hidden = true;
         throw error;
       }
+    }
+    /* Medewerkers: eigen medewerkers (login) plus iedereen uit inhuurmedewerkers (loondienst, zzp, extern), met een label */
+    const SOORT_LABEL = { intern: 'Eigen', loondienst: 'Loondienst', zzp: 'ZZP', extern: 'Extern inhuur' };
+    async function metInhuur(eigen) {
+      const vandaag = new Date().toISOString().slice(0, 10);
+      let inhuur = [];
+      try { inhuur = await request('/api/planning/inhuurmedewerkers'); } catch { /* geen recht of niet bereikbaar: alleen eigen */ }
+      const rijen = (eigen || []).map(m => ({ ...m, contract: 'intern', soort: SOORT_LABEL.intern }));
+      for (const p of Array.isArray(inhuur) ? inhuur : []) {
+        const contract = SOORT_LABEL[p.contractType] ? p.contractType : 'extern';
+        rijen.push({ id: p.id, inhuur: true, contract, soort: SOORT_LABEL[contract] + (contract === 'extern' && p.leverancier ? ' · ' + p.leverancier : ''),
+          personeelsnummer: '', naam: p.naam, functie: (p.functies || []).join(', ') || p.functie || '', telefoon: p.telefoon || '', email: p.email || '',
+          vestiging: p.vestiging || '', skills: [], actief: !!p.actief && !(p.uitDienstPer && p.uitDienstPer <= vandaag), leverancier: p.leverancier });
+      }
+      return rijen.sort((a, b) => String(a.naam || '').localeCompare(String(b.naam || ''), 'nl'));
     }
     function refreshCounts(except) {
       Object.keys(definitions).filter(list => definitions[list].path && list !== except)
@@ -445,7 +461,12 @@
         const row = body.insertRow();
         if (item.actief === false) row.classList.add('off');
         for (const [label, field] of definition.columns) {
-          if (current === 'medewerkers' && field === 'actief') { statusCell(row, item); continue; }
+          if (current === 'medewerkers' && field === 'actief') {
+            if (item.inhuur) { const c = row.insertCell(); c.className = 'status-cell'; c.append(switchControl(item.actief, 'Actief ' + (item.naam || 'medewerker'), true)); }
+            else statusCell(row, item);
+            continue;
+          }
+          if (field === 'soort') { const c = row.insertCell(); const chip = document.createElement('span'); chip.className = 'chip ct-' + (item.contract || 'intern'); chip.textContent = item.soort || ''; c.append(chip); continue; }
           if (typeof item[field] === 'boolean') { row.insertCell().append(switchControl(item[field], label + ' ' + (item.bedrijfsnaam || item.naam || definition.singular), true)); continue; }
           if (field === 'skills') {
             const container = row.insertCell();
@@ -454,7 +475,13 @@
           } else cell(row, displayValue(item, field));
         }
         const action = row.insertCell();
-        const open = document.createElement('button'); open.type = 'button'; open.className = 'btn sm'; open.textContent = 'Openen'; open.addEventListener('click', () => openDetail(current, item)); action.append(open);
+        const open = document.createElement('button'); open.type = 'button'; open.className = 'btn sm';
+        if (current === 'medewerkers' && item.inhuur) {
+          // gegevens van inhuur staan bij de leverancier (Lijsten › Leveranciers)
+          open.textContent = 'Bij leverancier'; open.setAttribute('aria-label', 'Open ' + (item.naam || 'medewerker') + ' bij leverancier ' + (item.leverancier || ''));
+          open.addEventListener('click', async () => { await load('leveranciers'); search.value = item.naam || ''; render(); });
+        } else { open.textContent = 'Openen'; open.addEventListener('click', () => openDetail(current, item)); }
+        action.append(open);
         const mensen = mensenVan(item);
         if (mensen.length) {
           const naamCel = row.children[definition.columns.findIndex(([, field]) => field === 'bedrijfsnaam')] || row.children[0];
