@@ -178,7 +178,7 @@ test('bekijk-popup heeft Status, WhatsApp, Uren invullen en een PDF-keuzemenu (b
   assert.match(html, /<button class="btn primary" data-wbpdf="b1" data-pdfwijze="browser"[^>]*>PDF<\/button>/);
   assert.match(html, /data-wbpdf="b1" data-pdfwijze="browser">Openen in browser/);
   assert.match(html, /data-wbpdf="b1" data-pdfwijze="acrobat">Openen in Acrobat/);
-  assert.match(html, /<td>07:00<\/td><td><\/td><td><\/td><td>15:30<\/td><td><\/td><td>8,5 u<\/td>/);
+  assert.match(html, /<td>07:00<\/td><td><\/td><td><\/td><td><\/td><td>15:30<\/td><td>8,5 u<\/td>/);
   m.ui.view = 'alle';
   assert.doesNotMatch(m.modalHTML(), /Uren invullen/);
   m.ui.modal = null; m.data.dig = new Map();
