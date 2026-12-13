@@ -212,8 +212,11 @@ public sealed class PlanningBoardRepository(
     return new(customers, branches, functions, equipmentTypes, equipment, articles, employees, subcontractors, functieCodes);
   }
 
-  public Task<List<PlanningSubcontractorListDto>> ListSubcontractorsAsync(CancellationToken cancellationToken) =>
-    context.Inhuurmedewerkers.AsNoTracking().OrderBy(item => item.Naam)
+  /// <param name="vestigingId">Gekozen vestiging in de header; inhuur zonder vestiging blijft altijd zichtbaar.</param>
+  public Task<List<PlanningSubcontractorListDto>> ListSubcontractorsAsync(CancellationToken cancellationToken, Guid? vestigingId = null) =>
+    context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => vestigingId == null || item.VestigingId == null || item.VestigingId == vestigingId)
+      .OrderBy(item => item.Naam)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
         item.Telefoon, item.Email, item.Actief, item.Version,

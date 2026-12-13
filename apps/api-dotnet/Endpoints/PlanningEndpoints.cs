@@ -225,10 +225,10 @@ public static class PlanningEndpoints
       .WithSummary("Afwijkende klanttarieven opslaan met If-Match")
       .Produces<PlanningCustomerRatesDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
-    lists.MapGet("/medewerkers", async (Guid? vestigingId, bool? alle, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
+    lists.MapGet("/medewerkers", async (Guid? vestigingId, bool? alle, bool? alleVestigingen, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
-      return Results.Ok(await repository.ListEmployeesAsync(Branch(user) ?? (alle == true ? null : vestigingId?.ToString()), cancellationToken));
+      return Results.Ok(await repository.ListEmployeesAsync(GekozenVestiging(user, vestigingId, alle == true || alleVestigingen == true), cancellationToken));
     }).Produces<List<PlanningEmployeeDto>>(200).Produces(401).Produces(403);
 
     group.MapGet("/medewerkers/{id:guid}", async (Guid id, HttpContext context, PlanningRepository repository, CancellationToken cancellationToken) =>
@@ -273,14 +273,18 @@ public static class PlanningEndpoints
     }).WithSummary("Declarabel (op het planbord) zetten voor een eigen medewerker of inhuurmedewerker, met If-Match")
       .Produces<PlanningVersionDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
-    lists.MapGet("/materieel", async (Guid? vestigingId, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
+    lists.MapGet("/materieel", async (Guid? vestigingId, bool? alleVestigingen, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
-      return Results.Ok(await repository.ListEquipmentAsync(Branch(user) ?? vestigingId?.ToString(), cancellationToken));
+      return Results.Ok(await repository.ListEquipmentAsync(GekozenVestiging(user, vestigingId, alleVestigingen == true), cancellationToken));
     }).Produces<List<PlanningMaterieelDto>>(200).Produces(401).Produces(403);
 
     return app;
   }
+
+  /// <summary>Vestigingkeuze in de header (zoals bij Werkbonnen): gekozen vestiging, alle vestigingen, of anders de eigen.</summary>
+  private static string? GekozenVestiging(ClaimsPrincipal user, Guid? vestigingId, bool alleVestigingen) =>
+    vestigingId?.ToString() ?? (alleVestigingen || VsvkRoles.HasOrganizationWideAccess(user) ? null : Branch(user));
 
   private static string? Branch(ClaimsPrincipal user) =>
     VsvkRoles.HasOrganizationWideAccess(user) ? null : VsvkRoles.GetVestiging(user);

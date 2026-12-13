@@ -553,8 +553,8 @@ public static class PlanningBoardEndpoints
       .Produces(204).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
     group.MapGet("/inhuurmedewerkers", async (
-      PlanningBoardRepository repository, CancellationToken cancellationToken) =>
-      Results.Ok(await repository.ListSubcontractorsAsync(cancellationToken)))
+      Guid? vestigingId, PlanningBoardRepository repository, CancellationToken cancellationToken) =>
+      Results.Ok(await repository.ListSubcontractorsAsync(cancellationToken, vestigingId)))
       .WithSummary("Inhuurmedewerkers met leverancier ophalen")
       .Produces<List<PlanningSubcontractorListDto>>(200).Produces(401).Produces(403);
 
