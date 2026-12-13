@@ -1,6 +1,6 @@
     'use strict';
     const definitions = {
-      medewerkers: { title: 'Medewerkers', singular: 'Medewerker', description: 'Contactgegevens en vaardigheden. Open een medewerker voor certificaten en vervaldata. Zet iemand uit om hem of haar van het planbord te halen.', path: '/api/planning/medewerkers', columns: [['Actief','actief'],['Personeelsnr','personeelsnummer'],['Naam','naam'],['Soort','soort'],['Functie','functie'],['Telefoon','telefoon'],['E-mail','email'],['Vestiging','vestiging'],['Vaardigheden','skills']] },
+      medewerkers: { title: 'Medewerkers', singular: 'Medewerker', description: 'Contactgegevens en vaardigheden. Open een medewerker voor certificaten en vervaldata. Zet iemand uit om hem of haar van het planbord te halen.', path: '/api/planning/medewerkers', columns: [['Actief','actief'],['Declarabel','declarabel'],['Personeelsnr','personeelsnummer'],['Naam','naam'],['Soort','soort'],['Functie','functie'],['Telefoon','telefoon'],['E-mail','email'],['Vestiging','vestiging'],['Vaardigheden','skills']] },
       klanten: { title: 'Klanten', singular: 'Klant', description: 'Klantgegevens en contactpersonen. Open een klant voor de volledige beschikbare gegevens.', path: '/api/planning/klanten', columns: [['Actief','actief'],['Debiteurnr','debiteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats'],['Standaard besteller','standaardBesteller']] },
       materieel: { title: 'Materieel', singular: 'Materieel', description: 'Machines, voertuigen en gereedschap. Deel elke machine in een categorie in; de planning vraagt materieel per categorie. Zet een machine uit om hem van het planbord te halen.', path: '/api/planning/materieel', columns: [['Actief','actief'],['Omschrijving','omschrijving'],['Categorie','materieelcategorie'],['Groep','materieelgroep'],['Vestiging','standplaats'],['Kenteken','kenteken'],['Merk','merk'],['Zoeknaam','zoeknaam'],['Serienummer','serienummer']] },
       artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Actief','actief'],['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief']] },
@@ -175,12 +175,13 @@
       const vandaag = new Date().toISOString().slice(0, 10);
       let inhuur = [];
       try { inhuur = await request('/api/planning/inhuurmedewerkers'); } catch { /* geen recht of niet bereikbaar: alleen eigen */ }
-      const rijen = (eigen || []).map(m => ({ ...m, contract: 'intern', soort: SOORT_LABEL.intern }));
+      const rijen = (eigen || []).map(m => ({ ...m, contract: 'intern', soort: SOORT_LABEL.intern, declarabel: m.opPlanbord !== false }));
       for (const p of Array.isArray(inhuur) ? inhuur : []) {
         const contract = SOORT_LABEL[p.contractType] ? p.contractType : 'extern';
         rijen.push({ id: p.id, inhuur: true, contract, soort: SOORT_LABEL[contract] + (contract === 'extern' && p.leverancier ? ' · ' + p.leverancier : ''),
           personeelsnummer: '', naam: p.naam, functie: (p.functies || []).join(', ') || p.functie || '', telefoon: p.telefoon || '', email: p.email || '',
-          vestiging: p.vestiging || '', skills: [], actief: !!p.actief && !(p.uitDienstPer && p.uitDienstPer <= vandaag), leverancier: p.leverancier });
+          vestiging: p.vestiging || '', skills: [], actief: !!p.actief && !(p.uitDienstPer && p.uitDienstPer <= vandaag), leverancier: p.leverancier,
+          declarabel: p.opPlanbord !== false, version: p.version });
       }
       return rijen.sort((a, b) => String(a.naam || '').localeCompare(String(b.naam || ''), 'nl'));
     }
@@ -466,6 +467,7 @@
             else statusCell(row, item);
             continue;
           }
+          if (current === 'medewerkers' && field === 'declarabel') { declarabelCell(row, item); continue; }
           if (field === 'soort') { const c = row.insertCell(); const chip = document.createElement('span'); chip.className = 'chip ct-' + (item.contract || 'intern'); chip.textContent = item.soort || ''; c.append(chip); continue; }
           if (typeof item[field] === 'boolean') { row.insertCell().append(switchControl(item[field], label + ' ' + (item.bedrijfsnaam || item.naam || definition.singular), true)); continue; }
           if (field === 'skills') {
@@ -499,6 +501,31 @@
         }
       }
       const empty = document.querySelector('#empty'); empty.hidden = loading || !!filtered.length || !!message.textContent; empty.textContent = rows.length ? 'Niets gevonden.' : 'Geen gegevens gevonden.';
+    }
+    /* Declarabel = op het planbord. Direct opslaan met If-Match; bij een conflict de lijst opnieuw laden. */
+    const declarabelBezig = new Set();
+    function declarabelCell(row, item) {
+      const container = row.insertCell(); container.className = 'status-cell';
+      const label = 'Declarabel ' + (item.naam || item.personeelsnummer || 'medewerker');
+      const toggle = switchControl(item.declarabel, label, !canUpdateEmployeeStatus);
+      if (canUpdateEmployeeStatus) {
+        toggle.disabled = declarabelBezig.has(item.id);
+        toggle.addEventListener('click', async () => {
+          const volgende = !item.declarabel;
+          declarabelBezig.add(item.id); render();
+          try {
+            const res = await request('/api/planning/medewerkers/' + encodeURIComponent(item.id) + '/declarabel', {
+              method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + item.version + '"' }, body: JSON.stringify({ declarabel: volgende }) });
+            item.declarabel = volgende; item.opPlanbord = volgende; item.version = res.version; if (!item.inhuur) item.eTag = '"' + res.version + '"';
+            message.textContent = '';
+          } catch (error) {
+            message.textContent = error.status === 412 ? 'Iemand anders heeft deze medewerker net gewijzigd; de lijst is ververst.' : 'Declarabel opslaan mislukt: ' + error.message;
+            if (error.status === 412) { declarabelBezig.delete(item.id); load('medewerkers'); return; }
+          }
+          declarabelBezig.delete(item.id); render();
+        });
+      }
+      container.append(toggle);
     }
     function statusCell(row, item) {
       const container = row.insertCell(); container.className = 'status-cell';

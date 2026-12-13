@@ -174,7 +174,7 @@ public sealed record PlanningRecentWorkOrderDto(
 public sealed record PlanningSubcontractorListDto(
   Guid Id, int LeverancierId, string Leverancier, string Naam, string? Functie,
   string? Telefoon, string? Email, bool Actief, long Version, List<string>? Functies = null, DateOnly? UitDienstPer = null,
-  string? ContractType = null, string? Vestiging = null)
+  string? ContractType = null, string? Vestiging = null, bool OpPlanbord = true)
 {
   public string ETag => StrongEtag.Format(Version);
 }

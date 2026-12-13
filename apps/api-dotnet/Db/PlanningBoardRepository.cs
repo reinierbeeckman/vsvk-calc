@@ -219,7 +219,7 @@ public sealed class PlanningBoardRepository(
         item.Telefoon, item.Email, item.Actief, item.Version,
         context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
           .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList(), item.UitDienstPer, item.ContractType,
-        context.Vestigingen.Where(branch => branch.Id == item.VestigingId).Select(branch => branch.Naam).FirstOrDefault()))
+        context.Vestigingen.Where(branch => branch.Id == item.VestigingId).Select(branch => branch.Naam).FirstOrDefault(), item.OpPlanbord))
       .ToListAsync(cancellationToken);
 
   public async Task<PlanningBoardSaveResult> CreateAsync(
@@ -454,7 +454,7 @@ public sealed class PlanningBoardRepository(
       .Select(candidate => new PlanningSubcontractorListDto(
         candidate.Id, candidate.LeverancierId, candidate.Leverancier.Bedrijfsnaam, candidate.Naam,
         candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version, null,
-        candidate.UitDienstPer, candidate.ContractType, null))
+        candidate.UitDienstPer, candidate.ContractType, null, candidate.OpPlanbord))
       .SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
@@ -522,7 +522,7 @@ public sealed class PlanningBoardRepository(
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Id == id)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
-        item.Telefoon, item.Email, item.Actief, item.Version, null, item.UitDienstPer, item.ContractType, null)).SingleAsync(cancellationToken);
+        item.Telefoon, item.Email, item.Actief, item.Version, null, item.UitDienstPer, item.ContractType, null, item.OpPlanbord)).SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
 

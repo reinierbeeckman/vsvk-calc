@@ -256,6 +256,23 @@ public static class PlanningEndpoints
       return Results.Ok(updated);
     }).Produces<PlanningEmployeeDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
+    group.MapPut("/medewerkers/{id:guid}/declarabel", async (Guid id, PlanningDeclarabelRequest request, HttpContext context, TeamRepository team, CancellationToken cancellationToken) =>
+    {
+      if (!VsvkRoles.HasRequiredVestigingScope(context.User)) return Results.Forbid();
+      if (PlanningRechten.IsGeladen(context.User) &&
+          PlanningRechten.Niveau(context.User, "l.medewerkers") != PlanningNiveau.Bewerk) return Results.Forbid();
+      var precondition = IfMatchParser.Parse(context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      if (request.Declarabel is null) return Results.BadRequest("Declarabel is verplicht.");
+      Guid? vestiging = Guid.TryParse(Branch(context.User), out var branchId) ? branchId : null;
+      var saved = await team.SetOpPlanbordAsync(id, precondition.Version!.Value, request.Declarabel.Value, vestiging, cancellationToken);
+      if (saved.NotFound) return Results.NotFound();
+      if (saved.Conflict || saved.Version is null) return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      context.Response.Headers.ETag = StrongEtag.Format(saved.Version.Value);
+      return Results.Ok(new PlanningVersionDto(saved.Version.Value));
+    }).WithSummary("Declarabel (op het planbord) zetten voor een eigen medewerker of inhuurmedewerker, met If-Match")
+      .Produces<PlanningVersionDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
+
     lists.MapGet("/materieel", async (Guid? vestigingId, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
