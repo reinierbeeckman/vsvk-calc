@@ -541,6 +541,8 @@
   }
   /* id = medewerker, materieel of inhuurmedewerker (ook als 'ext:<id>') */
   const afwOp = (id, d) => { const w = String(id || '').startsWith('ext:') ? String(id).slice(4) : id; return data.afwLijst.filter(a => a.wie === w && afwInterval(a, d)); };
+  /* de hele dag afwezig (ziek, vakantie): zonder klus die dag niet als rij op het planbord */
+  const heelAfwezig = (id, d) => afwOp(id, d).some(a => a.hele !== false);
   function afwBands(id, d) {
     return afwOp(id, d).map(a => { const [st, e] = afwInterval(a, d); return `<div class="afwband" style="left:${st * HW()}px;width:${(e - st) * HW()}px;--kc:var(--${afwKleur(a.type)})"><span>${esc(a.type)}${a.opm ? ' · ' + esc(a.opm) : ''}</span></div>`; }).join('');
   }
@@ -1197,10 +1199,10 @@
     const heeftKlus = (id, mat) => st.some(k => mat ? k.materieel.some(x => x.id === id) : k.medewerkers.includes(id));
     const zichtbaar = (id, mat) => toon === 'alle' || (toon === 'bezet' ? heeftKlus(id, mat) : !heeftKlus(id, mat));
     const soortP = mensenPool(ui.mensen, mws, inhuurRijen(data.ihZicht, st));
-    const mwsZ = soortP.intern.filter(m => zichtbaar(m.id, false)), matsZ = mats.filter(t => zichtbaar(t.id, true));
+    const mwsZ = soortP.intern.filter(m => zichtbaar(m.id, false) && (heeftKlus(m.id, false) || !heelAfwezig(m.id, d))), matsZ = mats.filter(t => zichtbaar(t.id, true));
     const ihOp = id => st.filter(k => k.inhuur.some(x => x.id === id));
-    const ihZ = soortP.extern.filter(x => toon === 'alle' || (toon === 'bezet' ? ihOp(x.id).length : !ihOp(x.id).length));
-    const mensTot = soortP.intern.length + soortP.extern.length;
+    const ihZ = soortP.extern.filter(x => (toon === 'alle' || (toon === 'bezet' ? ihOp(x.id).length : !ihOp(x.id).length)) && (ihOp(x.id).length || !heelAfwezig(x.id, d)));
+    const mensTot = soortP.intern.filter(m => heeftKlus(m.id, false) || !heelAfwezig(m.id, d)).length + soortP.extern.filter(x => ihOp(x.id).length || !heelAfwezig(x.id, d)).length;
     const mwRij = m => {
       const mine = st.filter(k => k.medewerkers.includes(m.id)).map(k => kVoor(k, m.id)), L = lanes(mine);
       const u = mine.reduce((s, k) => s + Math.min(24, k.start + k.duur) - Math.max(0, k.start), 0), stand = mwStand(m, d);
@@ -1219,8 +1221,9 @@
     }).join('');
     const ihRij = x => {
       const pid = 'ext:' + x.id, mine = ihOp(x.id).map(k => kVoor(k, pid)), L = lanes(mine);
-      const txt = mine.length ? 'Gepland: ' + mine.slice().sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : 'Beschikbaar';
-      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · ${{ loondienst: 'loondienst', zzp: 'zzp' }[contractVan(x)] || 'extern inhuur'}${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b>${ihCode(x) ? `<span class="num ihcode">${ihCode(x)}</span> ` : ''}${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" data-mw="${esc(pid)}" style="--lanes:${L.n}">${nowL}${mine.map(k => blokHTML(k, pid, L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`;
+      const af = afwOp(x.id, d)[0];
+      const txt = mine.length ? 'Gepland: ' + mine.slice().sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', ') : af ? 'Afwezig · ' + af.type + (af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : '') : 'Beschikbaar';
+      return `<div class="grow ihbordrij"><div class="rh klik ${mine.length ? 'busy' : ''}" data-drag="ih" data-id="${esc(x.id)}" title="${esc(x.naam)} · ${{ loondienst: 'loondienst', zzp: 'zzp' }[contractVan(x)] || 'extern inhuur'}${x.lev ? ' via ' + esc(x.lev) : ''} · ${esc(txt)} · sleep op een klus"><b>${ihCode(x) ? `<span class="num ihcode">${ihCode(x)}</span> ` : ''}${esc(x.naam)}</b><small><span class="rhst ${mine.length ? 'st-gepland' : af ? 'st-afw' : 'st-besch'}">${esc(txt)}</span>${x.lev ? ' · ' + esc(x.lev) : ''}</small></div><div class="track" data-mw="${esc(pid)}" style="--lanes:${L.n}">${nowL}${afwBands(x.id, d)}${mine.map(k => blokHTML(k, pid, L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`;
     };
     const mensRows = dicht.mw ? '' : mensenVolgorde(mwsZ, ihZ).map(({ soort, x }) => soort === 'mw' ? mwRij(x) : ihRij(x)).join('');
     const artMap = new Map(); st.forEach(k => (k.order.materialen || []).forEach(x => { const key = x.artikelId || ('vrij:' + (x.omschrijving || '')); if (!artMap.has(key)) artMap.set(key, { x, ks: [] }); if (!artMap.get(key).ks.some(o => o.k.id === k.id)) artMap.get(key).ks.push({ k, n: +x.aantal || 0 }); }));
