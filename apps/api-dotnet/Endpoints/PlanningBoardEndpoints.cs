@@ -277,7 +277,7 @@ public static class PlanningBoardEndpoints
         .Where(slip => branch == null || slip.Inzet.Klus.Werkopdracht.Vestiging!.Naam == branch)
         .Where(slip => gekozen == null || slip.Inzet.Klus.Werkopdracht.VestigingId == gekozen)
         .OrderByDescending(slip => slip.Inzet.Datum).ThenByDescending(slip => slip.Nummer)
-        .Select(slip => new { Behoefte = slip.Inzet.Behoefte, Dto = new PlanningWorkSlipListDto(
+        .Select(slip => new { InzetId = slip.InzetId, Behoefte = slip.Inzet.Behoefte, Dto = new PlanningWorkSlipListDto(
           slip.Id, slip.Nummer, slip.Status, slip.GewijzigdNaUitgifte,
           slip.Inzet.Datum, slip.Inzet.StartTijd, slip.Inzet.EindTijd,
           slip.Medewerker != null
@@ -308,10 +308,12 @@ public static class PlanningBoardEndpoints
         .ToListAsync(cancellationToken);
       var perNaam = functies.GroupBy(item => item.Naam.Trim().ToLowerInvariant())
         .ToDictionary(group => group.Key, group => group.OrderBy(item => item.Id).First());
-      // Geen plek met rol (bijv. direct op de klus gesleept): dan de functie van de medewerker zelf, als die in Arbeid staat.
+      // Geen bewust gekozen plek (bijv. direct op de klus gesleept): dan de plek in Wie & wat nodig die het planbord
+      // hem geeft (zelfde volgorde: eerst passende functie, dan de eerste open plek).
+      var plekRol = await PlekRollenAsync(db, rijen.Select(rij => rij.InzetId).ToList(), cancellationToken);
       var slips = rijen.Select(rij =>
       {
-        var rol = RolUitBehoefte(rij.Behoefte) ?? (string.IsNullOrWhiteSpace(rij.Dto.Functie) ? null : rij.Dto.Functie.Trim().ToLowerInvariant());
+        var rol = RolUitBehoefte(rij.Behoefte) ?? plekRol.GetValueOrDefault(rij.InzetId);
         return rol is not null && perNaam.TryGetValue(rol, out var functie)
           ? rij.Dto with { FunctieId = functie.Id, FunctieCode = string.IsNullOrWhiteSpace(functie.Code) ? null : functie.Code.Trim() }
           : rij.Dto;
@@ -752,6 +754,59 @@ public static class PlanningBoardEndpoints
   }
 
   /// <summary>Rol uit een behoeftesleutel ("mens|rol|skill|…"), in kleine letters; null als er geen rol is.</summary>
+  /// <summary>
+  /// Functie (rol, kleine letters) van de plek in Wie &amp; wat nodig per inzet, zoals het planbord ze vult: wie bewust op
+  /// een plek staat telt daar; de rest eerst op een plek met de eigen functie, daarna op de eerstvolgende open plek.
+  /// </summary>
+  internal static async Task<Dictionary<Guid, string>> PlekRollenAsync(VsvkDbContext db, List<Guid> inzetIds, CancellationToken cancellationToken)
+  {
+    var result = new Dictionary<Guid, string>();
+    if (inzetIds.Count == 0) return result;
+    var klusIds = await db.Inzetten.AsNoTracking().Where(item => inzetIds.Contains(item.Id))
+      .Select(item => item.KlusId).Distinct().ToListAsync(cancellationToken);
+    var behoeften = await db.KlusBehoeften.AsNoTracking()
+      .Where(item => klusIds.Contains(item.KlusId) && item.Soort == "mens" && item.Rol != null && item.Aantal > 0)
+      .Select(item => new { item.KlusId, item.Rol, item.Aantal }).ToListAsync(cancellationToken);
+    if (behoeften.Count == 0) return result;
+    var inzetten = await db.Inzetten.AsNoTracking()
+      .Where(item => klusIds.Contains(item.KlusId) && item.Actief)
+      .OrderBy(item => item.Id)
+      .Select(item => new
+      {
+        item.Id, item.KlusId, item.Datum, item.Behoefte,
+        Functie = item.Medewerker != null ? item.Medewerker.JobTitle : item.Inhuurmedewerker != null ? item.Inhuurmedewerker.Functie : null,
+        InhuurFuncties = item.InhuurmedewerkerId == null ? new List<string>()
+          : db.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.InhuurmedewerkerId).Select(link => link.Functie.Naam).ToList()
+      }).ToListAsync(cancellationToken);
+    static string Norm(string? tekst) => (tekst ?? "").Trim().ToLowerInvariant();
+    foreach (var groep in inzetten.GroupBy(item => (item.KlusId, item.Datum)))
+    {
+      var open = behoeften.Where(item => item.KlusId == groep.Key.KlusId)
+        .Select(item => (Rol: Norm(item.Rol), Over: item.Aantal)).ToList();
+      int Index(string rol) => open.FindIndex(item => item.Rol == rol && item.Over > 0);
+      void Zet(Guid id, int index) { result[id] = open[index].Rol; open[index] = (open[index].Rol, open[index].Over - 1); }
+      var vrij = new List<(Guid Id, HashSet<string> Functies)>();
+      foreach (var inzet in groep)
+      {
+        var gekozen = RolUitBehoefte(inzet.Behoefte);
+        if (gekozen is not null) { var index = Index(gekozen); if (index >= 0) Zet(inzet.Id, index); else result[inzet.Id] = gekozen; }
+        else vrij.Add((inzet.Id, inzet.InhuurFuncties.Select(Norm).Append(Norm(inzet.Functie)).Where(item => item.Length > 0).ToHashSet()));
+      }
+      var rest = new List<Guid>();
+      foreach (var (id, functies) in vrij)
+      {
+        var index = open.FindIndex(item => item.Over > 0 && functies.Contains(item.Rol));
+        if (index >= 0) Zet(id, index); else rest.Add(id);
+      }
+      foreach (var id in rest)
+      {
+        var index = open.FindIndex(item => item.Over > 0);
+        if (index >= 0) Zet(id, index);
+      }
+    }
+    return result;
+  }
+
   internal static string? RolUitBehoefte(string? sleutel)
   {
     if (string.IsNullOrWhiteSpace(sleutel)) return null;
