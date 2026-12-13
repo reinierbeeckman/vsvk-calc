@@ -129,17 +129,25 @@
      materieel (stuk, aantal in de eenheid van de tariefafspraak) of materiaal (artikel, aantal). Verkoop rekent ze af. */
   const EXTRA_SOORTEN = [['mens', '+ Medewerker'], ['materieel', '+ Materieel'], ['materiaal', '+ Materiaal']];
   const extraUitApi = x => ({ soort: x.soort, wie: x.medewerkerId || (x.inhuurmedewerkerId ? 'ext:' + x.inhuurmedewerkerId : ''), functieId: x.functieId ?? null,
-    materieelId: x.materieelId || '', artikelId: x.artikelId || '', aantal: x.aantal || '', eenheid: x.eenheid || '', omschr: x.omschrijving || '' });
+    materieelId: x.materieelId || '', artikelId: x.artikelId || '', aantal: x.aantal || '', eenheid: x.eenheid || '', omschr: x.omschrijving || '',
+    prijs: x.prijs == null ? '' : String(x.prijs).replace('.', ',') });
   const extraNaarApi = x => {
     const ext = String(x.wie || '').startsWith('ext:');
     return { omschrijving: String(x.omschr || '').slice(0, 300), aantal: String(x.aantal || '').trim().slice(0, 30), eenheid: String(x.eenheid || '').slice(0, 30), soort: x.soort,
       medewerkerId: x.soort === 'mens' && x.wie && !ext ? x.wie : null, inhuurmedewerkerId: x.soort === 'mens' && ext ? x.wie.slice(4) : null,
       functieId: x.soort === 'mens' && x.functieId ? +x.functieId : null, materieelId: x.soort === 'materieel' ? x.materieelId || null : null,
-      artikelId: x.soort === 'materiaal' ? x.artikelId || null : null };
+      artikelId: x.soort === 'materiaal' ? x.artikelId || null : null,
+      // eigen tarief alleen bij materieel/materiaal dat niet in de lijst staat
+      prijs: eigenRegel(x) && prijsGetal(x.prijs) != null ? prijsGetal(x.prijs) : null };
   };
+  /* materieel of materiaal met alleen een eigen omschrijving: niet in de lijst, dus met eigen tarief */
+  const eigenRegel = x => (x.soort === 'materieel' && !x.materieelId || x.soort === 'materiaal' && !x.artikelId) && !!String(x.omschr || '').trim();
+  const prijsGetal = v => { const t = String(v ?? '').trim().replace(/\s|€/g, '').replace(',', '.'); if (!t) return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; };
   // een extra regel is compleet met een keuze uit de lijst óf een eigen omschrijving (niet in de lijst)
   const vrijeTekst = x => !!String(x.omschr || '').trim();
-  const extraCompleet = x => x.soort === 'mens' ? !!x.wie || vrijeTekst(x) : x.soort === 'materieel' ? !!x.materieelId || vrijeTekst(x) : x.soort === 'materiaal' ? !!x.artikelId || vrijeTekst(x) : false;
+  const extraCompleet = x => x.soort === 'mens' ? !!x.wie || vrijeTekst(x)
+    : x.soort === 'materieel' ? !!x.materieelId || vrijeTekst(x) && prijsGetal(x.prijs) != null
+    : x.soort === 'materiaal' ? !!x.artikelId || vrijeTekst(x) && prijsGetal(x.prijs) != null : false;
   function normReg(r) {
     if (!r) return null;
     return {
@@ -1040,14 +1048,16 @@
           const prijs = vt ? vt.prijs : 0;
           uit.push({ ...basis, oms: naam + (vt ? ' · ' + vt.naam : ''), aantal: uren, eenheid: 'uur', prijs, bedrag: r2(uren * prijs), afwijkend: !!(vt && vt.afwijkend) });
         } else if (x.soort === 'materieel') {
-          const m = (R.materieel || []).find(y => y.id === x.materieelId) || {}, per = m.per || 'dag', aantal = aantalGetal(x.aantal, per === 'uur');
-          const prijs = getal(per === 'uur' ? m.uurprijs : per === 'dag' ? m.dagprijs : per === 'week' ? m.weekprijs : m.prijs);
+          const m = (R.materieel || []).find(y => y.id === x.materieelId) || {}, eigen = !x.materieelId && prijsGetal(x.prijs) != null;
+          const per = eigen ? (x.eenheid || 'dag') : m.per || 'dag', aantal = aantalGetal(x.aantal, per === 'uur');
+          const prijs = eigen ? prijsGetal(x.prijs) : getal(per === 'uur' ? m.uurprijs : per === 'dag' ? m.dagprijs : per === 'week' ? m.weekprijs : m.prijs);
           if (!prijs && regie) waar.push(`${w.nummer}: extra materieel ${x.omschr || ''} heeft geen prijs (kies of vul in op de materieelkaart)`);
           if (!aantal) blok.push(`${w.nummer}: vul het aantal in bij extra materieel ${x.omschr || ''}`);
           uit.push({ ...basis, oms: [m.code, m.naam].filter(Boolean).join(' ') || x.omschr || 'Materieel', aantal, eenheid: per, prijs, bedrag: r2(aantal * prijs) });
         } else if (x.soort === 'materiaal') {
-          const a = (R.artikelen || []).find(y => y.id === x.artikelId) || {}, aantal = aantalGetal(x.aantal, false), prijs = getal(a.tarief);
-          if (a.tarief == null && regie) waar.push(`${w.nummer}: materiaal ${a.naam || x.omschr || ''} heeft geen vast tarief (zie prijs) — vul het in bij Extra kosten`);
+          const a = (R.artikelen || []).find(y => y.id === x.artikelId) || {}, eigen = !x.artikelId && prijsGetal(x.prijs) != null;
+          const aantal = aantalGetal(x.aantal, false), prijs = eigen ? prijsGetal(x.prijs) : getal(a.tarief);
+          if (!eigen && a.tarief == null && regie) waar.push(`${w.nummer}: materiaal ${a.naam || x.omschr || ''} heeft geen vast tarief (zie prijs) — vul het in bij Extra kosten`);
           if (!aantal) blok.push(`${w.nummer}: vul het aantal in bij materiaal ${a.naam || x.omschr || ''}`);
           uit.push({ ...basis, oms: a.naam || x.omschr || 'Materiaal', aantal, eenheid: a.eenheid || x.eenheid || '', prijs, bedrag: r2(aantal * prijs) });
         }
@@ -1765,7 +1775,7 @@
     });
     if (ex.length) r.extra = ex;
     // aantallen van de regels buiten de planning (ook als Enter wordt gedrukt vóór de change)
-    ctx.container.querySelectorAll('.modal [data-ext]').forEach(el => { const [i, veld] = String(el.dataset.ext).split('|'); if (veld === 'aantal' && r.extraT && r.extraT[+i]) r.extraT[+i].aantal = el.value.trim(); });
+    ctx.container.querySelectorAll('.modal [data-ext]').forEach(el => { const [i, veld] = String(el.dataset.ext).split('|'); if (['aantal', 'prijs', 'eenheid'].includes(veld) && r.extraT && r.extraT[+i]) r.extraT[+i][veld] = el.value.trim(); });
   }
   function focusStart() { setTimeout(() => { const i = ctx.container.querySelector('#t_start'); if (i) { i.scrollIntoView?.({ block: 'center' }); i.focus(); } }, 30); }
   /* Keuzes voor Extra buiten de planning: mensen, materieel en artikelen uit de werkopdrachtreferenties,
@@ -1801,6 +1811,7 @@
     else if (veld === 'artikelId') { const o = zoek(R.artikelen); x.artikelId = o.id || ''; x.omschr = o.label || vrij; x.eenheid = o.id ? (o.eenheid || '') : (x.eenheid || 'stuk'); }
     else if (veld === 'functieId') x.functieId = waarde ? +waarde : null;
     else if (veld === 'aantal') { x.aantal = String(waarde || '').trim(); return; }
+    else if (veld === 'prijs' || veld === 'eenheid') { x[veld] = String(waarde || '').trim().slice(0, 30); if (veld === 'eenheid') render(); return; }
     render();
   }
   /* doorzoekbare keuzelijst zoals elders (werkopdracht): ▾ toont alles, typen filtert; tekst buiten de lijst mag ook */
@@ -1855,8 +1866,9 @@
       const aantal = (ph, eenh) => `<input class="exa num" data-ext="${i}|aantal" value="${esc(x.aantal || '')}" placeholder="${ph}" aria-label="Aantal" inputmode="decimal"><span class="exe">${esc(eenh)}</span>`;
       const del = `<button type="button" class="btn ghost sm" data-act="extdel" data-i="${i}" aria-label="Regel weghalen">✕</button>`;
       if (x.soort === 'mens') return `<div class="extrij"><b class="exs">Medewerker</b>${veld('wie', R.mensen, 'exdl_mens', x.wie, 'Kies medewerker')}<select data-ext="${i}|functieId" aria-label="Functie (tarief)"><option value="">— functie / tarief —</option>${R.functies.map(f => `<option value="${f.id}" ${String(f.id) === String(x.functieId) ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>${aantal('uren', 'uur')}${del}</div>`;
-      if (x.soort === 'materieel') return `<div class="extrij"><b class="exs">Materieel</b>${veld('materieelId', R.materieel, 'exdl_mat', x.materieelId, 'Kies materieel')}<span></span>${aantal('aantal', x.materieelId ? matEenheid(x.materieelId) : '')}${del}</div>`;
-      return `<div class="extrij"><b class="exs">Materiaal</b>${veld('artikelId', R.artikelen, 'exdl_art', x.artikelId, 'Kies materiaal')}<span></span>${aantal('aantal', (R.artikelen.find(a => a.id === x.artikelId) || {}).eenheid || '')}${del}</div>`;
+      const tarief = () => `<span class="exprijs"><label>€<input class="num" data-ext="${i}|prijs" value="${esc(x.prijs || '')}" placeholder="tarief" aria-label="Tarief (verplicht, niet in de lijst)" inputmode="decimal"></label><label>per<input data-ext="${i}|eenheid" value="${esc(x.eenheid || '')}" placeholder="${x.soort === 'materieel' ? 'dag' : 'stuk'}" aria-label="Eenheid" maxlength="30"></label></span>`;
+      if (x.soort === 'materieel') return `<div class="extrij"><b class="exs">Materieel</b>${veld('materieelId', R.materieel, 'exdl_mat', x.materieelId, 'Kies materieel')}${eigenRegel(x) ? tarief() : '<span></span>'}${aantal('aantal', x.materieelId ? matEenheid(x.materieelId) : (x.eenheid || 'dag'))}${del}</div>`;
+      return `<div class="extrij"><b class="exs">Materiaal</b>${veld('artikelId', R.artikelen, 'exdl_art', x.artikelId, 'Kies materiaal')}${eigenRegel(x) ? tarief() : '<span></span>'}${aantal('aantal', x.artikelId ? (R.artikelen.find(a => a.id === x.artikelId) || {}).eenheid || '' : (x.eenheid || 'stuk'))}${del}</div>`;
     };
     return `<section class="extbuiten"><h3>Extra buiten de planning</h3><p class="hint">Wie of wat er extra is ingezet dan gepland. Verkoop rekent het af tegen het arbeidstarief van de functie, de prijs van het materieel of het tarief van het materiaal. Komt niet op de werkbon.</p>
 
@@ -1961,7 +1973,7 @@
     const r = m.reg, w = m.slip;
     r.extra = (r.extra || []).filter(x => String(x.omschr || '').trim() || String(x.aantal || '').trim());
     const onaf = (r.extraT || []).filter(x => !extraCompleet(x));
-    if (onaf.length) { toast('Kies bij elke extra regel buiten de planning wie of wat het is, of haal de regel weg.', true); return; }
+    if (onaf.length) { toast(onaf.some(x => eigenRegel(x)) ? 'Vul een tarief in bij materieel of materiaal dat niet in de lijst staat.' : 'Kies bij elke extra regel buiten de planning wie of wat het is, of haal de regel weg.', true); return; }
     const tijdOk = v => !v || /^\d{1,2}:\d{2}$/.test(v);
     if (!tijdOk(r.start) || !tijdOk(r.eind)) { toast('Vul start- en eindtijd in als uu:mm.', true); return; }
     const reis = r.reis ? duurMin(r.reis) : null;

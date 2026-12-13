@@ -166,8 +166,8 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       var x = extra[index];
       await using var regel = new NpgsqlCommand("""
         insert into werkbon_registratie_extra (werkbon_id, volgorde, omschrijving, aantal, eenheid,
-          soort, medewerker_id, inhuurmedewerker_id, functie_id, materieel_id, artikel_id)
-        values (@id, @volgorde, @omschrijving, @aantal, @eenheid, @soort, @mw, @ih, @functie, @materieel, @artikel)
+          soort, medewerker_id, inhuurmedewerker_id, functie_id, materieel_id, artikel_id, prijs)
+        values (@id, @volgorde, @omschrijving, @aantal, @eenheid, @soort, @mw, @ih, @functie, @materieel, @artikel, @prijs)
         """, connection, transaction);
       regel.Parameters.AddWithValue("id", werkbonId);
       regel.Parameters.AddWithValue("volgorde", index);
@@ -180,6 +180,7 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
       regel.Parameters.Add(new NpgsqlParameter("functie", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)x.FunctieId ?? DBNull.Value });
       regel.Parameters.Add(new NpgsqlParameter("materieel", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)x.MaterieelId ?? DBNull.Value });
       regel.Parameters.Add(new NpgsqlParameter("artikel", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)x.ArtikelId ?? DBNull.Value });
+      regel.Parameters.Add(new NpgsqlParameter("prijs", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = x.Prijs is { } p ? (object)Math.Round(p, 2) : DBNull.Value });
       await regel.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -351,8 +352,9 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     // een keuze uit de lijst óf een eigen omschrijving (iets dat niet in de lijst staat)
     "mens" => (x.MedewerkerId is null || x.InhuurmedewerkerId is null) && (x.MedewerkerId is not null || x.InhuurmedewerkerId is not null || HeeftTekst(x))
       && x.MaterieelId is null && x.ArtikelId is null && x.FunctieId is null or > 0,
-    "materieel" => (x.MaterieelId is not null || HeeftTekst(x)) && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.ArtikelId is null,
-    "materiaal" => (x.ArtikelId is not null || HeeftTekst(x)) && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null,
+    // materieel of materiaal dat niet in de lijst staat heeft een eigen tarief nodig
+    "materieel" => (x.MaterieelId is not null || HeeftTekst(x) && x.Prijs is >= 0) && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.ArtikelId is null,
+    "materiaal" => (x.ArtikelId is not null || HeeftTekst(x) && x.Prijs is >= 0) && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null,
     _ => false
   };
 
@@ -365,13 +367,14 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
 
   /// <summary>Kolommen van werkbon_registratie_extra in de volgorde van <see cref="LeesExtra"/>.</summary>
   internal const string ExtraKolommen =
-    "omschrijving, aantal, eenheid, soort, medewerker_id, inhuurmedewerker_id, functie_id, materieel_id, artikel_id";
+    "omschrijving, aantal, eenheid, soort, medewerker_id, inhuurmedewerker_id, functie_id, materieel_id, artikel_id, prijs";
 
   internal static WerkbonExtraDto LeesExtra(NpgsqlDataReader reader, int o)
   {
     Guid? Id(int i) => reader.IsDBNull(o + i) ? null : reader.GetGuid(o + i);
     return new(reader.GetString(o), reader.GetString(o + 1), reader.GetString(o + 2), reader.GetString(o + 3),
-      Id(4), Id(5), reader.IsDBNull(o + 6) ? null : reader.GetInt32(o + 6), Id(7), Id(8));
+      Id(4), Id(5), reader.IsDBNull(o + 6) ? null : reader.GetInt32(o + 6), Id(7), Id(8),
+      reader.IsDBNull(o + 9) ? null : reader.GetDecimal(o + 9));
   }
 
   private static string? Leeg(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -6,7 +6,8 @@ namespace Vsvk.Api.DTOs;
 /// 'materieel' (MaterieelId, Aantal in de eenheid van de tariefafspraak) of 'materiaal' (ArtikelId, Aantal).
 /// </summary>
 public sealed record WerkbonExtraDto(string Omschrijving, string Aantal, string Eenheid, string Soort = "vrij",
-  Guid? MedewerkerId = null, Guid? InhuurmedewerkerId = null, int? FunctieId = null, Guid? MaterieelId = null, Guid? ArtikelId = null);
+  Guid? MedewerkerId = null, Guid? InhuurmedewerkerId = null, int? FunctieId = null, Guid? MaterieelId = null, Guid? ArtikelId = null,
+  decimal? Prijs = null);
 
 /// <summary>Wat er op papier stond toen de bon voor het eerst werd gedigitaliseerd.</summary>
 public sealed record WerkbonOrigineelDto(TimeOnly? Start, TimeOnly? Eind, int? ReistijdMin, int? PauzeMin);

@@ -640,3 +640,7 @@
 #werkbonnen-scherm .kcombo-lijst li[aria-selected="true"]{font-weight:700}
 #werkbonnen-scherm .kcombo-lijst li.actief,#werkbonnen-scherm .kcombo-lijst li:hover{background-color:var(--signal-soft,rgba(255,78,2,.09))}
 #werkbonnen-scherm .kcombo-lijst li.kcombo-leeg{cursor:default;color:var(--muted);font-style:italic;background-color:transparent}
+/* eigen tarief bij materieel/materiaal dat niet in de lijst staat */
+#werkbonnen-scherm .extbuiten .exprijs{display:flex;gap:6px;align-items:center;min-width:0}
+#werkbonnen-scherm .extbuiten .exprijs label{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);min-width:0}
+#werkbonnen-scherm .extbuiten .exprijs input{width:100%;min-width:0}
