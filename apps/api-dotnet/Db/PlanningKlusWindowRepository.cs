@@ -279,20 +279,18 @@ public sealed class PlanningKlusWindowRepository(
     // de regel waarop een stuk bewust was gezet (planbord) blijft bewaard als het stuk op de klus blijft
     var pins = job.MaterieelInzetten.Where(item => item.Behoefte != null)
       .GroupBy(item => item.MaterieelId).ToDictionary(group => group.Key, group => group.First().Behoefte);
-    // een inhuurbediener (planbord) blijft staan zolang het klusvenster geen eigen medewerker kiest en hij op de klus blijft
+    // een inhuurbediener blijft alleen staan als hij ook op de klus staat
     var remainingExternals = request.Medewerkers.Where(item => item.InhuurmedewerkerId.HasValue)
       .Select(item => item.InhuurmedewerkerId!.Value).ToHashSet();
-    var externalOperators = job.MaterieelInzetten.Where(item => item.InhuurmedewerkerId.HasValue)
-      .GroupBy(item => item.MaterieelId).ToDictionary(group => group.Key, group => group.First().InhuurmedewerkerId!.Value);
     context.MaterieelInzetten.RemoveRange(job.MaterieelInzetten);
     foreach (var (material, volgorde) in request.Materieel.Select((item, index) => (item, index)))
       job.MaterieelInzetten.Add(new MaterieelInzet
       {
         Id = Guid.NewGuid(), KlusId = job.Id, Datum = request.Datum,
         MaterieelId = material.MaterieelId, MedewerkerId = material.MedewerkerId, Sorteervolgorde = volgorde,
-        InhuurmedewerkerId = !material.MedewerkerId.HasValue &&
-          externalOperators.TryGetValue(material.MaterieelId, out var operatorId) && remainingExternals.Contains(operatorId)
-            ? operatorId : null,
+        // bediener uit de inhuur zoals gekozen in het klusvenster (alleen als hij ook op de klus staat)
+        InhuurmedewerkerId = !material.MedewerkerId.HasValue && material.InhuurmedewerkerId is { } gekozen && remainingExternals.Contains(gekozen)
+          ? gekozen : null,
         Behoefte = pins.GetValueOrDefault(material.MaterieelId)
       });
 

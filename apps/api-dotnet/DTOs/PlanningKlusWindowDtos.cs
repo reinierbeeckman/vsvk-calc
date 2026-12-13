@@ -57,8 +57,9 @@ public sealed record PlanningKlusPersonWriteDto(
   Guid? Id, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
   TimeOnly? StartTijd, TimeOnly? EindTijd);
 
+/// <param name="InhuurmedewerkerId">Bediener uit inhuurmedewerkers (loondienst, zzp, extern); alleen als hij ook op de klus staat.</param>
 public sealed record PlanningKlusEquipmentWriteDto(
-  Guid? Id, Guid MaterieelId, Guid? MedewerkerId);
+  Guid? Id, Guid MaterieelId, Guid? MedewerkerId, Guid? InhuurmedewerkerId = null);
 
 public sealed record PlanningKlusArticleWriteDto(
   Guid? Id, decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
