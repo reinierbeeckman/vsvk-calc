@@ -287,6 +287,15 @@ test('overzicht volgt de vestigingkeuze in de header; dubbel geboekt kijkt over 
   } finally { delete window.VsvkVestiging; }
 });
 
+test('mensenlijst: niet declarabele medewerker komt niet terug via zijn inhuurrij in loondienst', () => {
+  const inhuur = [{ id: 'h1', naam: 'Edwin Erkens', lev: 'VSVK Pijnacker B.V.', contract: 'loondienst' }, { id: 'h2', naam: 'Anna', lev: 'VSVK', contract: 'loondienst' }];
+  m.data.nietDeclarabel = new Set(['edwin erkens']);
+  try {
+    const r = m.mensenPool('loondienst,', [], inhuur);
+    assert.deepEqual(plain([...r.intern, ...r.extern].map(x => x.id)), ['h2'], 'Edwin staat als medewerker op niet declarabel');
+  } finally { m.data.nietDeclarabel = new Set(); }
+});
+
 test('mensenlijst: schakelaars loondienst, zzp en extern inhuur los aan en uit', () => {
   const mw = [{ id: 'm1', naam: 'Jan' }];
   const inhuur = [{ id: 'h1', naam: 'Henk', lev: 'Henk BV', contract: 'zzp' }, { id: 'h2', naam: 'Anna', lev: 'VSVK', contract: 'loondienst' },

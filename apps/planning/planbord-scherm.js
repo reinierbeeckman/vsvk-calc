@@ -98,7 +98,7 @@
     toon: 'alle', dicht: {}, max: null, uitleg: false, pool: poolKeuze(lees('vsvk-pb-pool', 'medewerkers')), mensen: lees('vsvk-pb-mensen', 'alles'), q: '', sel: null, snel: null, loading: false, fout: '', busy: false,
     plEdit: null, plDel: null, oc: null, drawer: null, vest: null
   };
-  const data = { memos: [], memoFout: '', klussen: [], orders: new Map(), mw: [], mat: [], voorraad: [], alleVoorraad: [], vestigingen: [], mijnVest: null, alleKlussen: [], alleMw: [], alleMat: [], types: [], klanten: [], artikelen: [], inhuur: [], ihPool: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
+  const data = { memos: [], memoFout: '', klussen: [], orders: new Map(), mw: [], mat: [], voorraad: [], alleVoorraad: [], vestigingen: [], mijnVest: null, alleKlussen: [], alleMw: [], alleMat: [], nietDeclarabel: new Set(), types: [], klanten: [], artikelen: [], inhuur: [], ihPool: [], ploegen: [], ploegFout: '', van: '', tot: '', afw: null, cert: null, afwLijst: [], matInfo: new Map() };
   let ctx = null, loadSeq = 0, toastTimer = null, drag = null, hoverT = null, gekoppeld = null, refsKlaar = null, recalcTimer = null;
 
   const PBA = () => ui.nacht ? 12 : 0, PBE = () => ui.nacht ? 36 : 30, PBN = () => PBE() - PBA();
@@ -272,7 +272,7 @@
     const wil = mensenSelectie(soort), mws = (mw || []).slice().sort(byName), namen = new Set(mws.map(naamSleutel));
     return {
       intern: wil.includes('loondienst') ? mws : [],
-      extern: (inhuur || []).filter(x => wil.includes(contractVan(x)) && !(isLoondienst(x) && namen.has(naamSleutel(x)))).sort(byName)
+      extern: (inhuur || []).filter(x => wil.includes(contractVan(x)) && !(isLoondienst(x) && (namen.has(naamSleutel(x)) || (data.nietDeclarabel || new Set()).has(naamSleutel(x))))).sort(byName)
     };
   }
   /* Volgorde: eerst loondienst (medewerkers en inhuur in loondienst door elkaar, op naam), dan zzp, dan extern; elk op naam. */
@@ -594,6 +594,8 @@
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
       data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', zoeknaam: m.zoeknaam || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
+      // eigen medewerker op niet declarabel: ook zijn inhuurrij in loondienst (zelfde naam) niet op het planbord
+      data.nietDeclarabel = new Set((mw || []).filter(m => m.actief !== false && m.opPlanbord === false).map(naamSleutel));
       data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false && m.opPlanbord !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
     })().catch(error => { refsKlaar = null; throw error; });
     return refsKlaar;
