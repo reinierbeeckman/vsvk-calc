@@ -993,6 +993,7 @@
   const inhuurVan = id => ((data.vkRefs && data.vkRefs.inhuur) || []).find(x => x.id === id) || null;
   const contractVan = id => ((data.vkRefs && data.vkRefs.medewerkers) || []).find(x => x.id === id) || null;
   /* functie van de plek in Wie & wat nodig: de rol in de behoeftesleutel van de inzet ('mens|rol|…'), of wat de API bij de bon meegaf */
+  const arbeidLabel = f => f.naam + (f.code ? ' (' + f.code + ')' : '');
   function functieVanPlek(i, w) {
     if (w && w.functieId) return w.functieId;
     const delen = String((i && i.behoefte) || '').split('|'), rol = delen[0] === 'mens' ? String(delen[1] || '').trim().toLowerCase() : '';
@@ -1767,7 +1768,7 @@
       ctx.request('/api/planning/tarieven').catch(() => null)]);
     if (vk && !data.vkRefs) data.vkRefs = vk;
     const nl = (a, b) => String(a.label).localeCompare(String(b.label), 'nl');
-    const functies = vk && vk.functies ? vk.functies.map(f => ({ id: f.id, label: (f.code ? f.code + ' · ' : '') + f.naam }))
+    const functies = vk && vk.functies ? vk.functies.filter(f => f.arbeid !== false).map(f => ({ id: f.id, label: arbeidLabel(f) }))
       : (tar || []).map(t => ({ id: t.functieId, label: (t.code ? t.code + ' · ' : '') + t.functie }));
     data.exRefs = {
       mensen: [...((form && form.medewerkers) || []).map(m => ({ id: m.id, label: m.naam })),
@@ -1843,13 +1844,14 @@
     const t = urenOvTeksten(m), o = urenOverzicht(m), reg = regVan(m.slip);
     if (m.verkoop == null) m.verkoop = m.verkoopStart = reg && reg.verkoopMin != null ? dTxt(reg.verkoopMin) : '';
     if (m.functieId == null) m.functieId = m.functieStart = String((reg && reg.functieId) || (o && o.plekFunctie) || m.slip.functieId || '');
-    const functies = ((data.vkRefs && data.vkRefs.functies) || []);
+    // alleen de functies uit Lijsten › Arbeid (omschrijving en code); een eerder gekozen andere functie blijft zichtbaar
+    const functies = ((data.vkRefs && data.vkRefs.functies) || []).filter(f => f.arbeid !== false || String(f.id) === String(m.functieId));
     return `<section class="urovz"><h3>Uren voor inkoop en verkoop</h3>
       <table><tbody>
         <tr><th>Geschreven</th><td id="t_ov_ges" colspan="2">${esc(t.ges)}</td></tr>
         <tr><th>Werkelijk (inkoop)</th><td id="t_ov_werk" colspan="2">${esc(t.werk)}</td></tr>
         <tr><th>Verkoop</th><td id="t_ov_vk">${esc(t.vk)}</td><td><input class="pin" id="t_verkoop" value="${esc(m.verkoop)}" placeholder="${esc(t.voorstel)}" aria-label="Verkochte uren" title="Leeg = het voorstel volgens de spelregels"></td></tr>
-        ${functies.length ? `<tr><th>Functie (tarief)</th><td colspan="2"><select id="t_functie" aria-label="Functie en tarief"><option value="">— functie —</option>${functies.map(f => `<option value="${f.id}" ${String(f.id) === String(m.functieId) ? 'selected' : ''}>${f.code ? esc(f.code) + ' · ' : ''}${esc(f.naam)}</option>`).join('')}</select></td></tr>` : ''}
+        ${functies.length ? `<tr><th>Functie (tarief)</th><td colspan="2"><select id="t_functie" aria-label="Functie en tarief"><option value="">— functie —</option>${functies.map(f => `<option value="${f.id}" ${String(f.id) === String(m.functieId) ? 'selected' : ''}>${esc(arbeidLabel(f))}</option>`).join('')}</select></td></tr>` : ''}
       </tbody></table></section>`;
   }
   /* Na opslaan van de bon: verkoopuren en functie bij de bon (vervolgstap Verkoop) en het ordernummer op de werkopdracht. */

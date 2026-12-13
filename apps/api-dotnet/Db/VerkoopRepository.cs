@@ -29,7 +29,7 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken))
         functies.Add(new(reader.GetInt32(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-          reader.IsDBNull(4) ? null : reader.GetString(4)));
+          reader.IsDBNull(4) ? null : reader.GetString(4), !reader.IsDBNull(2)));
 
     var klant = new List<VerkoopKlantTariefDto>();
     await using (var command = new NpgsqlCommand(
