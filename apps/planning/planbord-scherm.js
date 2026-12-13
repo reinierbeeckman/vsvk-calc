@@ -2504,6 +2504,7 @@
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}) };
     ctx.container.classList.add('pb-scope');
     koppel(ctx.container);
+    refsKlaar = null; // medewerkers en inhuur opnieuw ophalen: een wijziging in Lijsten (bijv. declarabel) is meteen zichtbaar
     ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.q = ''; ui.oc = null;
     if (config.date) ui.week = false;
     render();
