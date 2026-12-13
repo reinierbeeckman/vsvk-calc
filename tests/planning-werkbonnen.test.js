@@ -93,13 +93,13 @@ test('digitaliseren: extra buiten de planning apart van de vrije regels, heen en
   assert.equal(m.aantalGetal('', true), 0);
 });
 
-test('digitaliseren: reistijd heen en terug, ordernummer invulbaar en ✕ bij extra meegenomen', () => {
+test('digitaliseren: reistijd heen en terug, ordernummer invulbaar, geen blok extra meegenomen materialen', () => {
   const order = { ordernummers: ['PO-1'], klussen: [] };
   const html = m.paperHTML(m.normSlip(lijstItem), order, true);
   assert.ok(html.includes('<th>Reistijd heen</th>') && html.includes('<th>Reistijd terug</th>'));
   assert.ok(html.includes('id="t_reist"'));
   assert.match(html, /id="t_ordernr" value="PO-1"/);
-  assert.ok(html.includes('data-act="exdel"'));
+  assert.ok(!html.includes('Extra meegenomen materialen') && !html.includes('data-act="explus"'), 'extra gaat via Extra buiten de planning');
   assert.ok(!m.paperHTML(m.normSlip(lijstItem), order).includes('t_ordernr'), 'op de geprinte bon geen invulveld');
   assert.ok(m.paperHTML(m.normSlip(lijstItem), order).includes('<th>Reistijd terug</th>'), 'kolom ook op de geprinte bon');
 });
@@ -215,11 +215,10 @@ test('werkbon past op één A4: compacte opbouw en verkleinen als geheel', () =>
   assert.equal(m.pasFactor(NaN, 1058), 1);
   const order = { materialen: [{ omschrijving: 'Zand', aantal: 3, eenheid: 'm3' }], klussen: [{ id: 'k1', inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }], materieelInzetten: [{ materieel: 'Minigraver', medewerkerId: 'm1' }] }] };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  assert.match(html, /<div class="wbduo"><div><h4>Geplande materialen<\/h4>[\s\S]*<div><h4>Extra meegenomen materialen<\/h4>/, 'geplande en extra materialen naast elkaar');
-  const extra = html.split('Extra meegenomen materialen')[1].split('<tbody>')[1].split('</tbody>')[0];
-  assert.equal((extra.match(/<tr>/g) || []).length, 4, 'vier lege regels voor extra materialen');
+  assert.match(html, /<div><h4>Geplande materialen<\/h4>[\s\S]*<td>Zand<\/td>/, 'geplande materialen over de hele breedte');
+  assert.ok(!html.includes('Extra meegenomen materialen'), 'geen blok extra meegenomen materialen meer');
   const zonder = m.paperHTML(m.normSlip(lijstItem), null);
-  assert.match(zonder, /<div class="wbduo"><div><h4>Geplande materialen<\/h4>[\s\S]*Geen materialen gepland[\s\S]*<div><h4>Extra meegenomen materialen<\/h4>/, 'ook zonder geplande materialen staan beide blokken naast elkaar');
+  assert.match(zonder, /<h4>Geplande materialen<\/h4>[\s\S]*Geen materialen gepland/);
 });
 
 test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, start en materieel-ID', () => {
@@ -249,7 +248,7 @@ test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, star
   m.data.tel = new Map();
 });
 
-test('werkbon: gepland uit Wie & wat nodig, op het planbord gesleept materiaal bij Extra', () => {
+test('werkbon: gepland uit Wie & wat nodig, plus op het planbord gesleept materiaal van deze klus', () => {
   const order = { materialen: [
       { artikelId: 'g', aantal: 3, omschrijving: null, eenheid: null, artikelNaam: 'Zand', artikelEenheid: 'm3', extra: false },
       { artikelId: 'x', aantal: 2.5, omschrijving: null, eenheid: null, artikelNaam: 'Zandzakken', artikelEenheid: 'stuk', extra: true, klusId: 'k1' },
@@ -257,15 +256,12 @@ test('werkbon: gepland uit Wie & wat nodig, op het planbord gesleept materiaal b
     klussen: [{ id: 'k1', inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }],
       materialen: [{ id: 'a1', aantal: 12, omschrijving: 'Verkeersbord A1', eenheid: 'stuk' }] }, { id: 'k2', inzetten: [] }] };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  const [gepland, extra] = html.split('Extra meegenomen materialen');
+  const gepland = html.split('<h4>Geplande materialen</h4>')[1].split('</table>')[0];
   assert.match(gepland, /<td>Zand<\/td><td>3<\/td><td>m3<\/td>/, 'Wie & wat nodig van de werkopdracht');
   assert.match(gepland, /<td>Verkeersbord A1<\/td><td>12<\/td><td>stuk<\/td>/, 'materialen uit het klusvenster');
-  assert.ok(!gepland.includes('Zandzakken'), 'gesleept materiaal niet bij gepland');
-  const body = extra.split('<tbody>')[1].split('</tbody>')[0];
-  assert.match(body, /^<tr><td>Zandzakken<\/td><td>2,5<\/td><td>stuk<\/td><\/tr>/);
-  assert.ok(!body.includes('Andere klus'), 'alleen wat op deze klus is gesleept');
-  assert.equal((body.match(/<tr>/g) || []).length, 4, 'gesleept materiaal plus lege regels om bij te schrijven');
-  assert.match(m.paperHTML(m.normSlip(lijstItem), order, true), /data-exo="0" value="Zandzakken"/, 'bij digitaliseren staat het gesleepte materiaal al ingevuld');
+  assert.match(gepland, /<td>Zandzakken<\/td><td>2,5<\/td><td>stuk<\/td>/, 'op het planbord gesleept materiaal bij gepland');
+  assert.ok(!gepland.includes('Andere klus'), 'alleen wat op deze klus is gesleept');
+  assert.ok(!m.paperHTML(m.normSlip(lijstItem), order, true).includes('data-exo='), 'bij digitaliseren geen invulregels meer voor extra meegenomen');
 });
 
 test('Maken & printen heeft geen knop Werkbon achteraf meer (zit nu bij de werkopdracht)', () => {

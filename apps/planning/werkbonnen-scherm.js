@@ -371,13 +371,16 @@
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     /* materieel dat bij niemand in de ploeg hoort (losse verhuur of nog geen bediener) komt als eigen regel in dezelfde tabel */
     const los = matVanDag.filter(m => !ploeg.some(p => p.mat.includes(m)));
-    /* gepland = Wie & wat nodig van de werkopdracht plus de materialen in het klusvenster;
-       op het planbord extra op deze klus gesleept = Extra meegenomen materialen */
+    /* gepland = Wie & wat nodig van de werkopdracht plus de materialen in het klusvenster
+       en wat op het planbord extra op deze klus is gesleept */
     const opdrMat = order ? (order.materialen || []) : [];
     const materialen = [...opdrMat.filter(x => !x.extra), ...(j ? (j.materialen || []) : [])].map(x => ({ ...x, omschrijving: x.omschrijving || x.artikelNaam || '', eenheid: x.eenheid || x.artikelEenheid || '' }));
     const klusIds = new Set(((order && order.klussen) || []).map(k => k.id));
     // bestaat de klus niet meer (opnieuw opgebouwd), dan op elke bon van de werkopdracht tonen in plaats van kwijtraken
     const gesleept = opdrMat.filter(x => x.extra && (!x.klusId || !j || x.klusId === j.id || !klusIds.has(x.klusId))).map(x => ({ omschr: x.omschrijving || x.artikelNaam || '', aantal: x.aantal != null ? String(x.aantal).replace('.', ',') : '', eenheid: x.eenheid || x.artikelEenheid || '' })).filter(x => x.omschr);
+    // op het planbord extra op deze klus gesleept materiaal staat bij de geplande materialen
+    // (extra buiten de planning leg je vast bij digitaliseren, in 'Extra buiten de planning')
+    materialen.push(...gesleept.map(x => ({ omschrijving: x.omschr, aantal: x.aantal, eenheid: x.eenheid })));
     const o = order || {};
     const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;
@@ -408,9 +411,7 @@
     <h4>Instructies voor de ploeg</h4>
     <div class="wbwat">${esc(o.instructies || '') || '&nbsp;'}</div>
     ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.code ? ` <span class="plcode">${esc(p.code)}</span>` : ''}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.start != null ? tijdD(p.start) : '—'}</b>${p.vertrek != null && p.vertrek !== p.start ? `<br><small>vertrek ${tijdD(p.vertrek)}</small>` : ''}</td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
-    <div class="wbduo"><div><h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.length ? materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('') : '<tr><td colspan="3" class="wbleeg">Geen materialen gepland</td></tr>'}</tbody></table></div>
-    <div><h4>Extra meegenomen materialen</h4>
-    <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${extra.map((x, n) => invul ? `<tr><td><input class="pin" data-exo="${n}" value="${esc(x.omschr || '')}" aria-label="Omschrijving regel ${n + 1}"></td><td><input class="pin" data-exa="${n}" value="${esc(x.aantal || '')}" aria-label="Aantal regel ${n + 1}"></td><td class="exrij"><input class="pin" data-exe="${n}" value="${esc(x.eenheid || '')}" aria-label="Eenheid regel ${n + 1}"><button type="button" class="btn ghost sm exweg" data-act="exdel" data-i="${n}" aria-label="Regel ${n + 1} weghalen" title="Regel weghalen">✕</button></td></tr>` : `<tr><td>${esc(x.omschr || '')}</td><td>${esc(x.aantal || '')}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>${invul ? '<div><button class="btn sm" data-act="explus">+ Regel</button></div>' : ''}</div></div>
+    <div><h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.length ? materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('') : '<tr><td colspan="3" class="wbleeg">Geen materialen gepland</td></tr>'}</tbody></table></div>
     <h4>Uren</h4>
     <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd heen</th><th>Pauze</th><th>Reistijd terug</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>
       ${invul ? `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${IV('t_start', rg.start, '', 'time')}</td><td>${IV('t_reis', rg.reis, '0:30')}</td><td>${IV('t_pauze', rg.pauze, 'min')}</td><td>${IV('t_reist', rg.reisTerug, '0:30')}</td><td>${IV('t_eind', rg.eind, '', 'time')}</td><td id="t_tot" class="num">${regTotaal(rg) != null ? hmu(regTotaal(rg)) + ' u' : ''}</td></tr>` : `<tr class="tline"><td>${korteDatum(w.datum)}</td><td>${esc(rg.start)}</td><td>${esc(rg.reis)}</td><td>${rg.pauze ? esc(rg.pauze) + ' min' : ''}</td><td>${esc(rg.reisTerug || '')}</td><td>${esc(rg.eind)}</td><td>${regTotaal(rg) != null ? urenTxt(regTotaal(rg)) + ' u' : ''}</td></tr>
