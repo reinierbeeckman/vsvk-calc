@@ -640,12 +640,14 @@
     // opdrachten: van de gekozen vestiging én van je eigen vestiging (en zonder vestiging), zodat je bij een andere
     // vestiging ook je eigen opdrachten blijft zien naast hun mensen en materieel
     data.klussen = data.alleKlussen.filter(k => k.order && (k.order.vestigingId === v || !k.order.vestigingId || (data.mijnVest && k.order.vestigingId === data.mijnVest)));
-    // ook wie/wat van een andere vestiging op een klus van deze vestiging staat, blijft zichtbaar
-    const mwOpKlus = new Set(data.klussen.flatMap(k => (k.job.inzetten || []).map(i => i.medewerkerId).filter(Boolean)));
-    const matOpKlus = new Set(data.klussen.flatMap(k => (k.job.materieelInzetten || []).map(i => i.materieelId).filter(Boolean)));
+    // ook wie/wat van een andere vestiging op een klus van deze vestiging staat, blijft zichtbaar; alleen klussen van
+    // de gekozen vestiging tellen hier, niet je eigen opdrachten die er voor het overzicht bij staan
+    const vanHier = data.klussen.filter(k => k.order && k.order.vestigingId === v);
+    const mwOpKlus = new Set(vanHier.flatMap(k => (k.job.inzetten || []).map(i => i.medewerkerId).filter(Boolean)));
+    const matOpKlus = new Set(vanHier.flatMap(k => (k.job.materieelInzetten || []).map(i => i.materieelId).filter(Boolean)));
     data.mw = data.alleMw.filter(m => String(m.vestiging || '').trim().toLowerCase() === naam || mwOpKlus.has(m.id));
     // inhuur zonder vestiging is overal te zien; wie op een klus van deze vestiging staat ook
-    const ihOpKlus = new Set(data.klussen.flatMap(k => (k.job.inzetten || []).map(i => i.inhuurmedewerkerId).filter(Boolean)));
+    const ihOpKlus = new Set(vanHier.flatMap(k => (k.job.inzetten || []).map(i => i.inhuurmedewerkerId).filter(Boolean)));
     data.ihZicht = data.ihPool.filter(x => !x.vestigingId || x.vestigingId === v || ihOpKlus.has(x.id));
     data.mat = data.alleMat.filter(t => t.standplaatsId === v || matOpKlus.has(t.id));
   }
