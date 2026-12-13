@@ -285,10 +285,27 @@
     const afws = (r.afwezigheden || []).slice().sort((a, b) => String(a.van).localeCompare(String(b.van)));
     const dAfw = can.afwEdit ? '' : ' disabled';
     const komend = (r.komendeKlussen || []).slice(0, 8);
-    showModal(`<div class="mhead"><div><h2>${esc(mat ? [r.code, r.omschrijving].filter(Boolean).join(' · ') : r.naam)}</h2><p class="hint" style="margin:4px 0 0 15px">${esc(mat ? (r.type || 'Materieel') : (r.functie || 'Medewerker'))}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
+    /* medewerker: donkere kopbalk met naam, functie · contract · vestiging en de schakelaar; daaronder de contactgegevens */
+    const ICO = {
+      tel: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"/>',
+      mail: '<rect x="3" y="5" width="18" height="14"/><path d="M3 7l9 6 9-6"/>',
+      pnr: '<rect x="3" y="6" width="18" height="12"/><path d="M7 10h4M7 14h6"/><circle cx="16.5" cy="12" r="1.5"/>',
+      vest: '<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'
+    };
+    const ico = (k, accent) => `<svg class="${accent ? 'acc' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg>`;
+    const telHref = String(r.telefoon || '').replace(/[^0-9+]/g, '');
+    const kopMw = () => `<div class="mkop"><div class="mkop-t"><h2>${esc(r.naam)}</h2><p>${[esc(r.functie || 'Medewerker'), r.contract ? `<b>${esc(CONTRACT_LABEL[r.contract] || r.contract)}</b>` : '', esc(r.vestiging || '')].filter(Boolean).join(' · ')}</p></div>
+      <span class="swl"><button type="button" class="sw" role="switch" aria-checked="${r.opPlanbord === false}" data-act="kaartnietdecl" aria-label="Niet declarabel (staat dan niet op het planbord)"${can.afwEdit || can.certEdit ? '' : ' disabled'}></button><b>Niet declarabel</b></span>
+      <button class="btn ghost mkop-x" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>`;
+    const contactMw = () => `<div class="mcontact">
+      <div>${ico('tel', true)}${r.telefoon ? `<a href="tel:${esc(telHref)}">${esc(r.telefoon)}</a>` : '<span class="hint">Geen telefoon</span>'}</div>
+      <div>${ico('mail', true)}${r.email ? `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : '<span class="hint">Geen e-mail</span>'}</div>
+      <div>${ico('pnr')}${r.personeelsnummer ? `<span>Personeelsnr ${esc(r.personeelsnummer)}</span>` : '<span class="hint">Geen personeelsnummer</span>'}</div>
+      <div>${ico('vest')}<span>${esc(r.vestiging || '—')}</span></div>
+    </div><p class="hint mcontact-noot">Niet declarabel: staat dan niet op het planbord.</p>`;
+    showModal(`${mat ? `<div class="mhead"><div><h2>${esc([r.code, r.omschrijving].filter(Boolean).join(' · '))}</h2><p class="hint" style="margin:4px 0 0 15px">${esc(r.type || 'Materieel')}</p></div><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>` : kopMw()}
   <div class="mbody">
-    <div class="fg">${velden.map(([l, v]) => `<label class="f">${l}<input value="${esc(v || '')}" readonly></label>`).join('')}<label class="f">Vestiging<input value="${esc(r.vestiging || '')}" readonly></label></div>
-    ${mat ? '' : `<span class="swl"><button type="button" class="sw" role="switch" aria-checked="${r.opPlanbord === false}" data-act="kaartnietdecl" aria-label="Niet declarabel"${can.afwEdit || can.certEdit ? '' : ' disabled'}></button><b>Niet declarabel</b><span class="hint">staat dan niet op het planbord</span></span>`}
+    ${mat ? `<div class="fg">${velden.map(([l, v]) => `<label class="f">${l}<input value="${esc(v || '')}" readonly></label>`).join('')}<label class="f">Vestiging<input value="${esc(r.vestiging || '')}" readonly></label></div>` : contactMw()}
     ${can.cert ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Keuring' : 'Vaardigheden &amp; certificaten'}</h3>${mat ? '' : '<span class="hint">Laat de datum leeg als het niet verloopt</span>'}</div>${certs}</div>` : ''}
     ${can.afw ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Niet beschikbaar' : 'Afwezigheid'}</h3><div class="row">${mat ? '' : `<button class="btn sm danger" data-act="afwziek"${dAfw}>Ziek melden</button>`}<button class="btn sm" data-act="afwnieuw"${dAfw}>+ ${mat ? 'Onderhoud of verhuur' : 'Afwezigheid'}</button></div></div>
       <div class="alist">${afws.map(a => `<div class="arow ${(a.tot || a.van) < nu ? 'past' : ''}" style="--kc:var(--${afwKleur(a.type)})"><div class="t"><b>${esc(a.type)}</b><span>${afwPeriode(a)}${a.opmerking ? ' · ' + esc(a.opmerking) : ''}</span></div><div class="row">${a.geraakteKlussen && (a.tot || a.van) >= nu ? `<span class="chip ws-open">${meervoud(a.geraakteKlussen, 'klus', 'klussen')}</span>${can.afwEdit ? `<button class="btn sm" data-act="oplossen" data-id="${esc(a.id)}">Vervangen</button>` : ''}` : ''}<button class="btn sm" data-act="afwedit" data-id="${esc(a.id)}">Wijzigen</button></div></div>`).join('') || '<p class="hint">Niets gepland.</p>'}</div>
@@ -297,7 +314,7 @@
       <div class="klist">${komend.map(k => `<button class="krow" data-act="naarklus" data-datum="${esc(k.datum)}"><span>${esc(k.klant)}${k.omschrijving ? ' · ' + esc(k.omschrijving) : ''}${k.werkopdrachtNummer ? ' <span class="chip">' + esc(k.werkopdrachtNummer) + '</span>' : ''}</span><span class="num">${korteDatum(k.datum)} ${esc(k.tijd || '')}</span></button>`).join('') || '<p class="hint">Niet ingepland.</p>'}</div>
     </div>
   </div>
-  <div class="mfoot"><button class="btn" data-act="sluitmodal">Sluiten</button></div>`, '');
+  <div class="mfoot"><button class="btn" data-act="sluitmodal">Sluiten</button></div>`, mat ? '' : 'mwkaart');
   }
   async function kaartCertOpslaan(skill, veld, waarde) {
     const { card } = kaart, alle = model.certs?.skills || (card.skills || []).map(s => s.naam);

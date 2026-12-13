@@ -233,3 +233,25 @@
 #team-scherm .team-hk{position:fixed;z-index:60;max-width:280px;padding:8px 12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.18);pointer-events:none;display:flex;flex-direction:column;gap:2px}
 #team-scherm .team-hk[hidden]{display:none}
 #team-scherm .team-hk small{color:var(--muted)}
+/* Medewerkerkaart: donkere kopbalk (ontwerp 3) */
+#team-scherm .mbox.mwkaart{border-top:0}
+#team-scherm .mkop{background:var(--ink);color:#fff;padding:16px 12px 16px 20px;display:flex;align-items:center;gap:16px}
+#team-scherm .mkop-t{flex:1;min-width:0;display:grid;gap:4px}
+#team-scherm .mkop h2{margin:0;color:#fff;font:400 22px var(--f-display);text-transform:uppercase;overflow-wrap:anywhere}
+#team-scherm .mkop p{margin:0;font:600 13.5px var(--f-body);color:rgba(255,255,255,.78)}
+#team-scherm .mkop p b{color:var(--signal)}
+#team-scherm .mkop .swl b{color:#fff}
+#team-scherm .mkop .sw{border-color:#fff;background:transparent}
+#team-scherm .mkop .sw::after{background:#fff}
+#team-scherm .mkop .sw[aria-checked="true"]{background:var(--signal);border-color:var(--signal)}
+#team-scherm .mkop .mkop-x{color:#fff;border-color:transparent}
+#team-scherm .mkop .mkop-x:hover{background:rgba(255,255,255,.12)}
+#team-scherm .mcontact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px}
+#team-scherm .mcontact>div{display:flex;align-items:center;gap:10px;min-width:0;font:600 14px var(--f-body)}
+#team-scherm .mcontact>div>*:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#team-scherm .mcontact a{color:var(--ink);text-decoration:none}
+#team-scherm .mcontact a:hover{text-decoration:underline}
+#team-scherm .mcontact svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#team-scherm .mcontact svg.acc{stroke:var(--signal)}
+#team-scherm .mcontact-noot{margin:-4px 0 0}
+@media (max-width:640px){#team-scherm .mkop{flex-wrap:wrap}#team-scherm .mcontact{grid-template-columns:1fr}}
