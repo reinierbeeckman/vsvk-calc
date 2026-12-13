@@ -1716,8 +1716,17 @@
     if (!ctx) return;
     const actief = document.activeElement, id = actief && actief.id && ctx.container.contains(actief) ? actief.id : '';
     const laag = ctx.container.querySelector('.printlaag');
+    // scrollpositie van het venster (werkbon) en de pagina bewaren: opnieuw tekenen mag de werkbon niet laten verspringen
+    const SCROLL = ['#wb-modallaag .mbody', '#wb-modallaag .modal'];
+    const voor = SCROLL.map(sel => { const el = ctx.container.querySelector(sel); return el ? el.scrollTop : 0; });
+    const pagina = typeof window !== 'undefined' ? window.scrollY : 0, modalVoor = ui.modal;
     ctx.container.innerHTML = `<div class="wb-scherm">${paginaHTML()}</div><div id="wb-modallaag">${modalHTML()}</div>`;
     if (laag) ctx.container.appendChild(laag);
+    // alleen als hetzelfde venster opnieuw getekend wordt (bijv. + Materieel), niet bij een ander venster of scherm
+    if (modalVoor && ui.modal === modalVoor) {
+      SCROLL.forEach((sel, n) => { const el = ctx.container.querySelector(sel); if (el && voor[n]) el.scrollTop = voor[n]; });
+      if (typeof window !== 'undefined' && window.scrollY !== pagina && typeof window.scrollTo === 'function') window.scrollTo(window.scrollX || 0, pagina);
+    }
     if (id) { const n = document.getElementById(id); if (n) { n.focus({ preventScroll: true }); try { if (n.setSelectionRange) n.setSelectionRange(n.value.length, n.value.length); } catch { /* geen selectie */ } } }
   }
 
