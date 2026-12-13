@@ -834,8 +834,8 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .pool .mwseg button span{font-size:9.5px;font-weight:600;opacity:.8}
 #planbord-scherm .pool .mwseg button:focus-visible{outline:2px solid var(--ink);outline-offset:-3px}
 /* slotje op het klusblok, vóór de tijdsaanduiding en even hoog: klus openzetten voor slepen */
-#planbord-scherm .blok .tags .slot{display:inline-flex;align-items:center;justify-content:center;font:700 11.5px/1.35 var(--f-mono);height:calc(11.5px * 1.35 + 2px);padding:0 3px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;position:relative;z-index:2}
-#planbord-scherm .blok .tags .slot svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-#planbord-scherm .blok .tags .slot:hover{color:var(--ink);border-color:var(--ink)}
-#planbord-scherm .blok .tags .slot[aria-pressed="true"]{background:var(--signal);border-color:var(--signal);color:#fff}
-#planbord-scherm .blok .tags .slot:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+#planbord-scherm .blok .tags .kslot{display:inline-flex;align-items:center;justify-content:center;font:700 11.5px/1.35 var(--f-mono);height:calc(11.5px * 1.35 + 2px);padding:0 3px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;position:relative;z-index:2}
+#planbord-scherm .blok .tags .kslot svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#planbord-scherm .blok .tags .kslot:hover{color:var(--ink);border-color:var(--ink)}
+#planbord-scherm .blok .tags .kslot[aria-pressed="true"]{background:var(--signal);border-color:var(--signal);color:#fff}
+#planbord-scherm .blok .tags .kslot:focus-visible{outline:2px solid var(--ink);outline-offset:1px}

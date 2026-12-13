@@ -710,7 +710,7 @@
   const slotIcoon = open => `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="${open ? 'M8 11V7a4 4 0 017.6-1.7' : 'M8 11V7a4 4 0 018 0v4'}"/></svg>`;
   /* slotje op het klusblok: zet deze klus open voor slepen en opent de klus; sluiten van de klus zet hem weer dicht */
   const slotHTML = k => !data.vrijSlepen && ctx && ctx.canEdit && klusStatus(k) !== 'voorbij'
-    ? `<button type="button" class="slot" data-slot="1" data-act="sleepslot" data-id="${esc(k.id)}" aria-pressed="${ui.sleepKlus === k.id}" aria-label="${ui.sleepKlus === k.id ? 'Klus staat open voor slepen' : 'Klus openzetten voor slepen'}: ${esc(k.klant)}">${slotIcoon(ui.sleepKlus === k.id)}</button>` : '';
+    ? `<button type="button" class="kslot" data-slot="1" data-act="sleepslot" data-id="${esc(k.id)}" aria-pressed="${ui.sleepKlus === k.id}" aria-label="${ui.sleepKlus === k.id ? 'Klus staat open voor slepen' : 'Klus openzetten voor slepen'}: ${esc(k.klant)}">${slotIcoon(ui.sleepKlus === k.id)}</button>` : '';
   function sleepOpenZet(id) {
     ui.sleepKlus = ui.sleepKlus === id ? null : id;
     if (!ctx || !ctx.container) return;
