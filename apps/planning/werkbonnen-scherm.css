@@ -630,3 +630,13 @@
 #werkbonnen-scherm .invulbon td.exrij{display:flex;gap:4px;align-items:center}
 #werkbonnen-scherm .invulbon .exweg{flex:none;padding:0 6px}
 #werkbonnen-scherm .paper table.ploeg .plcode{display:inline-block;margin-left:6px;padding:0 6px;background:var(--beige);color:var(--vsvk-zwart);font:700 11px/1.5 var(--f-mono,monospace);letter-spacing:.04em;vertical-align:1px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+/* doorzoekbare keuzelijst (zelfde als bij de werkopdracht) voor Extra buiten de planning */
+#werkbonnen-scherm .kcombo{position:relative;display:block;min-width:0}
+#werkbonnen-scherm .kcombo input{width:100%;box-sizing:border-box;padding-right:34px}
+#werkbonnen-scherm .kcombo-knop{position:absolute;right:1px;top:1px;bottom:1px;width:30px;border:0;border-left:1px solid var(--line);background-color:transparent;color:var(--muted);cursor:pointer;font-size:13px}
+#werkbonnen-scherm .kcombo-knop:hover{color:var(--ink);background-color:var(--surface-2)}
+#werkbonnen-scherm .kcombo-lijst{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 2px);max-height:260px;overflow:auto;margin:0;padding:4px 0;list-style:none;background-color:var(--surface);border:1px solid var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.16)}
+#werkbonnen-scherm .kcombo-lijst li{padding:6px 10px;font-size:13.5px;cursor:pointer;color:var(--ink)}
+#werkbonnen-scherm .kcombo-lijst li[aria-selected="true"]{font-weight:700}
+#werkbonnen-scherm .kcombo-lijst li.actief,#werkbonnen-scherm .kcombo-lijst li:hover{background-color:var(--signal-soft,rgba(255,78,2,.09))}
+#werkbonnen-scherm .kcombo-lijst li.kcombo-leeg{cursor:default;color:var(--muted);font-style:italic;background-color:transparent}

@@ -348,11 +348,15 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
   internal static bool ExtraGeldig(WerkbonExtraDto x) => ExtraSoort(x) switch
   {
     "vrij" => x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null && x.ArtikelId is null,
-    "mens" => (x.MedewerkerId is null) != (x.InhuurmedewerkerId is null) && x.MaterieelId is null && x.ArtikelId is null && x.FunctieId is null or > 0,
-    "materieel" => x.MaterieelId is not null && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.ArtikelId is null,
-    "materiaal" => x.ArtikelId is not null && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null,
+    // een keuze uit de lijst óf een eigen omschrijving (iets dat niet in de lijst staat)
+    "mens" => (x.MedewerkerId is null || x.InhuurmedewerkerId is null) && (x.MedewerkerId is not null || x.InhuurmedewerkerId is not null || HeeftTekst(x))
+      && x.MaterieelId is null && x.ArtikelId is null && x.FunctieId is null or > 0,
+    "materieel" => (x.MaterieelId is not null || HeeftTekst(x)) && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.ArtikelId is null,
+    "materiaal" => (x.ArtikelId is not null || HeeftTekst(x)) && x.MedewerkerId is null && x.InhuurmedewerkerId is null && x.FunctieId is null && x.MaterieelId is null,
     _ => false
   };
+
+  private static bool HeeftTekst(WerkbonExtraDto x) => !string.IsNullOrWhiteSpace(x.Omschrijving);
 
   private static WerkbonExtraDto Schoon(WerkbonExtraDto x) => x with
   {

@@ -137,7 +137,9 @@
       functieId: x.soort === 'mens' && x.functieId ? +x.functieId : null, materieelId: x.soort === 'materieel' ? x.materieelId || null : null,
       artikelId: x.soort === 'materiaal' ? x.artikelId || null : null };
   };
-  const extraCompleet = x => x.soort === 'mens' ? !!x.wie : x.soort === 'materieel' ? !!x.materieelId : x.soort === 'materiaal' ? !!x.artikelId : false;
+  // een extra regel is compleet met een keuze uit de lijst óf een eigen omschrijving (niet in de lijst)
+  const vrijeTekst = x => !!String(x.omschr || '').trim();
+  const extraCompleet = x => x.soort === 'mens' ? !!x.wie || vrijeTekst(x) : x.soort === 'materieel' ? !!x.materieelId || vrijeTekst(x) : x.soort === 'materiaal' ? !!x.artikelId || vrijeTekst(x) : false;
   function normReg(r) {
     if (!r) return null;
     return {
@@ -1787,18 +1789,61 @@
     };
     return data.exRefs;
   }
-  /* label uit de keuzelijst terug naar een id (bij change, niet bij elke toets); onbekende tekst = niets gekozen */
+  /* label uit de keuzelijst terug naar een id (bij change, niet bij elke toets); onbekende tekst = eigen omschrijving zonder koppeling */
   function extraWijzig(sleutel, waarde) {
     const [i, veld] = String(sleutel).split('|'), r = ui.modal.reg, x = (r.extraT || [])[+i]; if (!x) return;
     const R = data.exRefs || { mensen: [], materieel: [], artikelen: [] }, t = String(waarde || '').trim().toLowerCase();
     const zoek = opties => (opties.find(o => String(o.label).toLowerCase() === t) || {});
     leesTijd();
-    if (veld === 'wie') { const o = zoek(R.mensen); x.wie = o.id || ''; x.omschr = o.label || ''; }
-    else if (veld === 'materieelId') { const o = zoek(R.materieel); x.materieelId = o.id || ''; x.omschr = o.label || ''; x.eenheid = (((data.vkRefs && data.vkRefs.materieel) || []).find(y => y.id === o.id) || {}).per || 'dag'; }
-    else if (veld === 'artikelId') { const o = zoek(R.artikelen); x.artikelId = o.id || ''; x.omschr = o.label || ''; x.eenheid = o.eenheid || ''; }
+    const vrij = String(waarde || '').trim().slice(0, 300);
+    if (veld === 'wie') { const o = zoek(R.mensen); x.wie = o.id || ''; x.omschr = o.label || vrij; }
+    else if (veld === 'materieelId') { const o = zoek(R.materieel); x.materieelId = o.id || ''; x.omschr = o.label || vrij; x.eenheid = o.id ? ((((data.vkRefs && data.vkRefs.materieel) || []).find(y => y.id === o.id) || {}).per || 'dag') : (x.eenheid || 'dag'); }
+    else if (veld === 'artikelId') { const o = zoek(R.artikelen); x.artikelId = o.id || ''; x.omschr = o.label || vrij; x.eenheid = o.id ? (o.eenheid || '') : (x.eenheid || 'stuk'); }
     else if (veld === 'functieId') x.functieId = waarde ? +waarde : null;
     else if (veld === 'aantal') { x.aantal = String(waarde || '').trim(); return; }
     render();
+  }
+  /* doorzoekbare keuzelijst zoals elders (werkopdracht): ▾ toont alles, typen filtert; tekst buiten de lijst mag ook */
+  function comboHTML({ id, ext, waarde, opties, leeg, label }) {
+    return `<span class="kcombo exk"><input id="${id}" data-ext="${ext}" role="combobox" aria-expanded="false" aria-controls="${id}_lijst" aria-autocomplete="list" autocomplete="off" aria-label="${esc(label)}" placeholder="${esc(leeg)}" value="${esc(waarde)}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle opties tonen">▾</button><ul id="${id}_lijst" class="kcombo-lijst" role="listbox" aria-label="${esc(label)}" hidden>${opties.map(o => `<li role="option" data-kwaarde="${esc(o)}" aria-selected="${o === waarde}">${esc(o)}</li>`).join('')}<li class="kcombo-leeg" hidden>Niet in de lijst: wordt opgeslagen zoals getypt</li></ul></span>`;
+  }
+  const comboVan = el => el && el.closest ? el.closest('.kcombo') : null;
+  const comboOpties = c => [...c.querySelectorAll('li[data-kwaarde]')];
+  function comboToon(c, alles) {
+    if (!c) return;
+    const inp = c.querySelector('input'), lijst = c.querySelector('ul'), q = alles ? '' : inp.value.trim().toLowerCase();
+    let n = 0;
+    for (const li of comboOpties(c)) { const zie = !q || li.dataset.kwaarde.toLowerCase().includes(q); li.hidden = !zie; li.classList.remove('actief'); if (zie) n++; }
+    c.querySelector('.kcombo-leeg').hidden = n > 0;
+    lijst.hidden = false; inp.setAttribute('aria-expanded', 'true');
+    const g = comboOpties(c).find(li => !li.hidden && li.getAttribute('aria-selected') === 'true') || (q ? comboOpties(c).find(li => !li.hidden) : null);
+    if (g) { g.classList.add('actief'); g.scrollIntoView({ block: 'nearest' }); }
+  }
+  function comboDicht(c) { if (!c || !c.isConnected) return; c.querySelector('ul').hidden = true; c.querySelector('input').setAttribute('aria-expanded', 'false'); }
+  function comboKies(c, li) { const inp = c.querySelector('input'); inp.value = li.dataset.kwaarde; comboDicht(c); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+  function koppelCombo(container) {
+    container.addEventListener('mousedown', e => {
+      const li = e.target.closest && e.target.closest('.kcombo li[data-kwaarde]');
+      if (li) { e.preventDefault(); comboKies(comboVan(li), li); return; }
+      const knop = e.target.closest && e.target.closest('[data-kcombo]');
+      if (knop) { e.preventDefault(); const c = comboVan(knop); if (c.querySelector('ul').hidden) { comboToon(c, true); c.querySelector('input').focus(); } else comboDicht(c); return; }
+      if (e.target.matches && e.target.matches('.kcombo input') && comboVan(e.target).querySelector('ul').hidden) comboToon(comboVan(e.target), true);
+    });
+    container.addEventListener('input', e => { if (e.target.matches && e.target.matches('.kcombo input')) comboToon(comboVan(e.target), false); });
+    container.addEventListener('keydown', e => {
+      if (!(e.target.matches && e.target.matches('.kcombo input'))) return;
+      const c = comboVan(e.target), lijst = c.querySelector('ul'), zicht = comboOpties(c).filter(li => !li.hidden), i = zicht.findIndex(li => li.classList.contains('actief'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); if (lijst.hidden) { comboToon(c, !e.target.value); return; }
+        const j = Math.max(0, Math.min(zicht.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+        zicht.forEach(li => li.classList.remove('actief')); if (zicht[j]) { zicht[j].classList.add('actief'); zicht[j].scrollIntoView({ block: 'nearest' }); }
+      } else if (e.key === 'Enter' && !lijst.hidden) {
+        // Enter kiest de gemarkeerde optie; zonder markering blijft de getypte tekst staan
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (zicht[i]) comboKies(c, zicht[i]); else { comboDicht(c); e.target.dispatchEvent(new Event('change', { bubbles: true })); }
+      } else if (e.key === 'Escape' && !lijst.hidden) { e.preventDefault(); e.stopImmediatePropagation(); comboDicht(c); }
+    });
+    container.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('.kcombo input')) { const c = comboVan(e.target); setTimeout(() => comboDicht(c), 120); } });
   }
   function extraTHTML(m) {
     const R = data.exRefs || { mensen: [], functies: [], materieel: [], artikelen: [] }, rijen = m.reg.extraT || [];
@@ -1806,7 +1851,7 @@
     const label = (opties, id) => (opties.find(o => String(o.id) === String(id)) || {}).label || '';
     const matEenheid = id => ((((data.vkRefs && data.vkRefs.materieel) || []).find(y => y.id === id)) || {}).per || 'dag';
     const rij = (x, i) => {
-      const veld = (soort, opties, dl, waarde, ph) => `<input class="exk" list="${dl}" data-ext="${i}|${soort}" value="${esc(label(opties, waarde))}" placeholder="${ph}" aria-label="${ph}">`;
+      const veld = (soort, opties, dl, waarde, ph) => comboHTML({ id: 'ex_' + i + '_' + soort, ext: i + '|' + soort, waarde: label(opties, waarde) || x.omschr || '', opties: opties.map(o => o.label), leeg: ph, label: ph });
       const aantal = (ph, eenh) => `<input class="exa num" data-ext="${i}|aantal" value="${esc(x.aantal || '')}" placeholder="${ph}" aria-label="Aantal" inputmode="decimal"><span class="exe">${esc(eenh)}</span>`;
       const del = `<button type="button" class="btn ghost sm" data-act="extdel" data-i="${i}" aria-label="Regel weghalen">✕</button>`;
       if (x.soort === 'mens') return `<div class="extrij"><b class="exs">Medewerker</b>${veld('wie', R.mensen, 'exdl_mens', x.wie, 'Kies medewerker')}<select data-ext="${i}|functieId" aria-label="Functie (tarief)"><option value="">— functie / tarief —</option>${R.functies.map(f => `<option value="${f.id}" ${String(f.id) === String(x.functieId) ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>${aantal('uren', 'uur')}${del}</div>`;
@@ -1814,7 +1859,7 @@
       return `<div class="extrij"><b class="exs">Materiaal</b>${veld('artikelId', R.artikelen, 'exdl_art', x.artikelId, 'Kies materiaal')}<span></span>${aantal('aantal', (R.artikelen.find(a => a.id === x.artikelId) || {}).eenheid || '')}${del}</div>`;
     };
     return `<section class="extbuiten"><h3>Extra buiten de planning</h3><p class="hint">Wie of wat er extra is ingezet dan gepland. Verkoop rekent het af tegen het arbeidstarief van de functie, de prijs van het materieel of het tarief van het materiaal. Komt niet op de werkbon.</p>
-      ${lijst('exdl_mens', R.mensen)}${lijst('exdl_mat', R.materieel)}${lijst('exdl_art', R.artikelen)}
+
       ${rijen.map(rij).join('') || ''}
       <div class="row">${EXTRA_SOORTEN.map(([k, l]) => `<button type="button" class="btn sm" data-act="extplus" data-soort="${k}">${l}</button>`).join('')}</div></section>`;
   }
@@ -2162,6 +2207,7 @@
       pop.style.position = 'fixed'; pop.style.right = 'auto'; pop.style.left = Math.max(8, r.right - 240) + 'px';
       pop.style.top = omhoog ? 'auto' : (r.bottom + 4) + 'px'; pop.style.bottom = omhoog ? (window.innerHeight - r.top + 4) + 'px' : 'auto';
     }, true);
+    koppelCombo(container);
     container.addEventListener('input', invoer);
     container.addEventListener('keydown', toets);
   }
