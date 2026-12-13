@@ -6,6 +6,8 @@ public sealed class PlanningFunctie
   public bool Aan { get; set; }
   public string Naam { get; set; } = "";
   public string? Toelichting { get; set; }
+  /// <summary>Korte code van de functie (functies.code, uniek, max. 20 tekens).</summary>
+  public string? Code { get; set; }
 }
 
 public sealed class PlanningStandaardTarief

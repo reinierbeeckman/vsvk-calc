@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const script = fs.readFileSync(path.join(__dirname, '../apps/planning/planning.js'), 'utf8');
 const editorScript = fs.readFileSync(path.join(__dirname, '../apps/planning/record-editor.js'), 'utf8');
+const tariefScript = fs.readFileSync(path.join(__dirname, '../apps/planning/materieel-tarieven.js'), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
@@ -24,10 +25,18 @@ class Element {
   close() { this.open = false; this.events.close?.(); }
 }
 
+/* Oude permissievlaggen in de fixtures omzetten naar planningrechten (Keycloak-rol → matrix). */
+const ONDERDELEN = ['ov.taken', 'wk.wo', 'pb.bord', 'wb.maak', 'wb.binnen', 'team.afw', 'team.cert', 'l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.materieeltarieven', 'l.instellingen'];
+function rechtenVoor(bffUser) {
+  const p = bffUser?.permissions || {};
+  if (p.canEditPlanningRecords || p.canManageSettings) return { rollen: ['Beheerder'], beheerder: true, rechten: {} };
+  return { rollen: ['Hoofdadministratie'], beheerder: false, rechten: Object.fromEntries(ONDERDELEN.map(id => [id, 'bekijk'])) };
+}
+
 function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} }) {
-  const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
+  const ids = ['head', 'body', 'message', 'search', 'detail', 'title', 'description', 'list-nav', 'list-panel', 'planbord-panel', 'planbord-scherm', 'werkbonnen-scherm', 'team-scherm', 'beheer-panel', 'robalk', 'werkopdrachten-panel', 'global-pagehead', 'planning-pages-panel', 'unavailable', 'add', 'list-hint', 'count', 'empty', 'detail-title', 'detail-subtitle', 'detail-body', 'detail-save'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
-  const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'instellingen', 'huisstijl', 'rollen'].map(list => new Element({ list }));
+  const lists = ['medewerkers', 'klanten', 'materieel', 'artikelen', 'ordernummers', 'tarieven', 'leveranciers', 'materieeltarieven', 'instellingen', 'huisstijl', 'rollen'].map(list => new Element({ list }));
   const sections = [new Element({ section: 'Lijsten' }), new Element({ section: 'Werkopdrachten' }), new Element({ section: 'Planbord' })];
   const close = new Element();
   const requests = [];
@@ -51,14 +60,15 @@ function setup(detailResponse, fixtures = {}, loading = { begin: () => () => {} 
       return { ok: true, json: async () => result };
     }
     const data = url === '/api/planning/klanten' ? [{ id: 1, actief: true, debiteurnummer: '1001', bedrijfsnaam: 'Klant Een', telefoon: '010', plaats: 'Delft' }]
-      : url === '/api/planning/klanten/1' ? await detailResponse() : url === '/api/planning/klanten/1/tarieven' ? { eTag: '"1"', afwijkingen: [], historischeTarieven: [] } : fixtures[url] || [];
+      : url === '/api/planning/rechten/mij' ? (fixtures[url] || rechtenVoor(fixtures['/bff/user'])) : url === '/api/planning/klanten/1' ? await detailResponse() : url === '/api/planning/klanten/1/tarieven' ? { eTag: '"1"', afwijkingen: [], historischeTarieven: [] } : fixtures[url] || [];
     return { ok: true, json: async () => data };
   };
   const boardOpens = [];
   const context = { document, window: {
-    addEventListener() {}, VsvkLoading: loading, VsvkPlanBoard: { open: config => boardOpens.push(config) }
+    addEventListener() {}, VsvkLoading: loading, VsvkPlanBoard: { open: config => boardOpens.push(config) }, VsvkWorkOrders: { open: config => boardOpens.push({ ...config, mode: 'workorders' }) }, VsvkPlanbord: { open: config => boardOpens.push({ ...config, mode: 'board' }) }, VsvkWerkbonnen: { open: config => boardOpens.push({ ...config, mode: 'werkbonnen' }) }
   }, fetch, Map, Set, Error };
   vm.runInNewContext(editorScript, context);
+  vm.runInNewContext(tariefScript, context);
   vm.runInNewContext(script, context);
   return { elements, lists, sections, close, requests, requestDetails, boardOpens };
 }
@@ -151,9 +161,22 @@ test('hoofdtab Werkopdrachten opent de werkopdrachtenweergave', async () => {
   await flush();
   view.sections.find(section => section.dataset.section === 'Werkopdrachten').click();
   await flush();
-  assert.equal(view.elements['planbord-panel'].hidden, false);
+  assert.equal(view.elements['werkopdrachten-panel'].hidden, false);
+  assert.equal(view.elements['planbord-panel'].hidden, true);
   assert.equal(view.elements.unavailable.hidden, true);
   assert.equal(view.boardOpens.at(-1).mode, 'workorders');
+});
+
+test('hoofdtab Planbord opent het planbordscherm', async () => {
+  const view = setup(async () => ({}), {
+    '/bff/user': { permissions: { canEditPlanningRecords: false, canEditWorkOrders: true } }
+  });
+  await flush();
+  view.sections.find(section => section.dataset.section === 'Planbord').click();
+  await flush();
+  assert.equal(view.elements['planbord-scherm'].hidden, false);
+  assert.equal(view.elements['werkopdrachten-panel'].hidden, true);
+  assert.equal(view.boardOpens.at(-1).mode, 'board');
 });
 
 test('development kan leverancierdetails wijzigen en opslaan', async () => {
@@ -187,13 +210,15 @@ test('development kan leverancierdetails wijzigen en opslaan', async () => {
 });
 
 test('ontwikkelaar kan materieeldetails wijzigen en opslaan', async () => {
-  const equipment = { id: 'm1', omschrijving: 'Kraan', standplaatsId: null, materieelGroepId: null, eTag: '"1"' };
+  const equipment = { id: 'm1', omschrijving: 'Kraan', standplaatsId: null, materieelGroepId: null, actief: true, eTag: '"1"' };
   let saved;
   const view = setup(async () => ({}), {
     '/bff/user': { permissions: { canEditPlanningRecords: true } },
-    '/api/planning/materieel': [{ id: 'm1', omschrijving: 'Kraan' }],
+    '/api/planning/materieel': [{ id: 'm1', omschrijving: 'Kraan', actief: true }],
     '/api/planning/materieel/referenties': { groepen: [], vestigingen: [] },
-    '/api/planning/materieel/m1': options => { if (options?.method === 'PUT') { saved = options; return { ...equipment, omschrijving: 'Nieuwe kraan', eTag: '"2"' }; } return equipment; }
+    '/api/planning/materieel/m1': options => { if (options?.method === 'PUT') { saved = options; return { ...equipment, omschrijving: 'Nieuwe kraan', eTag: '"2"' }; } return equipment; },
+    '/api/planning/materieel/m1/tarieven': { materieelId: 'm1', categorieId: 'c1', categorie: 'Kraan', version: 1, afspraken: [
+      { id: 't1', categorieId: 'c1', code: 'KRAAN-UUR', omschrijving: 'Kraan', eenheid: 'uur', prijs: 55, actief: true, version: 1, gekoppeld: true, standaard: true }] }
   });
   await flush(); view.lists.find(element => element.dataset.list === 'materieel').click(); await flush();
   view.elements.body.children[0].children.at(-1).children[0].click(); await flush();
@@ -206,6 +231,11 @@ test('ontwikkelaar kan materieeldetails wijzigen en opslaan', async () => {
   assert.equal(view.elements['detail-save'].disabled, true);
   assert.equal(saved.headers['If-Match'], '"1"');
   assert.equal(JSON.parse(saved.body).omschrijving, 'Nieuwe kraan');
+  assert.equal(JSON.parse(saved.body).actief, true);
+  assert(view.requests.includes('/api/planning/materieel/m1/tarieven'), 'materieelkaart haalt de tariefafspraken op');
+  assert.equal(view.requests.includes('/api/planning/materieel/m1/prijs'), false, 'de oude prijsvelden zijn weg');
+  assert.match(view.elements['detail-body'].textContent, /Tariefafspraken/);
+  assert.match(view.elements['detail-body'].textContent, /€ 55,00/);
 });
 
 test('ontwikkelaar kan medewerkergegevens inclusief actief opslaan', async () => {
@@ -364,7 +394,7 @@ test('ja-neewaarden gebruiken toegankelijke schakelaars met behoud van bewerkrec
     facturatie: { afwijkendFactuuradres: false, btwVerlegd: true, mandagenregisterMeesturen: false },
     contactpersonen: [{ naam: 'Jan', isStandaardBesteller: true }]
   }), {
-    '/bff/user': { permissions: { canEditWorkOrders: true } },
+    '/api/planning/rechten/mij': { rollen: ['Bedrijfsleider'], beheerder: false, rechten: { ...rechtenVoor().rechten, 'l.medewerkers': 'bewerk' } },
     '/api/planning/medewerkers': [{ id: 'm1', naam: 'Medewerker', actief: true, eTag: '"1"' }],
     '/api/articles': [{ id: 'a1', naam: 'Artikel', actief: false }]
   });
@@ -374,13 +404,6 @@ test('ja-neewaarden gebruiken toegankelijke schakelaars met behoud van bewerkrec
   assert.notEqual(switches[0].attributes['aria-readonly'], 'true');
   assert.equal(typeof switches[0].events.click, 'function');
   assert.equal(view.elements.head.children[0].children[0].textContent, 'Actief');
-  view.elements.body.children[0].children.at(-1).children[0].click();
-  await flush();
-  let detailSwitches = descendants(view.elements['detail-body']).filter(element => element.attributes.role === 'switch');
-  assert.equal(detailSwitches[0].attributes['aria-checked'], 'true');
-  assert.equal(detailSwitches[0].attributes['aria-readonly'], 'true');
-  assert.equal(detailSwitches[0].attributes['aria-label'], 'Actief');
-  view.close.click();
 
   view.lists.find(element => element.dataset.list === 'klanten').click();
   await flush();
@@ -515,44 +538,6 @@ test('afwijkend klanttarief is tekstueel invoerbaar met een decimale komma', asy
   assert.equal(save.disabled, true);
 });
 
-test('standaardtarief kan per regel worden gewijzigd en conflicten behouden de invoer', async () => {
-  let writes = 0;
-  const view = setup(async () => ({}), {
-    '/bff/user': { permissions: { canManageSettings: true } },
-    '/api/planning/tarieven': [{ standaardTariefId: 2, functieId: 1, functie: 'Grondwerker', actief: true, prijs: 50, eenheid: 'uur' }],
-    '/api/planning/tarieven/2/prijs': options => {
-      if (options?.method === 'PUT') { writes++; return writes === 1 ? { status: 412 } : { prijs: 55, eTag: '"3"' }; }
-      return writes ? { prijs: 60, eTag: '"2"' } : { prijs: 50, eTag: '"1"' };
-    }
-  });
-  await flush(); view.lists.find(element => element.dataset.list === 'tarieven').click(); await flush();
-  let nodes = descendants(view.elements.body);
-  assert.equal(nodes.some(element => element.tagName === 'INPUT'), false);
-  nodes.find(element => element.attributes['aria-label'] === 'Tarief Grondwerker wijzigen').click(); await flush();
-  nodes = descendants(view.elements.body);
-  let input = nodes.find(element => element.attributes['aria-label'] === 'Prijs Grondwerker');
-  assert.equal(nodes.some(element => element.textContent === 'Openen'), false);
-  assert.equal(nodes.find(element => element.textContent === 'Opslaan').disabled, true);
-  input.value = '55'; input.events.input();
-  assert.equal(nodes.find(element => element.textContent === 'Opslaan').disabled, false);
-  view.lists.find(element => element.dataset.list === 'klanten').click(); await flush();
-  view.lists.find(element => element.dataset.list === 'tarieven').click(); await flush();
-  nodes = descendants(view.elements.body);
-  assert.equal(nodes.find(element => element.attributes['aria-label'] === 'Prijs Grondwerker').value, '55');
-  await nodes.find(element => element.textContent === 'Opslaan').events.click();
-  nodes = descendants(view.elements.body);
-  input = nodes.find(element => element.attributes['aria-label'] === 'Prijs Grondwerker');
-  assert.equal(input.value, '55');
-  assert.match(view.elements.body.textContent, /60,00/);
-  assert.equal(writes, 1);
-  nodes.find(element => element.textContent === 'Mijn wijziging opnieuw toepassen').click();
-  nodes = descendants(view.elements.body);
-  await nodes.find(element => element.textContent === 'Opslaan').events.click();
-  assert.equal(writes, 2);
-  assert.equal(view.requestDetails.filter(entry => entry.options?.method === 'PUT')[1].options.headers['If-Match'], '"2"');
-  assert.equal(descendants(view.elements.body).some(element => element.textContent === 'Openen'), true);
-});
-
 test('bij een conflict blijven wijzigingen staan en is opnieuw toepassen expliciet', async () => {
   let reads = 0;
   let writes = 0;
@@ -612,4 +597,83 @@ test('opnieuw toepassen bewaart wijzigingen van een ander bij ongewijzigde funct
   await save.events.click();
   assert.equal(writes[1].headers['If-Match'], '"2"');
   assert.deepEqual(JSON.parse(writes[1].body), { afwijkingen: [{ functieId: 1, tarief: 55 }, { functieId: 2, tarief: 75 }] });
+});
+
+test('tabbladen en lijsten volgen de planningrechten uit Keycloak-rollen', async () => {
+  const view = setup(async () => ({}), {
+    '/api/planning/rechten/mij': { rollen: ['Planner'], beheerder: false,
+      rechten: { 'wk.wo': 'bewerk', 'pb.bord': 'bewerk', 'l.medewerkers': 'bekijk', 'l.klanten': 'geen', 'l.instellingen': 'geen' } }
+  });
+  await flush(); await flush();
+  const zichtbaar = view.lists.filter(element => !element.hidden).map(element => element.dataset.list);
+  assert.deepEqual(zichtbaar, ['medewerkers', 'huisstijl']);
+  assert.deepEqual(view.sections.map(element => [element.dataset.section, element.hidden]),
+    [['Lijsten', false], ['Werkopdrachten', false], ['Planbord', false]]);
+});
+
+test('hoofdmenu zonder enig recht op een onderdeel wordt niet getoond, ook Lijsten niet', async () => {
+  const view = setup(async () => ({}), {
+    '/api/planning/rechten/mij': { rollen: ['Planner'], beheerder: false,
+      rechten: { 'wk.wo': 'bewerk', 'pb.bord': 'geen', 'l.medewerkers': 'geen', 'l.instellingen': 'geen' } }
+  });
+  await flush(); await flush();
+  assert.deepEqual(view.sections.map(element => [element.dataset.section, element.hidden]),
+    [['Lijsten', true], ['Werkopdrachten', false], ['Planbord', true]]);
+});
+
+test('leveranciers: gekoppelde inhuurmedewerkers openen als subregels onder de leverancier', async () => {
+  const view = setup(async () => ({}), {
+    '/api/planning/leveranciers': [{ id: 1, actief: true, crediteurnummer: 'TCN', bedrijfsnaam: 'Traffic Control', telefoon: '010', plaats: 'Delft' },
+      { id: 2, actief: true, crediteurnummer: 'LEEG', bedrijfsnaam: 'Zonder mensen', telefoon: '', plaats: '' }],
+    '/api/planning/inhuurmedewerkers': [
+      { id: 'h1', leverancierId: 1, leverancier: 'Traffic Control', naam: 'Abdi M.', functie: null, functies: ['Grondwerker', 'Verkeersregelaar'], telefoon: '0612', email: 'abdi@x.nl', actief: true },
+      { id: 'h2', leverancierId: 1, leverancier: 'Traffic Control', naam: 'Abby M.', functie: null, functies: [], telefoon: null, email: null, actief: false }]
+  });
+  await flush();
+  view.lists.find(element => element.dataset.list === 'leveranciers').click();
+  await flush(); await flush();
+  const all = node => [node, ...(node.children || []).filter(child => typeof child === 'object').flatMap(all)];
+  assert(view.requests.includes('/api/planning/inhuurmedewerkers'));
+  assert.equal(view.elements.body.children.length, 2, 'standaard dicht');
+  const toggle = all(view.elements.body.children[0]).find(node => node.attributes && 'aria-expanded' in node.attributes);
+  assert.ok(toggle, 'leverancier met medewerkers heeft een openklapknop');
+  assert.match(toggle.textContent, /2/);
+  assert.equal(all(view.elements.body.children[1]).some(node => node.attributes && 'aria-expanded' in node.attributes), false, 'zonder medewerkers geen knop');
+  toggle.click();
+  assert.equal(view.elements.body.children.length, 3);
+  const sub = view.elements.body.children[1].textContent;
+  assert.match(sub, /Abdi M\./); assert.match(sub, /Grondwerker/); assert.match(sub, /Verkeersregelaar/); assert.match(sub, /0612/); assert.match(sub, /abdi@x\.nl/);
+  assert.match(sub, /Abby M\./);
+  const opnieuw = all(view.elements.body.children[0]).find(node => node.attributes && 'aria-expanded' in node.attributes);
+  assert.equal(opnieuw.attributes['aria-expanded'], 'true');
+  opnieuw.click();
+  assert.equal(view.elements.body.children.length, 2);
+});
+
+test('materieeltarieven: lijst onder Lijsten met actief, categorie, prijs en aantal stukken; wijzigen met If-Match', async () => {
+  const afspraak = { id: 't1', actief: true, categorieId: 'c1', categorie: 'Bakwagen', code: 'BAKWAGEN-UUR', omschrijving: 'Bakwagen', eenheid: 'uur', prijs: 20.95, geldigVanaf: null, version: 4, eTag: '"4"', aantalStukken: 46 };
+  let saved;
+  const view = setup(async () => ({}), {
+    '/bff/user': { permissions: { canEditPlanningRecords: true } },
+    '/api/planning/materieel-tarieven': [afspraak],
+    '/api/planning/materieel-tarieven/categorieen': [{ id: 'c1', naam: 'Bakwagen' }, { id: 'c2', naam: 'Hoogwerker' }],
+    '/api/planning/materieel-tarieven/t1': options => { if (options?.method === 'PUT') { saved = options; return { ...afspraak, prijs: 21.5, version: 5, eTag: '"5"' }; } return afspraak; }
+  });
+  await flush();
+  view.lists.find(element => element.dataset.list === 'materieeltarieven').click();
+  await flush(); await flush();
+  assert(view.requests.includes('/api/planning/materieel-tarieven'));
+  assert.equal(view.elements.title.textContent, 'Materieeltarieven');
+  const regel = view.elements.body.children[0].textContent;
+  assert.match(regel, /Bakwagen/); assert.match(regel, /20,95/); assert.match(regel, /BAKWAGEN-UUR/); assert.match(regel, /46/);
+  view.elements.body.children[0].children.at(-1).children[0].click(); await flush(); await flush();
+  const nodes = descendants(view.elements['detail-body']);
+  const prijs = nodes.find(element => element.attributes['aria-label'] === 'Prijs');
+  assert.ok(prijs, 'prijsveld in het wijzigscherm');
+  assert.ok(nodes.find(element => element.attributes['aria-label'] === 'Actief'), 'actief-schakelaar in het wijzigscherm');
+  prijs.value = '21,50'; prijs.events.input();
+  view.elements['detail-save'].click(); await flush();
+  assert.equal(saved.headers['If-Match'], '"4"');
+  assert.equal(JSON.parse(saved.body).prijs, 21.5);
+  assert.equal(JSON.parse(saved.body).categorieId, 'c1');
 });

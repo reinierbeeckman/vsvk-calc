@@ -58,6 +58,19 @@ public sealed class KeycloakAccessTokenClaimsTests
   }
 
   [Fact]
+  public void TeamPermissions_match_the_approved_role_matrix()
+  {
+    var permissions = KeycloakAccessTokenClaims.GetPermissions(
+      ["default-roles-vsvk", "planning"], false);
+
+    Assert.True(permissions.CanEditTeamAfwezigheid);
+    Assert.True(permissions.CanViewTeamAfwezigheid);
+    Assert.True(permissions.CanViewTeamCertificaten);
+    Assert.False(permissions.CanEditTeamCertificaten);
+    Assert.False(permissions.CanViewTeamLoon);
+  }
+
+  [Fact]
   public void HasApplicationAccess_returns_true_when_default_realm_role_is_present()
   {
     var token = CreateToken("""{"realm_access":{"roles":["default-roles-vsvk","development"]}}""");

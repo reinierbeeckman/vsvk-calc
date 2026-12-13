@@ -4,7 +4,10 @@ using Microsoft.IdentityModel.Tokens;
 namespace Vsvk.Bff.Auth;
 
 public sealed record UserPermissions(
-  bool CanManageSettings, bool CanViewSensitiveData, bool CanEditPlanningRecords, bool CanEditWorkOrders);
+  bool CanManageSettings, bool CanViewSensitiveData, bool CanEditPlanningRecords, bool CanEditWorkOrders,
+  bool CanViewTeamAfwezigheid, bool CanEditTeamAfwezigheid,
+  bool CanViewTeamCertificaten, bool CanEditTeamCertificaten,
+  bool CanViewTeamLoon, bool CanEditTeamLoon);
 
 public static class KeycloakAccessTokenClaims
 {
@@ -59,9 +62,19 @@ public static class KeycloakAccessTokenClaims
     var hasAccess = roles.Contains(ApplicationAccessRole, StringComparer.Ordinal);
     var management = hasAccess && (roles.Contains("directie", StringComparer.Ordinal)
       || (isDevelopment && roles.Contains("development", StringComparer.Ordinal)));
+    var directie = hasAccess && roles.Contains("directie", StringComparer.Ordinal);
+    var planning = hasAccess && roles.Contains("planning", StringComparer.Ordinal);
+    var operationeel = hasAccess && roles.Contains("operationeel", StringComparer.Ordinal);
+    var finance = hasAccess && roles.Contains("finance", StringComparer.Ordinal);
     return new UserPermissions(management,
       management || (hasAccess && roles.Contains("finance", StringComparer.Ordinal)),
       hasAccess && isDevelopment && roles.Contains("development", StringComparer.Ordinal),
-      hasAccess && roles.Contains("planning", StringComparer.Ordinal));
+      hasAccess && roles.Contains("planning", StringComparer.Ordinal),
+      directie || planning || operationeel,
+      directie || planning,
+      directie || planning || operationeel,
+      directie,
+      directie || finance,
+      directie || finance);
   }
 }

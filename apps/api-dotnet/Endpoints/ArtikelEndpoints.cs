@@ -92,7 +92,7 @@ public static class ArtikelEndpoints
       .Produces<ArtikelDto>(StatusCodes.Status201Created)
       .Produces<string>(StatusCodes.Status400BadRequest)
       .Produces<string>(StatusCodes.Status409Conflict)
-      .RequireAuthorization("directie");
+      .RequireAuthorization("artikelen-muteer");
 
     app.MapPut("/api/articles/{id:guid}", async Task<IResult> (HttpContext context, Guid id, ArtikelRequest request, ArtikelRepository repository, CancellationToken cancellationToken) =>
       {
@@ -143,7 +143,7 @@ public static class ArtikelEndpoints
       .Produces<string>(StatusCodes.Status409Conflict)
       .Produces(StatusCodes.Status412PreconditionFailed)
       .Produces(StatusCodes.Status428PreconditionRequired)
-      .RequireAuthorization("directie");
+      .RequireAuthorization("artikelen-muteer");
 
     app.MapDelete("/api/articles/{id:guid}", async Task<IResult> (HttpContext context, Guid id, ArtikelRepository repository, CancellationToken cancellationToken) =>
       {
@@ -175,7 +175,7 @@ public static class ArtikelEndpoints
       .Produces(StatusCodes.Status400BadRequest)
       .Produces(StatusCodes.Status412PreconditionFailed)
       .Produces(StatusCodes.Status428PreconditionRequired)
-      .RequireAuthorization("directie");
+      .RequireAuthorization("artikelen-muteer");
 
     return app;
   }

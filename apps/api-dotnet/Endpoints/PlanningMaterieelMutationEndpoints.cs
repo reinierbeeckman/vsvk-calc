@@ -16,8 +16,8 @@ public static class PlanningMaterieelMutationEndpoints
   {
     var group = app.MapGroup("/api/planning/materieel")
       .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-        app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled")
-        && context.User.IsInRole(VsvkRoles.Development) && VsvkRoles.IsApplicationUser(context.User)));
+        VsvkRoles.CanEditPlanningRecords(context.User, "l.materieel",
+          app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DevelopmentAccess:Enabled"))));
 
     group.MapGet("/referenties", async (IPlanningMaterieelMutationRepository repository, HttpContext context, CancellationToken ct) =>
     {

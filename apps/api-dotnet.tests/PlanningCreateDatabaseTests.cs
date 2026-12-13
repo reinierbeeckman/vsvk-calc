@@ -54,6 +54,7 @@ public sealed class PlanningCreateDatabaseTests
       {
         auth.AddPolicy(VsvkRoles.Default, policy => policy.RequireAssertion(c => VsvkRoles.IsApplicationUser(c.User)));
         auth.AddPolicy("directie", policy => policy.RequireRole(VsvkRoles.Directie));
+        auth.AddPolicy("artikelen-muteer", policy => policy.RequireRole(VsvkRoles.Directie));
       });
       await using var app = builder.Build();
       app.UseAuthentication(); app.UseAuthorization(); app.MapArtikelEndpoints();

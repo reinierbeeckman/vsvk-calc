@@ -129,4 +129,30 @@ public sealed class VsvkRolesTests
     Assert.True(VsvkRoles.HasRequiredVestigingScope(user));
     Assert.Equal("VSVK Pijnacker BV", VsvkRoles.GetVestiging(user));
   }
+
+  [Theory]
+  [InlineData("directie", TeamPermission.Afwezigheid, TeamAccess.Edit)]
+  [InlineData("directie", TeamPermission.Certificaten, TeamAccess.Edit)]
+  [InlineData("directie", TeamPermission.Loon, TeamAccess.Edit)]
+  [InlineData("planning", TeamPermission.Afwezigheid, TeamAccess.Edit)]
+  [InlineData("planning", TeamPermission.Certificaten, TeamAccess.View)]
+  [InlineData("planning", TeamPermission.Loon, TeamAccess.None)]
+  [InlineData("finance", TeamPermission.Loon, TeamAccess.Edit)]
+  [InlineData("operationeel", TeamPermission.Afwezigheid, TeamAccess.View)]
+  [InlineData("operationeel", TeamPermission.Certificaten, TeamAccess.View)]
+  [InlineData("development", TeamPermission.Afwezigheid, TeamAccess.None)]
+  public void TeamPermissionsFollowTheApprovedRoleMatrix(
+    string role, TeamPermission permission, TeamAccess expected)
+  {
+    var user = CreateUser(VsvkRoles.Default, role);
+
+    Assert.Equal(expected, VsvkRoles.GetTeamAccess(user, permission));
+  }
+
+  [Fact]
+  public void TeamPermissionsRequireApplicationAccess()
+  {
+    Assert.Equal(TeamAccess.None, VsvkRoles.GetTeamAccess(
+      CreateUser("directie"), TeamPermission.Afwezigheid));
+  }
 }

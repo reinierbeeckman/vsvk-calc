@@ -1,6 +1,6 @@
-header.top{--head:#fff;--head-ink:#1a1a1a;--head-muted:#5b5b5b;--header-line:#dbd7cd;--brand-orange:#ff4e02;--logo-ink:#1a1a1a;--f-body:Interstate,"Overpass",Arial,sans-serif;--f-display:"Arial Black","Archivo Black",Arial,sans-serif;--f-mono:Interstate,"Overpass",Arial,sans-serif;position:sticky;top:env(safe-area-inset-top,0px);z-index:8;background:var(--head);color:var(--head-ink);border-bottom:1px solid var(--header-line)}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--logo-ink:#fff}}
-:root[data-theme="dark"] header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--logo-ink:#fff}
+header.top{--head:#fff;--head-ink:#1a1a1a;--head-muted:#5b5b5b;--header-line:#dbd7cd;--head-hover:#edebe6;--brand-orange:#ff4e02;--logo-ink:#1a1a1a;--f-body:Interstate,"Overpass",Arial,sans-serif;--f-display:"Arial Black","Archivo Black",Arial,sans-serif;--f-mono:Interstate,"Overpass",Arial,sans-serif;position:sticky;top:env(safe-area-inset-top,0px);z-index:8;background:var(--head);color:var(--head-ink);border-bottom:1px solid var(--header-line)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--head-hover:#2a2825;--logo-ink:#fff}}
+:root[data-theme="dark"] header.top{--head:#1a1a1a;--head-ink:#fff;--head-muted:#a8a6a1;--header-line:#34322e;--head-hover:#2a2825;--logo-ink:#fff}
 .wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1500px;margin:0 auto}
 :root{--list-row-hover:#ffe3d6}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--list-row-hover:#50301f}}
@@ -22,9 +22,11 @@ header.top .brand{display:flex;align-items:center;gap:16px}
 header.top .logo-svg{display:block;height:30px;width:auto;max-width:100%}
 header.top .brand span{font:700 12px/1.2 var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--head-muted);border-left:1px solid var(--header-line);padding-left:16px}
 header.top .app-switcher{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-header.top .app-switcher a{font:700 12px var(--f-body);color:var(--head-ink);text-decoration:none;padding:7px 10px;border:1px solid var(--header-line);white-space:nowrap}
-header.top .app-switcher a[aria-current="page"]{border-bottom:3px solid var(--brand-orange)}
-header.top .app-switcher a:hover,header.top .app-switcher a:focus-visible{outline:2px solid var(--brand-orange);outline-offset:1px}
+header.top .app-switcher a{display:inline-flex;align-items:center;font:400 13px var(--f-display);text-transform:uppercase;letter-spacing:.03em;color:var(--head-muted);text-decoration:none;padding:8px 12px;background:var(--head);border:1px solid var(--header-line);box-shadow:0 1px 2px rgba(0,0,0,.07);white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s,color .12s}
+header.top .app-switcher a[hidden]{display:none}
+header.top .app-switcher a:hover{background:var(--head-hover);border-color:var(--head-muted);color:var(--head-ink)}
+header.top .app-switcher a:active,header.top .app-switcher a[aria-current="page"]{background:rgba(255,78,2,.08);color:var(--head-ink);border-color:var(--brand-orange);box-shadow:inset 0 -3px 0 var(--brand-orange)}
+header.top .app-switcher a:focus-visible{outline:2px solid var(--brand-orange);outline-offset:1px}
 header.top .totals{display:flex;gap:24px;margin-left:auto;flex-wrap:wrap}
 header.top .totals div{display:flex;flex-direction:column}
 header.top .totals small{font:600 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.08em;color:var(--head-muted)}
@@ -36,10 +38,72 @@ header.top .account-meta{display:grid;gap:1px;max-width:220px;min-width:0}
 header.top .account-name{font-weight:700;overflow-wrap:anywhere}
 header.top .account-roles{color:var(--head-muted);font-size:11px;line-height:1.2;overflow-wrap:anywhere}
 header.top .account-logout-form{margin:0}
+header.top .account-acties{display:grid;grid-template-columns:max-content;gap:4px;justify-items:stretch}
+header.top .account-logout{width:100%}
+header.top .account-breed{font:700 11px var(--f-body);letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border:2px solid var(--head-ink);background:transparent;color:var(--head-ink);cursor:pointer;white-space:nowrap}
+header.top .account-breed:hover{background:var(--head-ink);color:var(--head)}
+/* vaste breedte: het langste woord ("Standaard") houdt onzichtbaar zijn plek, zodat de knoppen niet verspringen */
+header.top .account-breed{display:inline-grid}
+header.top .account-breed>span{grid-area:1/1;text-align:center}
+header.top .account-breed>.maat{visibility:hidden}
+/* breedvullende weergave (knop onder Uitloggen) */
+html.vsvk-breed .wrap{max-width:none}
 header.top .account-logout{font:700 11px var(--f-body);letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border:2px solid var(--head-ink);background:transparent;color:var(--head-ink);cursor:pointer}
 header.top .account-logout:hover{background:var(--head-ink);color:var(--head)}
 header.top nav.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 header.top nav.tabs button{font:400 12.5px var(--f-display);letter-spacing:.04em;text-transform:uppercase;background:none;border:0;color:var(--head-muted);padding:10px 12px 11px;border-bottom:4px solid transparent;margin-bottom:-1px;cursor:pointer;white-space:nowrap}
 header.top nav.tabs button[aria-selected="true"]{color:var(--head-ink);border-bottom-color:var(--brand-orange)}
 header.top nav.tabs button:hover{color:var(--head-ink)}
+header.top nav.tabs .cnt{font:600 11px var(--f-mono);background:var(--brand-orange);color:#fff;padding:0 5px;margin-left:6px;vertical-align:1px}
+header.top nav.tabs .cnt[hidden]{display:none}
 @media(max-width:640px){header.top .account,header.top.no-totals .account{order:3;flex-basis:100%;justify-content:flex-end;margin-left:0;padding:10px 0 0;border-left:0;border-top:1px solid var(--header-line)}header.top .account-meta{margin-right:auto}header.top .totals{margin-left:0}header.top .brand span{display:none}}
+/* Vestigingkeuze onder Uitloggen/Breed: begint ter hoogte van de rollen en loopt tot het einde van de knop Breed */
+header.top .account{display:grid;grid-template-columns:minmax(0,auto) max-content;justify-content:start;column-gap:12px;row-gap:6px;align-items:center}
+header.top .account-vest{grid-column:1/-1;display:block;margin:0;min-width:0;contain:inline-size}
+header.top .account-vest[hidden]{display:none}
+header.top .account-vest select{width:100%;font:700 11px var(--f-body);letter-spacing:.04em;text-transform:uppercase;padding:5px 8px;border:2px solid var(--head-ink);background-color:transparent;color:var(--head-ink);cursor:pointer}
+header.top .account-vest select option{color:#1a1a1a;background:#fff;text-transform:none}
+header.top .account-vest .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* Andere vestiging dan de eigen gekozen: oranje kader om de hele site en een oranje keuzelijst */
+html.vsvk-andere-vest header.top .account-vest select{border-color:var(--brand-orange,#ff4e02);background-color:var(--brand-orange,#ff4e02);color:#fff}
+html.vsvk-andere-vest::after{content:"";position:fixed;inset:0;border:4px solid var(--brand-orange,#ff4e02);pointer-events:none;z-index:2147483000}
+/* Accountblok, optie B: naam en rollen met rechts twee pictogramknoppen; onder een dunne lijn de vestiging */
+header.top .account{grid-template-columns:minmax(0,1fr) max-content;row-gap:8px;column-gap:14px}
+header.top .account-acties{display:flex;gap:6px;align-items:center}
+header.top .account-breed,header.top .account-vol,header.top .account-logout{width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--head-ink);background:transparent;color:var(--head-ink);cursor:pointer}
+header.top .account-breed svg,header.top .account-vol svg,header.top .account-logout svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+header.top .account-breed:hover,header.top .account-vol:hover,header.top .account-logout:hover,header.top .account-breed[aria-pressed="true"],header.top .account-vol[aria-pressed="true"]{background:var(--head-ink);color:var(--head)}
+header.top .account-breed .sr,header.top .account-vol .sr,header.top .account-vest .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+header.top .account-vest{border-top:1px solid var(--header-line);padding-top:6px}
+header.top .account-vest-lbl{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--head-muted);margin-bottom:1px}
+header.top .account-vest select{border:0;border-bottom:2px solid var(--head-ink);padding:3px 22px 3px 0;background-color:transparent;font:700 12px var(--f-body);letter-spacing:.03em;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 9px) 52%,calc(100% - 4px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+html.vsvk-andere-vest header.top .account-vest select{border:0;border-bottom:2px solid var(--brand-orange,#ff4e02);background-color:var(--brand-orange,#ff4e02);color:#fff;padding-left:6px}
+/* zonder label "Vestiging": de keuzelijst direct onder de lijn */
+header.top .account{row-gap:4px}
+header.top .account-vest{padding-top:4px}
+/* Deploystatus onder de vestiging (stijl "scanner"): 5 px hoog, even breed als de keuzelijst */
+header.top .deploy-balk{grid-column:1/-1;position:relative;display:block;width:100%;padding:4px 0;margin:0;border:0;background:none;cursor:default;font:inherit}
+header.top .deploy-balk[hidden]{display:none}
+header.top .deploy-balk.ok{cursor:pointer}
+header.top .deploy-balk .rail{position:relative;display:block;height:5px;overflow:hidden;background:#ffd9c7;box-shadow:0 0 7px rgba(255,78,2,.5)}
+header.top .deploy-balk .spot,header.top .deploy-balk .vul{position:absolute;top:0;bottom:0}
+header.top .deploy-balk .spot{width:12%;background:linear-gradient(90deg,transparent,rgba(255,78,2,.6) 40%,#ff4e02 70%,#fff 92%,#fff);animation:dpl-heen 1.1s linear infinite alternate}
+header.top .deploy-balk .vul{left:0;width:0;opacity:0}
+header.top .deploy-balk .vul::after{content:"";position:absolute;right:0;top:0;bottom:0;width:10px;background:linear-gradient(90deg,transparent,#fff)}
+header.top .deploy-balk.ok .vul{background:#1f9a46}
+header.top .deploy-balk.err .vul{background:#d32f2f}
+header.top .deploy-balk.ok .spot,header.top .deploy-balk.err .spot{animation:dpl-heen 1.1s linear infinite alternate,dpl-uit .4s linear forwards}
+header.top .deploy-balk.ok .vul,header.top .deploy-balk.err .vul{animation:dpl-veeg 1.8s .3s linear forwards}
+header.top .deploy-balk.ok .vul::after,header.top .deploy-balk.err .vul::after{animation:dpl-kop 2.1s linear forwards}
+header.top .deploy-balk.ok .rail{animation:dpl-ok 2.1s linear forwards}
+header.top .deploy-balk.err .rail{animation:dpl-err 2.1s linear forwards}
+@keyframes dpl-heen{from{left:-6%}to{left:94%}}
+@keyframes dpl-uit{to{opacity:0}}
+@keyframes dpl-veeg{0%{width:0;opacity:1;filter:none}80%{width:100%;filter:none}88%{filter:brightness(1.8)}100%{width:100%;opacity:1;filter:none}}
+@keyframes dpl-kop{0%,80%{opacity:1}100%{opacity:0}}
+@keyframes dpl-ok{0%,15%{background:#ffd9c7;box-shadow:0 0 7px rgba(255,78,2,.5)}100%{background:#cdebd6;box-shadow:0 0 8px rgba(31,154,70,.6)}}
+@keyframes dpl-err{0%,15%{background:#ffd9c7;box-shadow:0 0 7px rgba(255,78,2,.5)}100%{background:#f6cccc;box-shadow:0 0 8px rgba(211,47,47,.6)}}
+header.top .deploy-tip{display:none;position:absolute;right:0;top:calc(100% + 4px);z-index:20;white-space:nowrap;font:600 11.5px var(--f-body);padding:5px 9px;background:var(--head-ink);color:var(--head);box-shadow:0 4px 12px rgba(0,0,0,.18)}
+header.top .deploy-balk:hover .deploy-tip,header.top .deploy-balk:focus-visible .deploy-tip{display:block}
+@media(prefers-reduced-motion:reduce){header.top .deploy-balk .rail,header.top .deploy-balk .spot,header.top .deploy-balk .vul,header.top .deploy-balk .vul::after{animation:none!important}header.top .deploy-balk.upd .rail{background:#ff4e02}header.top .deploy-balk .spot{display:none}header.top .deploy-balk.ok .vul,header.top .deploy-balk.err .vul{opacity:1;width:100%}header.top .deploy-balk .vul::after{display:none}}
+header.top .account-vol[hidden]{display:none}

@@ -97,6 +97,29 @@ public sealed class PlanningTariffDetailTests
     Assert.Equal(57.25m, latest.Prijs);
   }
 
+  [Fact]
+  public async Task Code_is_saved_validated_and_must_be_unique()
+  {
+    await using var app = await Start("Development", true);
+    using var client = Client(app, "development,default-roles-vsvk");
+    async Task<HttpResponseMessage> Put(string etag, string? code)
+    {
+      using var request = new HttpRequestMessage(HttpMethod.Put, "/api/planning/tarieven/1/detail")
+      {
+        Content = JsonContent.Create(new { functie = "Grondwerker", actief = true, prijs = 50m, eenheid = "uur", geldigVanaf = "2026-01-01", code })
+      };
+      request.Headers.TryAddWithoutValidation("If-Match", etag);
+      return await client.SendAsync(request);
+    }
+    Assert.Equal(HttpStatusCode.BadRequest, (await Put("\"1\"", new string('X', 21))).StatusCode);
+    Assert.Equal(HttpStatusCode.Conflict, (await Put("\"1\"", "BEZET")).StatusCode);
+    var saved = await Put("\"1\"", "  GW1  ");
+    Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    Assert.Equal("GW1", (await saved.Content.ReadFromJsonAsync<PlanningTariffDetailDto>())!.Code);
+    var cleared = await Put("\"2\"", "");
+    Assert.Null((await cleared.Content.ReadFromJsonAsync<PlanningTariffDetailDto>())!.Code);
+  }
+
   private static async Task<WebApplication> Start(string environment, bool enabled)
   {
     var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = environment });
@@ -128,7 +151,9 @@ public sealed class PlanningTariffDetailTests
     public Task<PlanningTariffDetailDto?> SaveAsync(int id, long version, PlanningTariffDetailRequest request, CancellationToken ct)
     {
       if (id != 1 || item.Version != version) return Task.FromResult<PlanningTariffDetailDto?>(null);
-      item = item with { Functie = request.Functie!.Trim(), Actief = request.Actief!.Value, Prijs = request.Prijs!.Value, Eenheid = request.Eenheid!.Trim(), GeldigVanaf = request.GeldigVanaf!.Value, Version = item.Version + 1 };
+      if (PlanningTariffDetailService.NormaliseerCode(request.Code) == "BEZET") throw new PlanningFunctieCodeInGebruikException("BEZET");
+      item = item with { Functie = request.Functie!.Trim(), Actief = request.Actief!.Value, Prijs = request.Prijs!.Value, Eenheid = request.Eenheid!.Trim(), GeldigVanaf = request.GeldigVanaf!.Value, Version = item.Version + 1,
+        Code = PlanningTariffDetailService.NormaliseerCode(request.Code) };
       return Task.FromResult<PlanningTariffDetailDto?>(item);
     }
   }

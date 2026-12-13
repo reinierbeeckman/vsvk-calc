@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Vsvk.Api.DTOs;
 
 namespace Vsvk.Api.Db;
@@ -7,21 +7,24 @@ public sealed class PlanningBoardRepository(
   VsvkDbContext context, PlanningWorkOrderNumberAllocator numberAllocator)
 {
   public async Task<List<PlanningBoardWorkOrderDto>> ListAsync(
-    DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    DateOnly from, DateOnly to, CancellationToken cancellationToken, Guid? workOrderId = null)
   {
     var items = await context.Werkopdrachten.AsNoTracking()
       .Where(order => order.StartDatum <= to && order.EindDatum >= from)
-      .Where(order => !order.Geannuleerd && !order.Voorraad)
+      .Where(order => !workOrderId.HasValue || order.Id == workOrderId)
+      // Het planbord toont geen geannuleerde of werkvoorraad-opdrachten; één opdracht op id (werkbon, venster,
+      // bewerken) moet wél te openen zijn, anders geeft printen of de status van een bon een 404.
+      .Where(order => workOrderId.HasValue || (!order.Geannuleerd && !order.Voorraad))
       .OrderBy(order => order.StartDatum).ThenBy(order => order.Nummer)
       .Select(order => new PlanningBoardWorkOrderDto(
         order.Id, order.Nummer, order.KlantId, order.Klant.Bedrijfsnaam, order.Omschrijving,
         order.StartDatum, order.EindDatum, order.IsOptie, order.Kleur, "",
         order.Version,
-        order.Klussen.OrderBy(job => job.Sorteervolgorde).ThenBy(job => job.StartDatum)
+        order.Klussen.Where(job => !job.Verwijderd).OrderBy(job => job.Sorteervolgorde).ThenBy(job => job.StartDatum)
           .Select(job => new PlanningBoardJobDto(
             job.Id, job.Omschrijving, job.StartDatum, job.EindDatum, job.BenodigdeMedewerkers,
             job.StartTijd, job.EindTijd, job.Sorteervolgorde,
-            job.Inzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
+            job.Inzetten.Where(assignment => assignment.Actief && assignment.Datum >= from && assignment.Datum <= to)
               .OrderBy(assignment => assignment.Datum)
               .Select(assignment => new PlanningBoardAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MedewerkerId,
@@ -35,15 +38,23 @@ public sealed class PlanningBoardRepository(
                 assignment.Werkbon != null ? new PlanningBoardWorkSlipDto(
                   assignment.Werkbon.Id, assignment.Werkbon.Nummer, assignment.Werkbon.Status,
                   assignment.Werkbon.GewijzigdNaUitgifte, assignment.Werkbon.UitgereiktOp,
-                  assignment.Werkbon.BinnenOp) : null)).ToList(),
-            job.Behoeften.OrderBy(need => need.Id)
-              .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort)).ToList(),
+                  assignment.Werkbon.BinnenOp) : null, assignment.Behoefte)).ToList(),
+            job.Behoeften.OrderBy(need => need.Volgorde).ThenBy(need => need.Id)
+              .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId, need.MedewerkerId, need.InhuurmedewerkerId)).ToList(),
             job.Datum, job.ReisHeen, job.ReisTerug,
             job.MaterieelInzetten.Where(assignment => assignment.Datum >= from && assignment.Datum <= to)
-              .OrderBy(assignment => assignment.Datum)
+              .OrderBy(assignment => assignment.Datum).ThenBy(assignment => assignment.Sorteervolgorde)
               .Select(assignment => new PlanningBoardMaterialAssignmentDto(
                 assignment.Id, assignment.Datum, assignment.MaterieelId,
-                assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken)).ToList())).ToList(),
+                assignment.Materieel.Omschrijving ?? assignment.Materieel.Zoeknaam ?? assignment.Materieel.Kenteken,
+                assignment.MedewerkerId, assignment.Behoefte, assignment.InhuurmedewerkerId,
+                assignment.Materieel.Kenteken, assignment.Materieel.Zoeknaam)).ToList(),
+            // Materialen uit 'Wie en wat nodig' van de klus (voor werkbon en planbord); naam/eenheid uit het artikel als ze leeg zijn
+            job.Materialen.OrderBy(item => item.Omschrijving).Select(item => new PlanningKlusArticleDto(
+              item.Id, item.Aantal, item.ArtikelId,
+              item.Omschrijving ?? (item.Artikel != null ? item.Artikel.Naam : null),
+              item.Eenheid ?? (item.Artikel != null ? item.Artikel.Eenheid.Naam : null))).ToList(),
+            null, null)).ToList(),
         order.VestigingId, order.OptieTot, order.Soort, order.InternProjectnummer, order.BestellerId,
         order.BestellerNaam, order.BestellerTelefoon, order.BestellerEmail, order.OptieReden,
         order.WeekendOverslaan, order.VrijeDagen.Select(item => item.Datum).ToList(), order.Voorraad,
@@ -54,19 +65,78 @@ public sealed class PlanningBoardRepository(
         order.Ordernummers.OrderBy(item => item.Sorteervolgorde).Select(item => item.Nummer).ToList(),
         order.Klussen.Where(job => job.Sorteervolgorde == 0).SelectMany(job => job.Behoeften)
           .Where(need => need.Soort == "mens")
-          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens")).ToList(),
+          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null, need.MedewerkerId, need.InhuurmedewerkerId)).ToList(),
         order.Klussen.Where(job => job.Sorteervolgorde == 0).SelectMany(job => job.Behoeften)
           .Where(need => need.Soort == "materieel")
-          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel")).ToList(),
-        order.Materialen.Select(item => new PlanningWorkMaterialWriteDto(
-          item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid)).ToList()))
+          .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId, null, null)).ToList(),
+        order.Materialen.OrderBy(item => item.Sorteervolgorde).Select(item => new PlanningWorkMaterialWriteDto(
+          item.Aantal, item.ArtikelId, item.Omschrijving, item.Eenheid,
+          item.Artikel != null ? item.Artikel.Naam : null, item.Artikel != null ? item.Artikel.Eenheid.Naam : null,
+          item.Extra, item.KlusId)).ToList(), order.Achteraf))
       .ToListAsync(cancellationToken);
     return items.Select(WithStatus).ToList();
   }
 
-  public async Task<PlanningBoardWorkOrderDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-    (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken))
-      .FirstOrDefault(item => item.Id == id);
+  public async Task<PlanningBoardWorkOrderDto?> GetAsync(Guid id, CancellationToken cancellationToken)
+  {
+    var item = (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken, id)).FirstOrDefault(order => order.Id == id);
+    if (item is null || !item.Werkvoorraad || (item.Behoeften?.Count ?? 0) + (item.Materieel?.Count ?? 0) > 0) return item;
+    var behoeften = await VoorraadBehoeftenAsync([id], cancellationToken);
+    var lijst = behoeften.Where(need => need.WerkopdrachtId == id).ToList();
+    return item with
+    {
+      Behoeften = lijst.Where(need => need.Soort == "mens").Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
+      Materieel = lijst.Where(need => need.Soort == "materieel").Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId)).ToList()
+    };
+  }
+
+  /// <summary>Werkvoorraad (opdrachten zonder datum) met hun behoefte, voor de lade Voorraad op het planbord.</summary>
+  public async Task<List<PlanningStockOrderDto>> WerkvoorraadAsync(Guid? branchId, CancellationToken cancellationToken)
+  {
+    var orders = await context.Werkopdrachten.AsNoTracking()
+      .Where(order => order.Voorraad && !order.Geannuleerd && (branchId == null || order.VestigingId == branchId))
+      .OrderBy(order => order.UiterlijkKlaar == null).ThenBy(order => order.UiterlijkKlaar).ThenBy(order => order.Nummer)
+      .Select(order => new { order.Id, order.Nummer, Klant = order.Klant.Bedrijfsnaam, Kop = order.KorteWerkomschrijving ?? order.Omschrijving,
+        order.UiterlijkKlaar, order.GeschatteUren, order.Prioriteit, order.VestigingId, order.Werkadres, order.WerkPlaats, order.StartOpLocatie, order.Kleur })
+      .ToListAsync(cancellationToken);
+    var behoeften = await VoorraadBehoeftenAsync(orders.Select(order => order.Id).ToList(), cancellationToken);
+    return orders.Select(order => new PlanningStockOrderDto(order.Id, order.Nummer, order.Klant, order.Kop, order.UiterlijkKlaar, order.GeschatteUren,
+      order.Prioriteit, order.VestigingId, order.Werkadres, order.WerkPlaats, order.StartOpLocatie, order.Kleur,
+      behoeften.Where(need => need.WerkopdrachtId == order.Id).Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId,
+        need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId)).ToList())).ToList();
+  }
+
+  private Task<List<VoorraadBehoefte>> VoorraadBehoeftenAsync(List<Guid> ids, CancellationToken cancellationToken) =>
+    ids.Count == 0 ? Task.FromResult(new List<VoorraadBehoefte>()) : context.Database.SqlQuery<VoorraadBehoefte>($"""
+      select werkopdracht_id as "WerkopdrachtId", soort as "Soort", aantal as "Aantal", rol as "Rol", skill as "Skill",
+        materieel_id as "MaterieelId", materieel_groep_id as "MaterieelGroepId", materieel_categorie_id as "MaterieelCategorieId",
+        losse_verhuur as "LosseVerhuur", sorteervolgorde as "Sorteervolgorde"
+      from werkopdracht_behoeften where werkopdracht_id = any({ids.ToArray()}) order by sorteervolgorde
+      """).ToListAsync(cancellationToken);
+
+  /// <summary>Behoefte van een werkvoorraad-opdracht bewaren (vervangt de vorige); bij een opdracht met datum leeg.</summary>
+  private async Task SchrijfVoorraadBehoeftenAsync(Guid id, PlanningBoardWorkOrderWriteDto request, CancellationToken cancellationToken)
+  {
+    await context.Database.ExecuteSqlInterpolatedAsync($"delete from werkopdracht_behoeften where werkopdracht_id = {id}", cancellationToken);
+    if (!request.Werkvoorraad) return;
+    var volgorde = 0;
+    foreach (var need in (request.Behoeften ?? []).Where(need => need.Aantal > 0))
+      await context.Database.ExecuteSqlInterpolatedAsync($"""
+        insert into werkopdracht_behoeften (werkopdracht_id, soort, aantal, rol, skill, sorteervolgorde)
+        values ({id}, 'mens', {need.Aantal}, {need.Rol}, {need.Skill}, {volgorde++})
+        """, cancellationToken);
+    foreach (var need in (request.Materieel ?? []).Where(need => need.Aantal > 0))
+      await context.Database.ExecuteSqlInterpolatedAsync($"""
+        insert into werkopdracht_behoeften (werkopdracht_id, soort, aantal, rol, materieel_id, materieel_groep_id, materieel_categorie_id, losse_verhuur, sorteervolgorde)
+        values ({id}, 'materieel', {need.Aantal}, {need.Type}, {need.MaterieelId}, {need.MaterieelGroepId}, {need.MaterieelCategorieId}, {need.LosseVerhuur}, {volgorde++})
+        """, cancellationToken);
+  }
+
+  /// <summary>Namen van eigen medewerkers (gebruikers) op niet declarabel. Hun inhuurrij in loondienst met dezelfde naam
+  /// is dezelfde persoon en hoort dan ook niet op het planbord.</summary>
+  private IQueryable<string> NietDeclarabeleNamen() =>
+    context.UserInformation.Where(user => user.IsActive && !user.OpPlanbord && user.DisplayName != null)
+      .Select(user => user.DisplayName!.Trim().ToLower());
 
   public async Task<PlanningBoardReferencesDto> GetReferencesAsync(CancellationToken cancellationToken)
   {
@@ -78,10 +148,19 @@ public sealed class PlanningBoardRepository(
       .OrderBy(employee => employee.DisplayName)
       .Select(employee => new PlanningBoardLookupDto(employee.KeycloakSubject, employee.DisplayName ?? "Onbekende medewerker"))
       .ToListAsync(cancellationToken);
-    var subcontractors = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Actief)
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var nietDeclarabel = NietDeclarabeleNamen();
+    var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
+      .Where(item => !(item.ContractType == InhuurContract.Loondienst && nietDeclarabel.Contains(item.Naam.Trim().ToLower())))
       .OrderBy(item => item.Naam)
       .Select(item => new PlanningBoardSubcontractorLookupDto(
-        item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam))
+        item.Id, item.Naam, item.Functie, item.LeverancierId, item.Leverancier.Bedrijfsnaam,
+        item.Telefoon != null && item.Telefoon.Trim() != "" ? item.Telefoon : item.Leverancier.TelefoonAlgemeen,
+        !(item.Telefoon != null && item.Telefoon.Trim() != "") && item.Leverancier.TelefoonAlgemeen != null && item.Leverancier.TelefoonAlgemeen.Trim() != "",
+        context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList(),
+        item.ContractType, item.VestigingId))
       .ToListAsync(cancellationToken);
     var suppliers = await context.Leveranciers.AsNoTracking().Where(item => item.Aan)
       .OrderBy(item => item.Bedrijfsnaam)
@@ -92,11 +171,68 @@ public sealed class PlanningBoardRepository(
     return new(customers, employees, subcontractors, suppliers, branches);
   }
 
-  public Task<List<PlanningSubcontractorListDto>> ListSubcontractorsAsync(CancellationToken cancellationToken) =>
-    context.Inhuurmedewerkers.AsNoTracking().OrderBy(item => item.Naam)
+  public async Task<PlanningWorkOrderFormReferencesDto> GetFormReferencesAsync(
+    CancellationToken cancellationToken)
+  {
+    var customers = await context.Klanten.AsNoTracking().Where(item => item.Aan)
+      .OrderBy(item => item.Bedrijfsnaam)
+      .Select(item => new PlanningCustomerReferenceDto(
+        item.Id, item.Bedrijfsnaam, item.Debiteurnummer, item.Straat, item.Postcode, item.Plaats,
+        item.TelefoonAlgemeen, item.EmailAlgemeen,
+        item.Contactpersonen.OrderByDescending(contact => contact.IsStandaardBesteller)
+          .ThenBy(contact => contact.Naam).Select(contact => new PlanningBoardLookupContactDto(
+            contact.Id, contact.Naam, contact.Telefoon, contact.Email, contact.IsStandaardBesteller)).ToList(),
+        new List<PlanningBoardWorkOrderDto>()))
+      .ToListAsync(cancellationToken);
+    var branches = await context.Vestigingen.AsNoTracking().OrderBy(item => item.Naam)
+      .Select(item => new PlanningBoardLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
+    // Functies voor 'Wie & wat nodig' = de lijst Arbeid: actieve functies met een geldend standaardtarief
+    // (de tabel functies bevat ook competenties van inhuurmedewerkers zonder arbeidstarief).
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var functieRijen = await context.PlanningFuncties.AsNoTracking()
+      .Where(item => item.Aan && context.PlanningStandaardTarieven.Any(rate => rate.FunctieId == item.Id && rate.GeldigVanaf <= vandaag))
+      .OrderBy(item => item.Naam).Select(item => new { item.Naam, item.Code }).ToListAsync(cancellationToken);
+    var functions = functieRijen.Select(item => item.Naam).ToList();
+    // code van het type arbeid achter de omschrijving in Wie & wat nodig
+    var functieCodes = functieRijen.Where(item => !string.IsNullOrWhiteSpace(item.Code))
+      .GroupBy(item => item.Naam).ToDictionary(group => group.Key, group => group.First().Code!.Trim());
+    // "Types" in Wie & wat nodig zijn de materieelcategorieën (hoofdindeling), niet de materieelgroepen uit de import.
+    var equipmentTypes = await context.MaterieelCategorieen.AsNoTracking().OrderBy(item => item.Volgorde).ThenBy(item => item.Naam)
+      .Select(item => new PlanningMaterialLookupDto(item.Id, item.Naam)).ToListAsync(cancellationToken);
+    var equipment = await context.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
+      .OrderBy(item => item.Omschrijving)
+      .Select(item => new PlanningEquipmentLookupDto(
+        item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel", item.MaterieelGroepId, item.MaterieelCategorieId, item.StandplaatsId, item.Kenteken, item.Zoeknaam))
+      .ToListAsync(cancellationToken);
+    var articles = await context.Artikelen.AsNoTracking().Where(item => item.Actief)
+      .OrderBy(item => item.Naam).Select(item => new PlanningArticleLookupDto(
+        item.Id, item.Naam, item.Categorie.Naam, item.Eenheid.Naam)).ToListAsync(cancellationToken);
+    var employees = await context.UserInformation.AsNoTracking().Where(item => item.IsActive && item.OpPlanbord)
+      .OrderBy(item => item.DisplayName)
+      .Select(item => new PlanningWorkOrderEmployeeLookupDto(item.KeycloakSubject, item.DisplayName ?? "Onbekende medewerker", item.JobTitle))
+      .ToListAsync(cancellationToken);
+    var nietDeclarabel = NietDeclarabeleNamen();
+    // Specifiek maken: ook alle inzetbare inhuurmedewerkers (loondienst, zzp en extern)
+    var subcontractors = await context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => item.Actief && item.OpPlanbord && (item.UitDienstPer == null || item.UitDienstPer > vandaag))
+      .Where(item => !(item.ContractType == InhuurContract.Loondienst && nietDeclarabel.Contains(item.Naam.Trim().ToLower())))
+      .OrderBy(item => item.Naam)
+      .Select(item => new PlanningWorkOrderSubcontractorLookupDto(item.Id, item.Naam, item.Functie, item.Leverancier.Bedrijfsnaam, item.ContractType))
+      .ToListAsync(cancellationToken);
+    return new(customers, branches, functions, equipmentTypes, equipment, articles, employees, subcontractors, functieCodes);
+  }
+
+  /// <param name="vestigingId">Gekozen vestiging in de header; inhuur zonder vestiging blijft altijd zichtbaar.</param>
+  public Task<List<PlanningSubcontractorListDto>> ListSubcontractorsAsync(CancellationToken cancellationToken, Guid? vestigingId = null) =>
+    context.Inhuurmedewerkers.AsNoTracking()
+      .Where(item => vestigingId == null || item.VestigingId == null || item.VestigingId == vestigingId)
+      .OrderBy(item => item.Naam)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
-        item.Telefoon, item.Email, item.Actief, item.Version))
+        item.Telefoon, item.Email, item.Actief, item.Version,
+        context.InhuurmedewerkerFuncties.Where(link => link.InhuurmedewerkerId == item.Id)
+          .OrderBy(link => link.Functie.Naam).Select(link => link.Functie.Naam).ToList(), item.UitDienstPer, item.ContractType,
+        context.Vestigingen.Where(branch => branch.Id == item.VestigingId).Select(branch => branch.Naam).FirstOrDefault(), item.OpPlanbord))
       .ToListAsync(cancellationToken);
 
   public async Task<PlanningBoardSaveResult> CreateAsync(
@@ -141,7 +277,7 @@ public sealed class PlanningBoardRepository(
       InternProjectnummer = request.InternProjectnummer, BestellerId = request.BestellerId,
       BestellerNaam = request.BestellerNaam, BestellerTelefoon = request.BestellerTelefoon,
       BestellerEmail = request.BestellerEmail, OptieReden = request.OptieReden,
-      WeekendOverslaan = request.WeekendOverslaan, GeschatteUren = request.GeschatteUren,
+      WeekendOverslaan = request.WeekendOverslaan, Achteraf = request.Achteraf, GeschatteUren = request.GeschatteUren,
       UiterlijkKlaar = request.UiterlijkKlaar, Prioriteit = request.Prioriteit,
       KorteWerkomschrijving = request.KorteWerkomschrijving, WerkInhoud = request.WerkInhoud,
       Instructies = request.Instructies, Werkadres = request.Werkadres, WerkPostcode = request.WerkPostcode,
@@ -156,6 +292,8 @@ public sealed class PlanningBoardRepository(
     AddChildren(order, request);
     context.Werkopdrachten.Add(order);
     await context.SaveChangesAsync(cancellationToken);
+    await SchrijfVoorraadBehoeftenAsync(order.Id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(order.Id, request, cancellationToken);
     var saved = await GetAsync(order.Id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -187,6 +325,7 @@ public sealed class PlanningBoardRepository(
         .SetProperty(order => order.BestellerEmail, request.BestellerEmail)
         .SetProperty(order => order.OptieReden, request.OptieReden)
         .SetProperty(order => order.WeekendOverslaan, request.WeekendOverslaan)
+        .SetProperty(order => order.Achteraf, request.Achteraf)
         .SetProperty(order => order.GeschatteUren, request.GeschatteUren)
         .SetProperty(order => order.UiterlijkKlaar, request.UiterlijkKlaar)
         .SetProperty(order => order.Prioriteit, request.Prioriteit)
@@ -210,24 +349,100 @@ public sealed class PlanningBoardRepository(
       return new(exists ? PlanningBoardSaveStatus.Conflict : PlanningBoardSaveStatus.NotFound, null);
     }
     var today = DateOnly.FromDateTime(DateTime.Today);
+    // De klussen worden hieronder opnieuw opgebouwd. Een werkbon houdt daarbij zijn id (op nummer) en zijn
+    // gedigitaliseerde uren, zodat printen/status wijzigen geen bestaande bon of registratie weggooit.
+    var werkbonIds = await context.Werkbonnen.AsNoTracking()
+      .Where(slip => slip.Inzet.Klus.WerkopdrachtId == id)
+      .Select(slip => new { slip.Nummer, slip.Id }).ToDictionaryAsync(slip => slip.Nummer, slip => slip.Id, StringComparer.Ordinal, cancellationToken);
+    var bewaarRegistraties = request.Klussen is { Count: > 0 } && werkbonIds.Count > 0;
+    if (bewaarRegistraties)
+    {
+      // Tijdelijke kopie binnen deze transactie (verdwijnt bij commit of rollback).
+      await context.Database.ExecuteSqlRawAsync(
+        "create temp table tmp_wb_reg (like werkbon_registraties) on commit drop; " +
+        "create temp table tmp_wb_reg_extra (like werkbon_registratie_extra) on commit drop;", cancellationToken);
+      await context.Database.ExecuteSqlInterpolatedAsync($"""
+        insert into tmp_wb_reg
+          select r.* from werkbon_registraties r
+          join werkbonnen w on w.id = r.werkbon_id join inzet i on i.id = w.inzet_id join klussen k on k.id = i.klus_id
+          where k.werkopdracht_id = {id}
+        """, cancellationToken);
+      await context.Database.ExecuteSqlRawAsync(
+        "insert into tmp_wb_reg_extra select e.* from werkbon_registratie_extra e " +
+        "where e.werkbon_id in (select werkbon_id from tmp_wb_reg);", cancellationToken);
+    }
+    // Klussen die met hun id terugkomen blijven bestaan (zelfde id, met hun materialen, inhuur, tarief, pauze en
+    // dienstnaam); alleen behoefte, inzet en materieelinzet worden vervangen. Klussen die niet terugkomen vervallen.
+    var behouden = new HashSet<Guid>();
     if (request.Klussen is { Count: > 0 })
-      await context.Klussen.Where(job => job.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
+    {
+      var gevraagd = request.Klussen.Where(job => job.Id.HasValue).Select(job => job.Id!.Value).ToList();
+      behouden = (await context.Klussen.Where(job => job.WerkopdrachtId == id && gevraagd.Contains(job.Id))
+        .Select(job => job.Id).ToListAsync(cancellationToken)).ToHashSet();
+      var bewaar = behouden.ToList();
+      await context.Klussen.Where(job => job.WerkopdrachtId == id && !bewaar.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+      await context.KlusBehoeften.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      await context.Inzetten.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      await context.MaterieelInzetten.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      foreach (var job in request.Klussen.Where(job => job.Id.HasValue && behouden.Contains(job.Id.Value)).DistinctBy(job => job.Id))
+      {
+        var benodigd = job.Behoeften is { Count: > 0 } ? job.Behoeften.Where(item => item.Soort == "mens").Sum(item => item.Aantal) : job.BenodigdeMedewerkers;
+        await context.Klussen.Where(item => item.Id == job.Id!.Value).ExecuteUpdateAsync(setters => setters
+          .SetProperty(item => item.Omschrijving, job.Omschrijving!.Trim())
+          .SetProperty(item => item.StartDatum, job.StartDatum).SetProperty(item => item.EindDatum, job.EindDatum)
+          .SetProperty(item => item.BenodigdeMedewerkers, benodigd)
+          .SetProperty(item => item.StartTijd, job.StartTijd).SetProperty(item => item.EindTijd, job.EindTijd)
+          .SetProperty(item => item.Sorteervolgorde, job.Sorteervolgorde).SetProperty(item => item.Datum, job.Datum)
+          .SetProperty(item => item.ReisHeen, job.ReisHeen).SetProperty(item => item.ReisTerug, job.ReisTerug), cancellationToken);
+      }
+    }
     else
+    {
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
-        job.Datum >= today && !job.Inzetten.Any()).ExecuteDeleteAsync(cancellationToken);
+        job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
+      // reistijd uit het formulier geldt ook voor de klussen die blijven staan (vanaf vandaag; bij spoed ook eerder)
+      // klussen in het verleden alleen aanvullen als ze nog geen reistijd hebben (bijv. omdat het formulier die vroeger niet meestuurde)
+      var achteraf = request.Achteraf;
+      if (Minuten(request.ReisHeenMinuten) is { } heen)
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today || job.ReisHeen == null))
+          .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.ReisHeen, heen), cancellationToken);
+      if (Minuten(request.ReisTerugMinuten) is { } terug)
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && (achteraf || job.Datum == null || job.Datum >= today || job.ReisTerug == null))
+          .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.ReisTerug, terug), cancellationToken);
+    }
     await context.WerkopdrachtOrdernummers.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     var order = new Werkopdracht { Id = id };
-    if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen);
+    if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen, werkbonIds, behouden);
     else AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
       .Where(job => job.WerkopdrachtId == id).Select(job => job.Datum).ToListAsync(cancellationToken));
     AddChildren(order, request);
-    context.Klussen.AddRange(order.Klussen);
+    foreach (var job in order.Klussen)
+    {
+      if (!behouden.Contains(job.Id)) { context.Klussen.Add(job); continue; }
+      // bestaande klus: alleen de vervangen onderdelen toevoegen
+      context.KlusBehoeften.AddRange(job.Behoeften);
+      context.Inzetten.AddRange(job.Inzetten);
+      context.MaterieelInzetten.AddRange(job.MaterieelInzetten);
+    }
     context.WerkopdrachtOrdernummers.AddRange(order.Ordernummers);
     context.WerkopdrachtVrijeDagen.AddRange(order.VrijeDagen);
     context.WerkopdrachtMaterialen.AddRange(order.Materialen);
     await context.SaveChangesAsync(cancellationToken);
+    if (bewaarRegistraties)
+      await context.Database.ExecuteSqlRawAsync("""
+        insert into werkbon_registraties
+          select t.* from tmp_wb_reg t where exists (select 1 from werkbonnen w where w.id = t.werkbon_id)
+          on conflict do nothing;
+        insert into werkbon_registratie_extra
+          select t.* from tmp_wb_reg_extra t where exists (select 1 from werkbon_registraties r where r.werkbon_id = t.werkbon_id)
+          on conflict do nothing;
+        drop table tmp_wb_reg;
+        drop table tmp_wb_reg_extra;
+        """, cancellationToken);
+    await SchrijfVoorraadBehoeftenAsync(id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(id, request, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -242,14 +457,17 @@ public sealed class PlanningBoardRepository(
     {
       Id = Guid.NewGuid(), LeverancierId = request.LeverancierId, Naam = request.Naam!.Trim(),
       Functie = request.Functie, Telefoon = request.Telefoon, Email = request.Email,
-      Actief = request.Actief, Version = 1
+      Actief = Vsvk.Api.Services.Dienstverband.IsActief(
+        request.Actief, request.UitDienstPer, Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday),
+      UitDienstPer = request.UitDienstPer, Version = 1
     };
     context.Inhuurmedewerkers.Add(item);
     await context.SaveChangesAsync(cancellationToken);
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(candidate => candidate.Id == item.Id)
       .Select(candidate => new PlanningSubcontractorListDto(
         candidate.Id, candidate.LeverancierId, candidate.Leverancier.Bedrijfsnaam, candidate.Naam,
-        candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version))
+        candidate.Functie, candidate.Telefoon, candidate.Email, candidate.Actief, candidate.Version, null,
+        candidate.UitDienstPer, candidate.ContractType, null, candidate.OpPlanbord))
       .SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
@@ -286,7 +504,7 @@ public sealed class PlanningBoardRepository(
     }
     if (state == "voorraad")
       await context.Klussen.Where(job => job.WerkopdrachtId == id && job.Datum >= DateOnly.FromDateTime(DateTime.Today)
-        && !job.Inzetten.Any()).ExecuteDeleteAsync(cancellationToken);
+        && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -297,6 +515,8 @@ public sealed class PlanningBoardRepository(
   {
     if (!await context.Leveranciers.AsNoTracking().AnyAsync(item => item.Id == request.LeverancierId, cancellationToken))
       return new(PlanningBoardSaveStatus.Invalid, null);
+    var actief = Vsvk.Api.Services.Dienstverband.IsActief(
+      request.Actief, request.UitDienstPer, Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday);
     var updated = await context.Inhuurmedewerkers.Where(item => item.Id == id && item.Version == version)
       .ExecuteUpdateAsync(setters => setters
         .SetProperty(item => item.Version, item => item.Version + 1)
@@ -305,7 +525,8 @@ public sealed class PlanningBoardRepository(
         .SetProperty(item => item.Functie, request.Functie)
         .SetProperty(item => item.Telefoon, request.Telefoon)
         .SetProperty(item => item.Email, request.Email)
-        .SetProperty(item => item.Actief, request.Actief), cancellationToken);
+        .SetProperty(item => item.UitDienstPer, request.UitDienstPer)
+        .SetProperty(item => item.Actief, actief), cancellationToken);
     if (updated == 0)
     {
       var exists = await context.Inhuurmedewerkers.AsNoTracking().AnyAsync(item => item.Id == id, cancellationToken);
@@ -314,7 +535,7 @@ public sealed class PlanningBoardRepository(
     var saved = await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Id == id)
       .Select(item => new PlanningSubcontractorListDto(
         item.Id, item.LeverancierId, item.Leverancier.Bedrijfsnaam, item.Naam, item.Functie,
-        item.Telefoon, item.Email, item.Actief, item.Version)).SingleAsync(cancellationToken);
+        item.Telefoon, item.Email, item.Actief, item.Version, null, item.UitDienstPer, item.ContractType, null, item.OpPlanbord)).SingleAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
 
@@ -327,24 +548,33 @@ public sealed class PlanningBoardRepository(
     var employeeIds = jobs.SelectMany(job => job.Inzetten ?? [])
       .Where(item => item.MedewerkerId.HasValue).Select(item => item.MedewerkerId!.Value).Distinct().ToList();
     var subcontractorIds = jobs.SelectMany(job => job.Inzetten ?? [])
-      .Where(item => item.InhuurmedewerkerId.HasValue).Select(item => item.InhuurmedewerkerId!.Value).Distinct().ToList();
+      .Where(item => item.InhuurmedewerkerId.HasValue).Select(item => item.InhuurmedewerkerId!.Value)
+      .Concat((request.Behoeften ?? []).Concat(jobs.SelectMany(job => job.Behoeften ?? []))
+        .Where(need => need.InhuurmedewerkerId.HasValue).Select(need => need.InhuurmedewerkerId!.Value))
+      .Distinct().ToList();
     var equipmentIds = jobs.SelectMany(job => job.MaterieelInzetten ?? [])
       .Select(item => item.MaterieelId).Distinct().ToList();
+    var operatorIds = jobs.SelectMany(job => job.MaterieelInzetten ?? [])
+      .Where(item => item.MedewerkerId.HasValue).Select(item => item.MedewerkerId!.Value).Distinct().ToList();
     return await context.UserInformation.AsNoTracking().CountAsync(
       item => employeeIds.Contains(item.KeycloakSubject), cancellationToken) == employeeIds.Count
+      && await context.UserInformation.AsNoTracking().CountAsync(
+        item => operatorIds.Contains(item.KeycloakSubject), cancellationToken) == operatorIds.Count
       && await context.Inhuurmedewerkers.AsNoTracking().CountAsync(
         item => subcontractorIds.Contains(item.Id), cancellationToken) == subcontractorIds.Count
       && await context.MaterieelItems.AsNoTracking().CountAsync(
         item => equipmentIds.Contains(item.Id), cancellationToken) == equipmentIds.Count;
   }
 
-  private static void AddJobs(Werkopdracht order, IEnumerable<PlanningBoardJobWriteDto> requests)
+  private static void AddJobs(Werkopdracht order, IEnumerable<PlanningBoardJobWriteDto> requests,
+    IReadOnlyDictionary<string, Guid>? werkbonIds = null, IReadOnlySet<Guid>? behouden = null)
   {
+    var gebruikt = new HashSet<Guid>(); // een gekopieerde klus met hetzelfde id krijgt een nieuw id
     foreach (var jobRequest in requests)
     {
       var job = new Klus
       {
-        Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Omschrijving = jobRequest.Omschrijving!.Trim(),
+        Id = jobRequest.Id is { } bestaand && behouden is not null && behouden.Contains(bestaand) && gebruikt.Add(bestaand) ? bestaand : Guid.NewGuid(), WerkopdrachtId = order.Id, Omschrijving = jobRequest.Omschrijving!.Trim(),
         StartDatum = jobRequest.StartDatum, EindDatum = jobRequest.EindDatum,
         BenodigdeMedewerkers = jobRequest.Behoeften is { Count: > 0 }
           ? jobRequest.Behoeften.Where(item => item.Soort == "mens").Sum(item => item.Aantal)
@@ -352,11 +582,13 @@ public sealed class PlanningBoardRepository(
         EindTijd = jobRequest.EindTijd, Sorteervolgorde = jobRequest.Sorteervolgorde,
         Datum = jobRequest.Datum, ReisHeen = jobRequest.ReisHeen, ReisTerug = jobRequest.ReisTerug
       };
-      foreach (var need in jobRequest.Behoeften ?? [])
+      foreach (var (need, volgorde) in (jobRequest.Behoeften ?? []).Select((item, index) => (item, index)))
         job.Behoeften.Add(new KlusBehoefte
         {
-          Id = Guid.NewGuid(), KlusId = job.Id, Aantal = need.Aantal, Rol = need.Rol, Skill = need.Skill,
+          Id = Guid.NewGuid(), KlusId = job.Id, Volgorde = volgorde, Aantal = need.Aantal, Rol = need.Rol, Skill = need.Skill,
           Soort = need.Soort, MaterieelId = need.MaterieelId, MaterieelGroepId = need.MaterieelGroepId,
+          MaterieelCategorieId = need.MaterieelCategorieId, MedewerkerId = need.Soort == "mens" ? need.MedewerkerId : null,
+          InhuurmedewerkerId = need.Soort == "mens" && need.MedewerkerId is null ? need.InhuurmedewerkerId : null,
           LosseVerhuur = need.LosseVerhuur
         });
       foreach (var assignmentRequest in jobRequest.Inzetten!)
@@ -365,26 +597,104 @@ public sealed class PlanningBoardRepository(
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = assignmentRequest.Datum,
           MedewerkerId = assignmentRequest.MedewerkerId, InhuurmedewerkerId = assignmentRequest.InhuurmedewerkerId,
-          StartTijd = assignmentRequest.StartTijd, EindTijd = assignmentRequest.EindTijd
+          StartTijd = assignmentRequest.StartTijd, EindTijd = assignmentRequest.EindTijd,
+          Behoefte = BehoefteSleutel(assignmentRequest.Behoefte)
         };
         if (assignmentRequest.Werkbon is { } slip)
           assignment.Werkbon = new Werkbon
           {
-            Id = Guid.NewGuid(), InzetId = assignment.Id, Nummer = slip.Nummer!.Trim(),
+            Id = werkbonIds is not null && werkbonIds.TryGetValue(slip.Nummer!.Trim(), out var bestaandId) ? bestaandId : Guid.NewGuid(),
+            InzetId = assignment.Id, Nummer = slip.Nummer!.Trim(),
+            MedewerkerId = assignmentRequest.MedewerkerId,
+            InhuurmedewerkerId = assignmentRequest.InhuurmedewerkerId,
             Status = slip.Status!, GewijzigdNaUitgifte = slip.GewijzigdNaUitgifte,
             UitgereiktOp = slip.UitgereiktOp, BinnenOp = slip.BinnenOp
           };
         job.Inzetten.Add(assignment);
       }
-      foreach (var materialRequest in jobRequest.MaterieelInzetten ?? [])
+      foreach (var (materialRequest, volgorde) in (jobRequest.MaterieelInzetten ?? []).Select((item, index) => (item, index)))
         job.MaterieelInzetten.Add(new MaterieelInzet
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = materialRequest.Datum,
-          MaterieelId = materialRequest.MaterieelId
+          MaterieelId = materialRequest.MaterieelId, MedewerkerId = materialRequest.MedewerkerId, Sorteervolgorde = volgorde,
+          InhuurmedewerkerId = materialRequest.MedewerkerId.HasValue ? null : materialRequest.InhuurmedewerkerId,
+          Behoefte = BehoefteSleutel(materialRequest.Behoefte)
         });
 
       order.Klussen.Add(job);
     }
+  }
+
+  /// <summary>Behoeftesleutel van het planbord opschonen: leeg wordt null, nooit langer dan de kolom.</summary>
+  /// <summary>
+  /// Wie &amp; wat nodig › Specifiek maken: een specifiek gekozen medewerker staat meteen ingepland op elke (komende) klus
+  /// van de werkopdracht, vastgezet op zijn regel. Alleen bij opslaan vanuit het werkopdrachtformulier; wie niet meer
+  /// specifiek gevraagd wordt en nog geen werkbon heeft, gaat er weer af.
+  /// </summary>
+  private async Task ZetSpecifiekeMedewerkersAsync(Guid orderId, PlanningBoardWorkOrderWriteDto request, CancellationToken cancellationToken)
+  {
+    if (request.Werkvoorraad) return;
+    var mensen = (request.Behoeften ?? []).Where(need => string.IsNullOrEmpty(need.Soort) || need.Soort == "mens").ToList();
+    var gevraagd = mensen.Where(need => need.MedewerkerId.HasValue)
+      .GroupBy(need => need.MedewerkerId!.Value).Select(group => group.First()).ToList();
+    // specifiek gekozen inhuurmedewerkers (ook loondienst uit inhuurmedewerkers)
+    var gevraagdExtern = mensen.Where(need => need.MedewerkerId is null && need.InhuurmedewerkerId.HasValue)
+      .GroupBy(need => need.InhuurmedewerkerId!.Value).Select(group => group.First()).ToList();
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
+      .Select(job => new { job.Id, Datum = job.Datum ?? job.StartDatum, job.StartTijd, job.EindTijd })
+      .ToListAsync(cancellationToken);
+    if (jobs.Count == 0) return;
+    var jobIds = jobs.Select(job => job.Id).ToList();
+    var gevraagdeIds = gevraagd.Select(need => need.MedewerkerId!.Value).ToList();
+    var gevraagdeExterneIds = gevraagdExtern.Select(need => need.InhuurmedewerkerId!.Value).ToList();
+    // eerder automatisch gezet, nu niet meer specifiek gevraagd en nog zonder werkbon: weghalen
+    await context.Inzetten.Where(item => jobIds.Contains(item.KlusId) && item.MedewerkerId.HasValue &&
+        item.Behoefte != null && item.Behoefte.Contains("|mw:") && !gevraagdeIds.Contains(item.MedewerkerId.Value) &&
+        item.Werkbon == null)
+      .ExecuteDeleteAsync(cancellationToken);
+    await context.Inzetten.Where(item => jobIds.Contains(item.KlusId) && item.InhuurmedewerkerId.HasValue &&
+        item.Behoefte != null && item.Behoefte.Contains("|ext:") && !gevraagdeExterneIds.Contains(item.InhuurmedewerkerId.Value) &&
+        item.Werkbon == null)
+      .ExecuteDeleteAsync(cancellationToken);
+    if (gevraagd.Count == 0 && gevraagdExtern.Count == 0) return;
+    var alGepland = await context.Inzetten.AsNoTracking()
+      .Where(item => jobIds.Contains(item.KlusId) && item.Actief)
+      .Select(item => new { item.KlusId, item.MedewerkerId, item.InhuurmedewerkerId }).ToListAsync(cancellationToken);
+    foreach (var job in jobs)
+    {
+      foreach (var need in gevraagd)
+      {
+        if (alGepland.Any(item => item.KlusId == job.Id && item.MedewerkerId == need.MedewerkerId)) continue;
+        var sleutel = PlanningKlusWindowRepository.RegelSleutel(new PlanningJobNeedDto(
+          need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null, need.MedewerkerId, null));
+        context.Inzetten.Add(new Inzet
+        {
+          Id = Guid.NewGuid(), KlusId = job.Id, Datum = job.Datum, MedewerkerId = need.MedewerkerId,
+          StartTijd = job.StartTijd, EindTijd = job.EindTijd, Behoefte = BehoefteSleutel(sleutel), Actief = true
+        });
+      }
+      foreach (var need in gevraagdExtern)
+      {
+        if (alGepland.Any(item => item.KlusId == job.Id && item.InhuurmedewerkerId == need.InhuurmedewerkerId)) continue;
+        var sleutel = PlanningKlusWindowRepository.RegelSleutel(new PlanningJobNeedDto(
+          need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null, null, need.InhuurmedewerkerId));
+        context.Inzetten.Add(new Inzet
+        {
+          Id = Guid.NewGuid(), KlusId = job.Id, Datum = job.Datum, InhuurmedewerkerId = need.InhuurmedewerkerId,
+          StartTijd = job.StartTijd, EindTijd = job.EindTijd, Behoefte = BehoefteSleutel(sleutel), Actief = true
+        });
+      }
+    }
+    await context.SaveChangesAsync(cancellationToken);
+  }
+
+  private static TimeSpan? Minuten(int? minuten) => minuten is >= 0 and <= 24 * 60 ? TimeSpan.FromMinutes(minuten.Value) : null;
+
+  internal static string? BehoefteSleutel(string? value)
+  {
+    var trimmed = value?.Trim();
+    return string.IsNullOrEmpty(trimmed) ? null : trimmed.Length > 300 ? trimmed[..300] : trimmed;
   }
 
   private static void AddGeneratedJobs(
@@ -402,12 +712,13 @@ public sealed class PlanningBoardRepository(
       {
         Id = Guid.NewGuid(), Aantal = need.Aantal, Rol = need.Rol, Skill = need.Skill,
         MaterieelId = need.MaterieelId, LosseVerhuur = need.LosseVerhuur, Soort = "mens",
-        MaterieelGroepId = need.MaterieelGroepId
+        MaterieelGroepId = need.MaterieelGroepId, MedewerkerId = need.MedewerkerId,
+        InhuurmedewerkerId = need.MedewerkerId is null ? need.InhuurmedewerkerId : null
       }).ToList();
       needsTemplate.AddRange((request.Materieel ?? []).Select(need => new KlusBehoefte
       {
         Id = Guid.NewGuid(), Aantal = need.Aantal, MaterieelId = need.MaterieelId,
-        MaterieelGroepId = need.MaterieelGroepId,
+        MaterieelGroepId = need.MaterieelGroepId, MaterieelCategorieId = need.MaterieelCategorieId,
         Rol = need.Type, LosseVerhuur = need.LosseVerhuur, Soort = "materieel"
       }));
       var services = request.Diensten is { Count: > 0 }
@@ -424,16 +735,19 @@ public sealed class PlanningBoardRepository(
           BenodigdeMedewerkers = request.Behoeften?.Where(item => item.Soort == "mens")
             .Sum(item => item.Aantal) ?? 0,
           StartTijd = service.Start, EindTijd = service.Eind, DienstNaam = service.Naam,
-          ReisHeen = request.Klussen?.FirstOrDefault()?.ReisHeen,
-          ReisTerug = request.Klussen?.FirstOrDefault()?.ReisTerug,
+          // reistijd uit het werkopdrachtformulier (tijdbalk); anders zoals de eerste klus van het verzoek
+          ReisHeen = request.Klussen?.FirstOrDefault()?.ReisHeen ?? Minuten(request.ReisHeenMinuten),
+          ReisTerug = request.Klussen?.FirstOrDefault()?.ReisTerug ?? Minuten(request.ReisTerugMinuten),
           PauzeMinuten = request.PauzeMinuten, Sorteervolgorde = order.Klussen.Count
         };
-        foreach (var sourceNeed in needsTemplate)
+        foreach (var (sourceNeed, volgorde) in needsTemplate.Select((item, index) => (item, index)))
           job.Behoeften.Add(new KlusBehoefte
           {
-            Id = Guid.NewGuid(), KlusId = job.Id, Aantal = sourceNeed.Aantal,
+            Id = Guid.NewGuid(), KlusId = job.Id, Volgorde = volgorde, Aantal = sourceNeed.Aantal,
             Rol = sourceNeed.Rol, Skill = sourceNeed.Skill, MaterieelId = sourceNeed.MaterieelId,
-            MaterieelGroepId = sourceNeed.MaterieelGroepId, LosseVerhuur = sourceNeed.LosseVerhuur,
+            MaterieelGroepId = sourceNeed.MaterieelGroepId, MaterieelCategorieId = sourceNeed.MaterieelCategorieId,
+            LosseVerhuur = sourceNeed.LosseVerhuur, MedewerkerId = sourceNeed.MedewerkerId,
+            InhuurmedewerkerId = sourceNeed.InhuurmedewerkerId,
             Soort = sourceNeed.Soort
           });
         order.Klussen.Add(job);
@@ -451,11 +765,12 @@ public sealed class PlanningBoardRepository(
       order.Ordernummers.Add(number);
     foreach (var date in request.VrijeDagen ?? [])
       order.VrijeDagen.Add(new WerkopdrachtVrijeDag { WerkopdrachtId = order.Id, Datum = date });
-    foreach (var material in request.Materialen ?? [])
+    foreach (var (material, volgorde) in (request.Materialen ?? []).Select((item, index) => (item, index)))
       order.Materialen.Add(new WerkopdrachtMateriaal
       {
-        Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Aantal = material.Aantal,
-        ArtikelId = material.ArtikelId, Omschrijving = material.Omschrijving, Eenheid = material.Eenheid
+        Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Aantal = material.Aantal, Sorteervolgorde = volgorde,
+        ArtikelId = material.ArtikelId, Omschrijving = material.Omschrijving, Eenheid = material.Eenheid,
+        Extra = material.Extra, KlusId = material.Extra ? material.KlusId : null
       });
   }
 

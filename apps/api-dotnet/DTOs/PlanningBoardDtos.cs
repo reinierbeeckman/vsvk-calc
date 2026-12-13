@@ -1,4 +1,4 @@
-using Vsvk.Api.Http;
+﻿using Vsvk.Api.Http;
 
 namespace Vsvk.Api.DTOs;
 
@@ -9,27 +9,39 @@ public sealed record PlanningWorkSlipListDto(
   Guid Id, string Nummer, string Status, bool GewijzigdNaUitgifte,
   DateOnly Datum, TimeOnly? StartTijd, TimeOnly? EindTijd,
   string Medewerker, string Functie, Guid WerkopdrachtId, string WerkopdrachtNummer,
-  string Klant, string Omschrijving, DateTimeOffset? UitgereiktOp, DateTimeOffset? BinnenOp);
+  string Klant, string Omschrijving, DateTimeOffset? UitgereiktOp, DateTimeOffset? BinnenOp,
+  int? FunctieId = null, string? FunctieCode = null);
 
 public sealed record PlanningBoardAssignmentDto(
   Guid Id, DateOnly Datum, Guid? MedewerkerId, string? Medewerker,
   string? Functie, Guid? InhuurmedewerkerId, string? Inhuurmedewerker,
   string? Leverancier, TimeOnly? StartTijd, TimeOnly? EindTijd,
-  PlanningBoardWorkSlipDto? Werkbon);
+  PlanningBoardWorkSlipDto? Werkbon, string? Behoefte = null);
 
 public sealed record PlanningBoardJobDto(
   Guid Id, string Omschrijving, DateOnly StartDatum, DateOnly EindDatum,
   int BenodigdeMedewerkers, TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentDto> Inzetten, List<PlanningJobNeedDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null);
+  List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null,
+  List<PlanningKlusArticleDto>? Materialen = null,
+  List<PlanningKlusExternalWriteDto>? InhuurRegels = null,
+  PlanningKlusRateDto? Tarief = null);
+
+public sealed record PlanningKlusArticleDto(
+  Guid Id, decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
+
+public sealed record PlanningKlusRateDto(
+  int? StandaardTariefId, int? KlantTariefId, string Naam, decimal Bedrag, string Eenheid);
 
 public sealed record PlanningBoardMaterialAssignmentDto(
-  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel);
+  Guid Id, DateOnly Datum, Guid MaterieelId, string? Materieel, Guid? MedewerkerId = null, string? Behoefte = null,
+  Guid? InhuurmedewerkerId = null, string? Kenteken = null, string? Zoeknaam = null);
 
 public sealed record PlanningJobNeedDto(
   int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null, bool LosseVerhuur = false,
-  Guid? MaterieelGroepId = null, string Soort = "mens");
+  Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null, Guid? MedewerkerId = null,
+  Guid? InhuurmedewerkerId = null);
 
 public sealed record PlanningBoardWorkOrderDto(
   Guid Id, string Nummer, int KlantId, string Klant, string Omschrijving,
@@ -45,14 +57,18 @@ public sealed record PlanningBoardWorkOrderDto(
   TimeOnly? StartOpLocatie = null, TimeOnly? EindOpLocatie = null, int PauzeMinuten = 30,
   bool MeerdereDiensten = false, List<string>? Ordernummers = null,
   List<PlanningJobNeedDto>? Behoeften = null, List<PlanningJobNeedDto>? Materieel = null,
-  List<PlanningWorkMaterialWriteDto>? Materialen = null)
+  List<PlanningWorkMaterialWriteDto>? Materialen = null, bool Achteraf = false)
 {
   public string ETag => StrongEtag.Format(Version);
 }
 
 public sealed record PlanningBoardLookupDto(Guid Id, string Naam);
 public sealed record PlanningBoardCustomerLookupDto(int Id, string Naam);
-public sealed record PlanningBoardSubcontractorLookupDto(Guid Id, string Naam, string? Functie, int LeverancierId, string Leverancier);
+/// <param name="Telefoon">Eigen nummer van de inhuurmedewerker, anders het algemene nummer van de leverancier.</param>
+/// <param name="TelefoonVanLeverancier">True als <paramref name="Telefoon"/> het algemene nummer van de leverancier is.</param>
+/// <param name="Functies">Namen van de functies (competenties) die de inhuurmedewerker mag uitvoeren.</param>
+public sealed record PlanningBoardSubcontractorLookupDto(Guid Id, string Naam, string? Functie, int LeverancierId, string Leverancier,
+  string? Telefoon, bool TelefoonVanLeverancier, List<string> Functies, string ContractType, Guid? VestigingId);
 public sealed record PlanningBoardSupplierLookupDto(int Id, string Naam);
 public sealed record PlanningBoardReferencesDto(
   List<PlanningBoardCustomerLookupDto> Klanten,
@@ -67,16 +83,19 @@ public sealed record PlanningBoardWorkSlipWriteDto(
 
 public sealed record PlanningBoardAssignmentWriteDto(
   DateOnly Datum, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
-  TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon);
+  TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon, string? Behoefte = null);
 
 public sealed record PlanningBoardJobWriteDto(
   string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum, int BenodigdeMedewerkers,
   TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentWriteDto>? Inzetten, List<PlanningJobNeedWriteDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null);
+  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null);
 
-public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId);
+/// <param name="Behoefte">Sleutel van de behoefteregel waarop het stuk bewust is gezet (zie planbord), of null.</param>
+/// <param name="InhuurmedewerkerId">Inhuurmedewerker die het stuk bedient; alleen als <paramref name="MedewerkerId"/> leeg is.</param>
+public sealed record PlanningBoardMaterialAssignmentWriteDto(DateOnly Datum, Guid MaterieelId, Guid? MedewerkerId = null, string? Behoefte = null,
+  Guid? InhuurmedewerkerId = null);
 
 public sealed record PlanningBoardWorkOrderWriteDto(
   string? Nummer, int KlantId, string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum,
@@ -96,14 +115,19 @@ public sealed record PlanningBoardWorkOrderWriteDto(
   List<PlanningWorkMaterialWriteDto>? Materialen = null,
   PlanningInlineCustomerWriteDto? NieuweKlant = null,
   PlanningInlineContactWriteDto? NieuweBesteller = null,
-  List<PlanningServiceWriteDto>? Diensten = null);
+  List<PlanningServiceWriteDto>? Diensten = null, bool Achteraf = false,
+  int? ReisHeenMinuten = null, int? ReisTerugMinuten = null);
 
 public sealed record PlanningServiceWriteDto(string Naam, TimeOnly Start, TimeOnly Eind);
 
 public sealed record PlanningJobNeedWriteDto(int Aantal, string? Rol, string? Skill, Guid? MaterieelId = null,
-  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens");
-public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type, bool LosseVerhuur = false);
-public sealed record PlanningWorkMaterialWriteDto(decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
+  bool LosseVerhuur = false, Guid? MaterieelGroepId = null, string Soort = "mens", Guid? MaterieelCategorieId = null,
+  Guid? MedewerkerId = null, Guid? InhuurmedewerkerId = null);
+public sealed record PlanningMaterialNeedWriteDto(int Aantal, Guid? MaterieelGroepId, Guid? MaterieelId, string? Type,
+  bool LosseVerhuur = false, Guid? MaterieelCategorieId = null);
+/// <summary>Materiaal op de werkopdracht. ArtikelNaam/ArtikelEenheid zijn alleen-lezen (voor de werkbon) en worden bij opslaan genegeerd.</summary>
+public sealed record PlanningWorkMaterialWriteDto(decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid,
+  string? ArtikelNaam = null, string? ArtikelEenheid = null, bool Extra = false, Guid? KlusId = null);
 public sealed record PlanningInlineCustomerWriteDto(
   string? Bedrijfsnaam, string? Straat, string? Postcode, string? Plaats, string? Telefoon, string? Email);
 public sealed record PlanningInlineContactWriteDto(string? Naam, string? Telefoon, string? Email);
@@ -114,7 +138,7 @@ public sealed record PlanningWorkOrderCapacityDto(
   int MaterieelGevraagd, int MaterieelBeschikbaar);
 public sealed record PlanningWorkOrderCapacityRequest(
   DateOnly Van, DateOnly Tot, List<string> VrijeDagen, List<PlanningJobNeedWriteDto>? Mensen,
-  List<PlanningMaterialNeedWriteDto>? Materieel);
+  List<PlanningMaterialNeedWriteDto>? Materieel, Guid? VestigingId = null);
 
 public sealed record PlanningCapacityItemDto(
   string Naam, int Gevraagd, int Beschikbaar, string Label, DateOnly? DruksteDag);
@@ -124,9 +148,15 @@ public sealed record PlanningWorkOrderFormReferencesDto(
   List<PlanningBoardLookupDto> Vestigingen,
   List<string> Functies,
   List<PlanningMaterialLookupDto> MaterieelTypes, List<PlanningEquipmentLookupDto> Materieel,
-  List<PlanningArticleLookupDto> Artikelen);
+  List<PlanningArticleLookupDto> Artikelen, List<PlanningWorkOrderEmployeeLookupDto>? Medewerkers = null,
+  List<PlanningWorkOrderSubcontractorLookupDto>? Inhuurmedewerkers = null,
+  Dictionary<string, string>? FunctieCodes = null);
+/// <summary>Actieve eigen medewerker voor 'Specifiek maken' in Wie &amp; wat nodig.</summary>
+public sealed record PlanningWorkOrderEmployeeLookupDto(Guid Id, string Naam, string? Functie);
+/// <summary>Inhuurmedewerker voor Specifiek maken; ContractType 'loondienst', 'zzp' of 'extern'.</summary>
+public sealed record PlanningWorkOrderSubcontractorLookupDto(Guid Id, string Naam, string? Functie, string Leverancier, string ContractType);
 public sealed record PlanningMaterialLookupDto(Guid Id, string Naam);
-public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId);
+public sealed record PlanningEquipmentLookupDto(Guid Id, string Naam, Guid? GroepId, Guid? CategorieId = null, Guid? StandplaatsId = null, string? Kenteken = null, string? Zoeknaam = null);
 public sealed record PlanningArticleLookupDto(Guid Id, string Naam, string Categorie, string Eenheid);
 
 public sealed record PlanningCustomerReferenceDto(
@@ -140,15 +170,18 @@ public sealed record PlanningRecentWorkOrderDto(
   string? WerkPlaats, string? WerkPostcode, TimeOnly? StartOpLocatie, TimeOnly? EindOpLocatie,
   int? BenodigdeMedewerkers, List<PlanningJobNeedDto> Behoeften, List<PlanningJobNeedDto> Materieel);
 
+/// <param name="Functies">Functies uit inhuurmedewerker_functies (alleen gevuld in de lijst).</param>
 public sealed record PlanningSubcontractorListDto(
   Guid Id, int LeverancierId, string Leverancier, string Naam, string? Functie,
-  string? Telefoon, string? Email, bool Actief, long Version)
+  string? Telefoon, string? Email, bool Actief, long Version, List<string>? Functies = null, DateOnly? UitDienstPer = null,
+  string? ContractType = null, string? Vestiging = null, bool OpPlanbord = true)
 {
   public string ETag => StrongEtag.Format(Version);
 }
 
 public sealed record PlanningSubcontractorWriteDto(
-  int LeverancierId, string? Naam, string? Functie, string? Telefoon, string? Email, bool Actief = true);
+  int LeverancierId, string? Naam, string? Functie, string? Telefoon, string? Email, bool Actief = true,
+  DateOnly? UitDienstPer = null);
 
 public enum PlanningBoardSaveStatus { Saved, NotFound, Conflict, Invalid }
 public sealed record PlanningBoardSaveResult(PlanningBoardSaveStatus Status, PlanningBoardWorkOrderDto? WorkOrder);
@@ -175,3 +208,37 @@ public sealed record TimelineTotalDto(int Werkopdrachten);
 public sealed record TimelineViewModel(
   TimelinePeriodDto Periode, List<TimelineDayDto> Dagen,
   List<TimelineGroupDto> Groepen, TimelineTotalDto Totaal);
+
+/// <summary>Afwezigheid op het planbord: de rij van de medewerker of het materieel wordt over die uren uitgeblokt.</summary>
+public sealed record PlanningBoardAbsenceDto(
+  Guid Id, string Soort, Guid Wie, string Type, DateOnly Van, DateOnly Tot, bool Hele,
+  decimal? Start, decimal? Eind, string? Opmerking);
+
+/// <summary>Gegevens van een materieelstuk voor de hoverkaart op het planbord.</summary>
+/// <param name="StandaardTarief">Actieve standaard-tariefafspraak van het stuk, of null.</param>
+public sealed record PlanningBoardEquipmentInfoDto(
+  Guid Id, string? Kenteken, string? Serienummer, string? Merk, DateOnly? KeuringTot, string? Standplaats,
+  PlanningBoardEquipmentRateDto? StandaardTarief, string? Zoeknaam);
+
+/// <summary>Standaardprijs van een stuk voor de hoverkaart: omschrijving, eenheid en verkoopprijs van de afspraak.</summary>
+public sealed record PlanningBoardEquipmentRateDto(string Omschrijving, string Eenheid, decimal? Prijs);
+
+public sealed record PlanningBoardAvailabilityDto(
+  List<PlanningBoardAbsenceDto> Afwezigheden, List<PlanningBoardEquipmentInfoDto> Materieel, bool VrijSlepen = false);
+
+/// <summary>Werkvoorraad: opvulwerk zonder vaste datum, voor het overzicht.</summary>
+public sealed record PlanningOverviewStockDto(
+  Guid Id, string Nummer, string Klant, string Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit);
+
+/// <summary>Ontbrekende gegevens bij een werkopdracht in de periode (besteller, klantadres).</summary>
+public sealed record PlanningOverviewInfoDto(
+  Guid WerkopdrachtId, string Nummer, string Klant, int KlantId, string Kop, DateOnly StartDatum,
+  bool GeenBesteller, bool AdresOnvolledig);
+
+public sealed record PlanningOverviewSignalsDto(
+  List<PlanningOverviewStockDto> Werkvoorraad, List<PlanningOverviewInfoDto> Info);
+
+/// <summary>Werkvoorraad-opdracht (nog geen datum) voor de lade Voorraad op het planbord, met de behoefte.</summary>
+public sealed record PlanningStockOrderDto(
+  Guid Id, string Nummer, string Klant, string? Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit,
+  Guid? VestigingId, string? Werkadres, string? WerkPlaats, TimeOnly? StartOpLocatie, string Kleur, List<PlanningJobNeedDto> Behoeften);

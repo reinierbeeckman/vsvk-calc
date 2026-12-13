@@ -1,8 +1,11 @@
 {
   "directoryListing": false,
   "cleanUrls": false,
+  "redirects": [
+    { "source": "/", "destination": "/planning/", "type": 302 }
+  ],
   "rewrites": [
-    { "source": "/", "destination": "/calculatie/index.html" },
+    { "source": "/index.html", "destination": "/calculatie/index.html" },
     { "source": "/planning", "destination": "/planning/index.html" },
     { "source": "/calculatie.css", "destination": "/calculatie/calculatie.css" },
     { "source": "/calculatie.js", "destination": "/calculatie/calculatie.js" },
