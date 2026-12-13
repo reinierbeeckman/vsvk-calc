@@ -337,6 +337,14 @@
     if (!lijst.length) return '—';
     return lijst.map(x => { const id = matId(x); return `<div class="wbmat">${esc(x.materieel || 'Materieel')}${id ? ` <span class="matid">${esc(id)}</span>` : ''}</div>`; }).join('');
   }
+  /* code van het type arbeid (Lijsten › Arbeid) voor iemand in de ploeg: van zijn eigen bon, anders van de rol van zijn plek */
+  function arbeidCodeVan(x) {
+    const bon = x.werkbon && x.werkbon.nummer ? (data.slips || []).find(s => s.nummer === x.werkbon.nummer) : null;
+    if (bon && bon.functieCode) return bon.functieCode;
+    const delen = String(x.behoefte || '').split('|'), rol = delen[0] === 'mens' ? String(delen[1] || '').trim().toLowerCase() : '';
+    const f = rol ? ((data.vkRefs && data.vkRefs.functies) || []).find(y => String(y.naam || '').trim().toLowerCase() === rol) : null;
+    return (f && f.code) || '';
+  }
   function paperHTML(w, order, invul) {
     const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
     const j = hit ? hit.j : null, i = hit ? hit.i : null;
@@ -349,7 +357,7 @@
       const key = x.medewerkerId || (x.inhuurmedewerkerId ? 'ih:' + x.inhuurmedewerkerId : '');
       const st = uur(x.startTijd ?? j.startTijd);
       const mat = matVanDag.filter(m => (x.medewerkerId && m.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && m.inhuurmedewerkerId === x.inhuurmedewerkerId));
-      return { naam: x.medewerker || x.inhuurmedewerker || '', tel: data.tel.get(key) || '', start: st, vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
+      return { naam: x.medewerker || x.inhuurmedewerker || '', code: arbeidCodeVan(x), tel: data.tel.get(key) || '', start: st, vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     /* materieel dat bij niemand in de ploeg hoort (losse verhuur of nog geen bediener) komt als eigen regel in dezelfde tabel */
     const los = matVanDag.filter(m => !ploeg.some(p => p.mat.includes(m)));
@@ -389,7 +397,7 @@
     </div>
     <h4>Instructies voor de ploeg</h4>
     <div class="wbwat">${esc(o.instructies || '') || '&nbsp;'}</div>
-    ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.start != null ? tijdD(p.start) : '—'}</b>${p.vertrek != null && p.vertrek !== p.start ? `<br><small>vertrek ${tijdD(p.vertrek)}</small>` : ''}</td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.code ? ` <span class="plcode">${esc(p.code)}</span>` : ''}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.start != null ? tijdD(p.start) : '—'}</b>${p.vertrek != null && p.vertrek !== p.start ? `<br><small>vertrek ${tijdD(p.vertrek)}</small>` : ''}</td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="wbduo"><div><h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.length ? materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('') : '<tr><td colspan="3" class="wbleeg">Geen materialen gepland</td></tr>'}</tbody></table></div>
     <div><h4>Extra meegenomen materialen</h4>
     <table><thead><tr><th style="width:60%">Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${extra.map((x, n) => invul ? `<tr><td><input class="pin" data-exo="${n}" value="${esc(x.omschr || '')}" aria-label="Omschrijving regel ${n + 1}"></td><td><input class="pin" data-exa="${n}" value="${esc(x.aantal || '')}" aria-label="Aantal regel ${n + 1}"></td><td class="exrij"><input class="pin" data-exe="${n}" value="${esc(x.eenheid || '')}" aria-label="Eenheid regel ${n + 1}"><button type="button" class="btn ghost sm exweg" data-act="exdel" data-i="${n}" aria-label="Regel ${n + 1} weghalen" title="Regel weghalen">✕</button></td></tr>` : `<tr><td>${esc(x.omschr || '')}</td><td>${esc(x.aantal || '')}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('')}</tbody></table>${invul ? '<div><button class="btn sm" data-act="explus">+ Regel</button></div>' : ''}</div></div>
