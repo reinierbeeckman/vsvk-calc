@@ -129,7 +129,7 @@
     <p class="hint">Telt mee in de dagstaat en het factuurvoorstel. Al verwerkte dagen houden het percentage van dat moment. Per klant kies je in het factuurvoorstel of er per week of per dag gefactureerd wordt.</p></div>
   <div class="fsec"><h3>Planbord</h3>
     <span class="swl"><button class="sw" role="switch" aria-checked="${!!s.vrijSlepen}" data-set="vrijSlepen" aria-label="Altijd vrij op klussen slepen"${dis}></button>Altijd vrij op klussen slepen</span>
-    <p class="hint">Uit (standaard): je zet eerst een klus open met de knop <b>🔓 Open voor slepen</b> in de klus. Alleen op die klus kun je dan medewerkers, materieel en materiaal neerzetten; zo verrijk je niet per ongeluk de verkeerde klus. Aan: je kunt op elke klus slepen zonder hem eerst open te zetten. Klussen zelf verschuiven kan altijd.</p></div>
+    <p class="hint">Uit (standaard): je zet eerst een klus open met het <b>slotje</b> op de klus op het planbord; sluit je de klus, dan gaat hij weer dicht. Alleen op die klus kun je dan medewerkers, materieel en materiaal neerzetten; zo verrijk je niet per ongeluk de verkeerde klus. Aan: je kunt op elke klus slepen zonder hem eerst open te zetten. Klussen zelf verschuiven kan altijd.</p></div>
   <div class="fsec"><h3>Werkbon</h3>
     <span class="swl"><button class="sw" role="switch" aria-checked="${!!s.tarievenOpBon}" data-set="tarievenOpBon" aria-label="Tarief tonen op de werkbon"${dis}></button>Tarief tonen op de werkbon</span>
     <span class="swl"><button class="sw" role="switch" aria-checked="${!!s.contactOpBon}" data-set="contactOpBon" aria-label="Telefoonnummers van collega's tonen op de werkbon"${dis}></button>Telefoonnummers van collega's tonen op de werkbon</span>

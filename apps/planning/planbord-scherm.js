@@ -706,13 +706,17 @@
   }
   /* Slepen óp een klus mag alleen als die klus bewust open is gezet (knop in de klus), tenzij de instelling 'Altijd vrij op klussen slepen' aan staat. */
   const sleepDicht = id => !data.vrijSlepen && ui.sleepKlus !== id;
-  const SLEEP_DICHT = 'Zet de klus eerst open voor slepen (klik op de klus › 🔓 Open voor slepen)';
+  const SLEEP_DICHT = 'Zet de klus eerst open voor slepen: klik op het slotje van de klus';
+  const slotIcoon = open => `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="${open ? 'M8 11V7a4 4 0 017.6-1.7' : 'M8 11V7a4 4 0 018 0v4'}"/></svg>`;
+  /* slotje op het klusblok: zet deze klus open voor slepen en opent de klus; sluiten van de klus zet hem weer dicht */
+  const slotHTML = k => !data.vrijSlepen && ctx && ctx.canEdit && klusStatus(k) !== 'voorbij'
+    ? `<button type="button" class="slot" data-slot="1" data-act="sleepslot" data-id="${esc(k.id)}" aria-pressed="${ui.sleepKlus === k.id}" aria-label="${ui.sleepKlus === k.id ? 'Klus staat open voor slepen' : 'Klus openzetten voor slepen'}: ${esc(k.klant)}">${slotIcoon(ui.sleepKlus === k.id)}</button>` : '';
   function sleepOpenZet(id) {
     ui.sleepKlus = ui.sleepKlus === id ? null : id;
     if (!ctx || !ctx.container) return;
     ctx.container.querySelectorAll('.blok.sleepopen').forEach(b => b.classList.remove('sleepopen'));
     if (ui.sleepKlus) ctx.container.querySelectorAll(`.blok[data-drag="blok"][data-id="${CSS.escape(ui.sleepKlus)}"]`).forEach(b => b.classList.add('sleepopen'));
-    if (ui.snel) openSnel(ui.snel);
+    ctx.container.querySelectorAll('.blok [data-slot]').forEach(b => { const open = b.dataset.id === ui.sleepKlus; b.setAttribute('aria-pressed', String(open)); b.innerHTML = slotIcoon(open); });
   }
 
   /* ---------- wijzigen via de werkopdracht (If-Match, geen automatische herhaling) ---------- */
@@ -1061,7 +1065,7 @@
       (v.nodigMat ? `<span class="${v.openMat || v.extraMat ? 'need' : 'needok'}" title="${v.extraMat ? 'Meer materieel dan gevraagd' : 'Materieel gepland / nodig'}">M ${v.geplandMat}/${v.nodigMat}</span>` : '');
     const geldig = (cMw && mwId !== '_none' && k.medewerkers.includes(mwId)) || matBad;
     return `<div class="blok ${kst !== 'gepland' ? kst : ''} ${opt ? 'optie' : ''} ${opt && wOpt ? 'optieoud' : ''} ${k._vervolg ? 'vervolg' : ''} ${geldig ? 'conflict' : ''} ${ui.sel === k.id ? 'sel' : ''} ${!data.vrijSlepen && ui.sleepKlus === k.id ? 'sleepopen' : ''}" data-drag="blok" data-id="${esc(k.id)}" data-mw="${esc(mwId)}" style="--kc:${esc(k.kleur)};left:${s0 * HW() + 1}px;width:${w * HW() - 3}px;top:${4 + lane * LN()}px" aria-label="${esc((k.order.nummer ? k.order.nummer + ' · ' : '') + k.klant + ' — ' + k.titel + (collegas.length ? ' · met ' + collegas.map(mwNaam).join(', ') : '') + ' · vertrek ' + tijdD(k.start) + ', op locatie ' + tijdD(k.aanwezig) + '–' + tijdD(k.eindLoc) + ', terug ' + tijdD(k.start + k.duur))}">
-      <b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
+      ${slotHTML(k)}<b>${esc(k.klant)}</b><small>${esc(kopVan(k)) || '&nbsp;'}</small>
       <div class="tags">${opt ? `<span class="optag" title="${esc(optieTekst(k))}">${wOpt ? 'OPTIE VERLOPEN' : 'OPTIE'}</span>` : ''}${matBad ? '<span class="bad" title="Materieel dubbel geboekt">!</span>' : ''}${tags}</div>${k.start + k.duur > PBE() ? `<div class="cont" title="${ui.nacht ? 'Loopt door na 12:00' : 'Loopt door na middernacht'}"></div>` : ''}${arceerHTML(k, s0, w)}${rzHTML(k, mwId)}</div>`;
   }
   // arcering (alleen hoofdklus): het deel van het blok dat buiten de oorspronkelijke klustijd valt
@@ -1548,7 +1552,7 @@
     // overcapaciteit: wie/wat er te veel op staat, bevestig je door precies die persoon of dat stuk op het rode vak te slepen
     const extraMens = kan && v.extra ? `<h4 class="skover">Meer mensen dan gevraagd (${v.gepland}/${v.nodig})</h4>` + v.extraIds.map(m => `<span class="skleeg mens skbev" data-skextra="mens" data-xid="${esc(m)}">sleep ${esc(mwNaam(m))} om overcapaciteit te bevestigen</span>`).join('') : '';
     // overcapaciteit materieel: bevestigen door een medewerker op het (grijze) vak achter dat stuk te slepen
-    return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div>${!data.vrijSlepen && ctx.canEdit ? `<button type="button" class="btn sm ${ui.sleepKlus === k.id ? 'primary' : ''}" data-sk="sleep" aria-pressed="${ui.sleepKlus === k.id}">${ui.sleepKlus === k.id ? '🔓 Open voor slepen' : '🔒 Open voor slepen'}</button>` : ''}<button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
+    return `${isOptie(k) ? `<div class="skoptie ${optieVerlopen(k) ? 'oud' : ''}">${esc(optieTekst(k))}</div>` : ''}<div class="skkop"><div class="skwie">${k.order.nummer ? `<span class="wonr">${esc(k.order.nummer)}</span> ` : ''}<b>${esc(k.klant)}</b><small>${esc([kopVan(k), tijd(k.aanwezig % 24) + '–' + tijdD(k.eindLoc)].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn ghost sm" data-sk="sluit" aria-label="Sluiten">✕</button></div>
       <div class="skbody">
         ${v.nodig || v.nodigMat ? `<div class="sktel"><span class="${v.open || v.extra ? 'mis' : 'ok'}">P ${v.gepland}/${v.nodig}</span><span class="${v.openMat || v.extraMat ? 'mis' : 'ok'}">M ${v.geplandMat}/${v.nodigMat}</span>${nog.length ? `<em>nog nodig: ${esc(nog.join(', '))}</em>` : ''}</div>` : ''}
         <h4>Ploeg</h4><div class="skploeg">${(k.medewerkers.map(chip).join('') + k.inhuur.map(x => `<span class="mwchip ${ui.pick === 'ext:' + x.id ? 'pick-on' : ''}" ${kan ? `data-drag="ih" data-id="${esc(x.id)}"` : ''} data-skchip="ext:${esc(x.id)}" role="button" tabindex="0" title="Sleep op een materieelstuk, of klik de naam en daarna het stuk"><i class="grip">INH</i>${esc(x.naam)}${vakTekst(mensVak('ext:' + x.id))}${aant('ext:' + x.id) ? `<small>${aant('ext:' + x.id)}</small>` : ''}${kan ? `<button type="button" class="x" data-skweg-ih="${esc(x.id)}" aria-label="${esc(x.naam)} van de klus halen" title="Van de klus halen">✕</button>` : ''}</span>`).join('') + plekMens) || (kan ? '<span class="skleeg mens">+ sleep een medewerker hierheen</span>' : '<span class="hint">Nog niemand ingepland</span>')}</div>
@@ -1631,6 +1635,7 @@
   function openSnel(id, el) {
     const k = data.klussen.find(x => x.id === id); const sk = ctx.container.querySelector('#snelkaart'); if (!k || !sk) return;
     if (ui.snel !== id) ui.skAnder = false;
+    if (ui.sleepKlus && ui.sleepKlus !== id) sleepOpenZet(ui.sleepKlus);
     if (el) { const tr = el.closest && el.closest('.track'); ui.snelOvz = !!(tr && (tr.dataset.mw === '_ovz' || tr.dataset.mw === '_none')); } else if (ui.snel !== id) ui.snelOvz = false;
     verbergHover(); if (ui.snel !== id) ui.pick = null; ui.snel = id; ui.sel = id; ui.snelWerk = k.werkId; ui.snelDatum = k.datum;
     { const tr = el && el.closest && el.closest('.track'); const mw = tr && tr.dataset.mw; ui.snelMw = mw && mw !== '_none' && mw !== '_ovz' ? mw : (ui.snelMw || null); }
@@ -1648,7 +1653,7 @@
     ctx.container.querySelectorAll('.blok.sel').forEach(b => b.classList.remove('sel'));
     ctx.container.querySelectorAll(`.blok[data-id="${CSS.escape(id)}"]`).forEach(b => b.classList.add('sel'));
   }
-  function sluitSnel() { ui.pick = null; ui.snelMw = null; const sk = ctx && ctx.container.querySelector('#snelkaart'); ui.snel = null; ui.sel = null; if (sk) { sk.hidden = true; sk.innerHTML = ''; } ctx && ctx.container.querySelectorAll('.blok.sel').forEach(b => b.classList.remove('sel')); }
+  function sluitSnel() { if (ui.sleepKlus) sleepOpenZet(ui.sleepKlus); ui.pick = null; ui.snelMw = null; const sk = ctx && ctx.container.querySelector('#snelkaart'); ui.snel = null; ui.sel = null; if (sk) { sk.hidden = true; sk.innerHTML = ''; } ctx && ctx.container.querySelectorAll('.blok.sel').forEach(b => b.classList.remove('sel')); }
 
   function vensterConcept(windowData) {
     const job = windowData.klus, order = windowData.werkopdracht;
@@ -2253,7 +2258,6 @@
     if (d.pool) { ui.pool = poolKeuze(d.pool); ui.q = ''; bewaar('vsvk-pb-pool', ui.pool); render(); return true; }
     if (d.zoom) { ui.zoom = +d.zoom; bewaar('vsvk-pb-zoom', ui.zoom); render(); return true; }
     if (d.sk === 'sluit') { sluitSnel(); return true; }
-    if (d.sk === 'sleep') { if (ui.snel) sleepOpenZet(ui.snel); return true; }
     if (d.sk === 'open') { const k = data.klussen.find(x => x.id === ui.snel); if (k) openEditor(k.id); return true; }
     if (d.sk === 'alsploeg') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); ploegVanKlus(k); } return true; }
     if (d.sk === 'morgen' || d.sk === 'naarma') { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.snelOvz) morgenOok(k, d.d || null); return true; }
@@ -2271,6 +2275,7 @@
     if (a === 'dag') { const n = +d.n; zetDatum(addDays(ui.datum, ui.week ? 7 * n : n)); return true; }
     if (a === 'vandaag') { zetDatum(vandaag()); return true; }
     if (a === 'magazijn') { openMagazijn(); return true; }
+    if (a === 'sleepslot') { if (ui.sleepKlus !== d.id) sleepOpenZet(d.id); openSnel(d.id, b.closest('.blok')); return true; }
     if (a === 'magsluit') { sluitMagazijn(); return true; }
     if (a === 'magprint') { try { window.print(); } catch { /* geen printer */ } return true; }
     if (a === 'morgen') { zetDatum(addDays(vandaag(), 1)); return true; }
@@ -2409,6 +2414,7 @@
     });
     container.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
+      if (e.target.closest && e.target.closest('[data-slot]')) return;
       let rz = e.target.closest('[data-resize]'); const el0 = e.target.closest('[data-drag]');
       // de gekleurde linkerrand van een blok hoort bij de begintijd-greep
       if (!rz && el0 && el0.matches('.blok[data-drag="blok"]') && e.clientX - el0.getBoundingClientRect().left <= 5) rz = el0.querySelector('[data-resize="l"]');
