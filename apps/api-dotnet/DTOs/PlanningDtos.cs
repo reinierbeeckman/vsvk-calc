@@ -20,7 +20,6 @@ public sealed record PlanningMaterieelDto(
 public sealed record PlanningActiveRequest(bool? Actief);
 /// <summary>Declarabel = op het planbord (op_planbord). Geldt voor eigen medewerkers en inhuurmedewerkers.</summary>
 public sealed record PlanningDeclarabelRequest(bool? Declarabel);
-public sealed record PlanningVersionDto(long Version);
 
 public sealed record PlanningCustomerListDto(
   int Id, bool Actief, string Debiteurnummer, string Bedrijfsnaam, string? Telefoon,
