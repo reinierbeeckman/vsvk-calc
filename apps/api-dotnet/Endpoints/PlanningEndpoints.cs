@@ -228,7 +228,9 @@ public static class PlanningEndpoints
     lists.MapGet("/medewerkers", async (Guid? vestigingId, bool? alle, bool? alleVestigingen, ClaimsPrincipal user, PlanningRepository repository, CancellationToken cancellationToken) =>
     {
       if (!VsvkRoles.HasRequiredVestigingScope(user)) return Results.Forbid();
-      return Results.Ok(await repository.ListEmployeesAsync(GekozenVestiging(user, vestigingId, alle == true || alleVestigingen == true), cancellationToken));
+      return Results.Ok(await repository.ListEmployeesAsync(
+        // alle=true (namen opzoeken op planbord en werkbonnen): zoals vanouds, de eigen vestiging of alles voor directie
+        alle == true ? Branch(user) : GekozenVestiging(user, vestigingId, alleVestigingen == true), cancellationToken));
     }).Produces<List<PlanningEmployeeDto>>(200).Produces(401).Produces(403);
 
     group.MapGet("/medewerkers/{id:guid}", async (Guid id, HttpContext context, PlanningRepository repository, CancellationToken cancellationToken) =>
