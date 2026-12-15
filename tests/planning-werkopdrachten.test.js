@@ -232,7 +232,8 @@ test('stap 1 voegt klant en opdracht VSVK samen in drie vakken, met alle velden'
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
   const sectie = bron.slice(bron.indexOf('id="stap_klant"'), bron.indexOf('id="stap_wanneer"'));
   assert.equal(sectie.split('class="wsec wvak"').length - 1, 3);
-  for (const veld of ['w_klantId', 'wk_bedrijf', 'w_bkeuze', 'w_bnaam', 'w_btel', 'w_bmail', 'w_titel', 'w_vestiging', 'w_internNr', 'w_optieNoot', 'w_optieTot']) assert.ok(sectie.includes(`id="${veld}"`), veld);
+  for (const veld of ['w_klantId', 'wk_bedrijf', 'w_bkeuze', 'w_bnaam', 'w_btel', 'w_bmail', 'w_titel', 'w_internNr', 'w_optieNoot', 'w_optieTot']) assert.ok(sectie.includes(`id="${veld}"`), veld);
+  assert.match(sectie, /comboHTML\(\{ id: 'w_vestiging', attr: 'vestzoek'/, 'vestiging is dezelfde doorzoekbare lijst als klant');
   assert.match(sectie, /keus\('wsoort'/); assert.match(sectie, /keus\('woptie'/);
   assert.doesNotMatch(bron, /'vsvk'/, 'de losse stap bestaat niet meer');
 });

@@ -122,7 +122,7 @@
     const k = kaartInfo(w, refs), naam = (((refs && refs.vestigingen) || []).find(x => x.id === w.vestigingId) || {}).naam;
     if (k.soort === 'pin') return 'De kaart toont de GPS-locatie.';
     if (k.soort === 'adres') return 'De kaart toont het werkadres.';
-    return k.q ? 'De kaart toont ' + (naam ? 'vestiging ' + naam : 'de vestiging') + '. Vul het werkadres in om de kaart te verplaatsen.' : 'Kies een vestiging (stap 2) of vul het werkadres in om de kaart te tonen.';
+    return k.q ? 'De kaart toont ' + (naam ? 'vestiging ' + naam : 'de vestiging') + '. Vul het werkadres in om de kaart te verplaatsen.' : 'Kies een vestiging (stap 1) of vul het werkadres in om de kaart te tonen.';
   }
 
   /* vestiging van de ingelogde gebruiker (Keycloak-claim, via /api/planning/rechten/mij): id of naam */
@@ -517,7 +517,7 @@
         <div class="adr"><label class="f">Straat<input id="wk_straat" data-nk="straat" value="${esc(nk.straat || '')}"></label><label class="f">Huisnr<input id="wk_huisnr" data-nk="huisnr" value="${esc(nk.huisnr || '')}"></label><label class="f">Toev.<input id="wk_toev" data-nk="toev" value="${esc(nk.toev || '')}"></label></div>
         <div class="adr2"><label class="f">Postcode<input id="wk_postcode" data-nk="postcode" value="${esc(nk.postcode || '')}" placeholder="1234 AB"></label><label class="f">Plaats<input id="wk_plaats" data-nk="plaats" value="${esc(nk.plaats || '')}"></label></div>
         <div class="fg t2"><label class="f">Telefoon algemeen<input id="wk_telefoon" data-nk="telefoon" value="${esc(nk.telefoon || '')}"></label><label class="f">E-mail algemeen<input id="wk_email" data-nk="email" value="${esc(nk.email || '')}"></label></div></div>`
-      : `<div class="klantrij"><label class="f">Klant *<span class="kcombo"><input id="w_klantId" data-klantzoek="1" role="combobox" aria-expanded="false" aria-controls="w_klantlijst" aria-autocomplete="list" autocomplete="off" placeholder="— kies klant —" value="${esc(kl ? klantLabel(kl) : '')}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle klanten tonen">▾</button><ul id="w_klantlijst" class="kcombo-lijst" role="listbox" aria-label="Klanten" hidden>${refs.klanten.slice().sort((a, c) => String(a.naam).localeCompare(String(c.naam), 'nl')).map(c => `<li role="option" data-kwaarde="${esc(klantLabel(c))}" aria-selected="${kl && String(kl.id) === String(c.id)}">${esc(klantLabel(c))}</li>`).join('')}<li class="kcombo-leeg" hidden>Geen klant gevonden</li></ul></span></label>${w._isNew ? '<button class="btn" data-act="nknew">+ Nieuwe klant</button>' : ''}</div>
+      : `<div class="klantrij"><label class="f">Klant *<span class="kcombo"><input id="w_klantId" data-klantzoek="1" role="combobox" aria-expanded="false" aria-controls="w_klantlijst" aria-autocomplete="list" autocomplete="off" placeholder="— kies klant —" value="${esc(kl ? klantLabel(kl) : '')}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle klanten tonen">▾</button><ul id="w_klantlijst" class="kcombo-lijst" role="listbox" aria-label="Klanten" hidden>${refs.klanten.slice().sort((a, c) => String(a.naam).localeCompare(String(c.naam), 'nl')).map(c => `<li role="option" data-kwaarde="${esc(klantLabel(c))}" aria-selected="${kl && String(kl.id) === String(c.id)}">${esc(klantLabel(c))}</li>`).join('')}<li class="kcombo-leeg" hidden>Geen klant gevonden</li></ul></span></label></div>
         ${kl ? `<div class="kinfo"><div><b>${esc(kl.naam)}</b>${kl.debiteurnummer ? ' · deb. ' + esc(kl.debiteurnummer) : ''}</div><span>${esc(klantAdresVol(kl))}</span>${kl.telefoon || kl.email ? `<span>${esc([kl.telefoon, kl.email].filter(Boolean).join(' · '))}</span>` : ''}</div>` : ''}`}
       ${eerder.length ? `<div class="wsnel"><span class="lbl">Snel starten · klik een eerdere opdracht van ${esc(kl.naam)}</span><div class="wsnelkaarten">${eerder.map(x => `<button type="button" class="wsnelkaart" data-wkopie="${esc(x.id)}" title="Neemt omschrijving, adres, tijden en wie & wat nodig over (geen datum en ordernummer)"><b>${esc(x.korteWerkomschrijving || String(x.omschrijving || '').slice(0, 40))}</b><small>${esc(x.nummer || '')} · ${x.startOpLocatie ? tijd(urenVan(x.startOpLocatie)) : '—'} · ${som((x.behoeften || []))} mens</small></button>`).join('')}</div></div>` : ''}
      </div>
@@ -530,7 +530,7 @@
       <div class="f ordblok">Ordernummer klant${ordernrs.map((x, i) => `<span class="ordrij"><input ${i === 0 ? 'id="w_titel"' : ''} data-ordnr="${i}" value="${esc(x)}" aria-label="Ordernummer ${i + 1}">${ordernrs.length > 1 ? `<button type="button" class="btn ghost sm" data-act="wordmin" data-i="${i}" aria-label="Ordernummer weghalen">✕</button>` : ''}</span>`).join('')}<button type="button" class="btn sm" data-act="wordplus">+ Ordernummer</button></div>
      </div>
      <div class="wsec wvak"><h2>Opdracht VSVK</h2>
-      ${refs.vestigingen.length > 1 ? `<label class="f vestkeus">Vestiging *<select id="w_vestiging" data-w="vestigingId"><option value="">— kies vestiging —</option>${refs.vestigingen.map(v => `<option value="${esc(v.id)}" ${v.id === w.vestigingId ? 'selected' : ''}>${esc(v.naam)}</option>`).join('')}</select></label>` : ''}
+      ${refs.vestigingen.length > 1 ? `<label class="f vestkeus">Vestiging *${comboHTML({ id: 'w_vestiging', attr: 'vestzoek', idx: 1, waarde: vestNaam, opties: refs.vestigingen.map(v => v.naam), gekozen: vestNaam, leeg: '— kies vestiging —', label: 'Vestiging' })}</label>` : ''}
       <div class="f">Soort opdracht${keus('wsoort', 'Soort opdracht', w.soort === 'aangenomen' ? 'aangenomen' : 'regie', [['regie', 'Regie'], ['aangenomen', 'Aangenomen']])}
         <p class="hint">${w.soort === 'aangenomen' ? 'Vaste prijs. De uren worden geschreven op een intern projectnummer; er gaat geen urenproforma naar de klant.' : 'Uren en materieel worden achteraf afgerekend op basis van de werkbonnen.'}</p></div>
       ${w.soort === 'aangenomen' ? `<label class="f wkort">Projectnummer intern *<input id="w_internNr" data-w="internNr" value="${esc(w.internNr || '')}" class="${w._internFout ? 'fout' : ''}"></label>` : ''}
@@ -795,6 +795,7 @@
     if (d.wverhuur != null) { (w.materieel || []).filter(l => l.type === d.wverhuur).forEach(l => { l.verhuur = t.checked; }); return true; }
     if (d.ordnr != null) { w.ordernrs[+d.ordnr] = t.value; return false; }
     if (d.nk) { w._nk[d.nk] = t.value; return false; }
+    if (d.vestzoek) { const tekst = t.value.trim().toLowerCase(), v = tekst && data.refs.vestigingen.find(y => String(y.naam).toLowerCase() === tekst); w.vestigingId = v ? v.id : ''; return true; }
     if (d.mwzoek != null) { const l = w.mensen[+d.mwzoek]; if (!l) return false; l.mw = mwVanTekst(data.refs.medewerkers, t.value); return true; }
     if (d.stukzoek != null) {
       const l = w.materieel[+d.stukzoek]; if (!l) return false;
@@ -1042,7 +1043,7 @@
       const t = e.target; if (!t || !t.matches) return;
       if (t.id === 'werkq') { if (soort === 'input') { ui.q = t.value; clearTimeout(capTimer); capTimer = setTimeout(() => { laadLijst(); render(); }, 300); } return; }
       if (!ui.edit) return;
-      const zoek = t.dataset.klantzoek || t.dataset.mwzoek != null || t.dataset.stukzoek != null;
+      const zoek = t.dataset.klantzoek || t.dataset.vestzoek || t.dataset.mwzoek != null || t.dataset.stukzoek != null;
       if (soort === 'input' && (t.matches('select') || t.type === 'checkbox' || t.type === 'date' || zoek)) return;
       if (soort === 'change' && !(t.matches('select') || t.type === 'checkbox' || t.type === 'date' || t.dataset.wt || t.dataset.dt || zoek)) { clearTimeout(samenTimer); samenTimer = setTimeout(samenVernieuw, 0); return; }
       const opnieuw = invoer(t);
