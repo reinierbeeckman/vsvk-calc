@@ -519,3 +519,11 @@ body.wsleept,body.wsleept *{cursor:ew-resize!important;user-select:none!importan
 #werkopdrachten-panel .wsamenkol .wsamen{top:8px}
 @media (max-width:980px){#werkopdrachten-panel .wform2.metzij{grid-template-columns:minmax(0,1fr)}#werkopdrachten-panel .wsamenkol .wsamen{position:static}}
 #werkopdrachten-panel .wsamenkol .wspacer{display:none}
+/* stap links minstens even hoog als de samenvatting rechts; de knoppen Vorige/Volgende staan dan onderaan */
+@media (min-width:981px){
+#werkopdrachten-panel .wform2.metzij{align-items:stretch}
+#werkopdrachten-panel .wform2.metzij .wstap{display:flex;flex-direction:column}
+#werkopdrachten-panel .wform2.metzij .wstap>*{flex:none}
+#werkopdrachten-panel .wform2.metzij .wstap>.btn{align-self:flex-start}
+#werkopdrachten-panel .wform2.metzij .wstap>.wtabnav{margin-top:auto}
+}
