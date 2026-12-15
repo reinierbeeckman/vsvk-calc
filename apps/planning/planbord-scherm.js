@@ -565,6 +565,12 @@
     return { cls: 'st-gepland', txt: 'Gepland: ' + ks.map(k => kVoor(k, m.id)).sort((a, b) => a.start - b.start).map(k => tijd(((k.start % 24) + 24) % 24) + '–' + tijdD(k.start + k.duur)).join(', '), u };
   }
   /* categorie van een materieelstuk (bijv. Graafmachine), voor de tekst 'Graafmachine · Beschikbaar' */
+  /* naam van een stuk op het planbord (slepen, snelkaart, blokken): kenteken voorop; zonder kenteken de zoeknaam (bijv. 'BW035 - Bakwagen') */
+  function matWeergave(m) {
+    const naam = String(m.naam || '').trim(), ken = String(m.kenteken || '').trim(), zoek = String(m.zoeknaam || '').trim();
+    const voor = ken && ken !== naam ? ken : !ken && zoek && zoek !== naam ? zoek : '';
+    return voor ? voor + ' - ' + naam : naam;
+  }
   /* materieelkaartje in de lijst links: kenteken, zoeknaam eronder, omschrijving groen (beschikbaar) of rood (niet) */
   function matKaart(t, st) {
     const ken = String(t.kenteken || '').trim(), zoek = String(t.zoeknaam || '').trim(), oms = String(t.omschrijving || t.naam || '').trim();
@@ -595,7 +601,7 @@
       data.klanten = form.klanten || []; data.types = form.materieelTypes || []; data.artikelen = form.artikelen || [];
       data.vestigingen = (form.vestigingen || []).slice().sort((a, b) => String(a.naam).localeCompare(String(b.naam), 'nl'));
       try { const mij = await ctx.request('/api/planning/rechten/mij'); data.mijnVest = mij && mij.vestigingId || null; } catch { data.mijnVest = null; }
-      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: (m.kenteken && String(m.kenteken).trim() && m.kenteken !== m.naam ? String(m.kenteken).trim() + ' - ' : '') + m.naam, kenteken: m.kenteken || '', zoeknaam: m.zoeknaam || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
+      data.alleMat = data.mat = (form.materieel || []).map(m => ({ id: m.id, omschrijving: m.naam, naam: matWeergave(m), kenteken: m.kenteken || '', zoeknaam: m.zoeknaam || '', groepId: m.groepId, categorieId: m.categorieId, standplaatsId: m.standplaatsId || null, type: (data.types.find(t => t.id === m.categorieId) || {}).naam || '', code: '' }));
       // eigen medewerker op niet declarabel: ook zijn inhuurrij in loondienst (zelfde naam) niet op het planbord
       data.nietDeclarabel = new Set((mw || []).filter(m => m.actief !== false && m.opPlanbord === false).map(naamSleutel));
       data.alleMw = data.mw = (mw || []).filter(m => m.actief !== false && m.opPlanbord !== false).map(m => ({ id: m.id, naam: m.naam || 'Medewerker', functie: m.functie || '', vestiging: m.vestiging || '', telefoon: m.telefoon || '', skills: (m.skills || []).map(x => ({ naam: x.naam, geldigTot: x.geldigTot || null })) })).sort(byName);
