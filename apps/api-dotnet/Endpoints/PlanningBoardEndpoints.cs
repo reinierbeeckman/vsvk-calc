@@ -655,8 +655,8 @@ public static class PlanningBoardEndpoints
           return $"{klus}: een inzet op {assignment.Datum:dd-MM} valt buiten de klusperiode ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}).";
         if (assignment.MedewerkerId.HasValue == assignment.InhuurmedewerkerId.HasValue)
           return $"{klus}: een inzet op {assignment.Datum:dd-MM} heeft geen (of twee) medewerkers.";
-        if (assignment.StartTijd is not null && assignment.EindTijd is not null && assignment.EindTijd <= assignment.StartTijd)
-          return $"{klus}: een inzet op {assignment.Datum:dd-MM} eindigt voor de begintijd.";
+        if (InzetTijden.Gelijk(assignment.StartTijd, assignment.EindTijd))
+          return $"{klus}: een inzet op {assignment.Datum:dd-MM} heeft dezelfde begin- en eindtijd.";
         if (assignment.Werkbon is { } slip &&
             (string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 || slip.Status is null || !SlipStatuses.Contains(slip.Status)))
           return $"{klus}: werkbon {slip.Nummer} heeft een ongeldig nummer of status.";
@@ -699,8 +699,7 @@ public static class PlanningBoardEndpoints
       return false;
     if (request.Medewerkers.Any(item =>
           item.MedewerkerId.HasValue == item.InhuurmedewerkerId.HasValue ||
-          item.StartTijd.HasValue != item.EindTijd.HasValue ||
-          item.StartTijd is { } personStart && item.EindTijd <= personStart) ||
+          !InzetTijden.Geldig(item.StartTijd, item.EindTijd)) ||
         request.Medewerkers.Where(item => item.MedewerkerId.HasValue)
           .GroupBy(item => item.MedewerkerId).Any(group => group.Count() > 1) ||
         request.Medewerkers.Where(item => item.InhuurmedewerkerId.HasValue)
