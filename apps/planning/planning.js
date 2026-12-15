@@ -746,12 +746,12 @@
     }
     /* Inhuurmedewerkers van deze leverancier (toevoegen, gegevens, actief) en ZZP'ers met KvK, btw en inkooptarief per functie
        voor de self-bill. Per persoon opslaan met If-Match op de versie van de inhuurmedewerker. */
-    async function zzpSectie(container, leverancierId, canEdit, actueel, bestaand) {
+    async function zzpSectie(container, leverancierId, canEdit, actueel, bestaand, koppel) {
       const section = bestaand || document.createElement('section'); section.className = 'fsec stam zzp'; section.replaceChildren();
       const heading = document.createElement('h3'); heading.textContent = 'Inhuurmedewerkers & ZZP';
       const uitleg = document.createElement('p'); uitleg.className = 'hint'; uitleg.textContent = 'Mensen die via deze leverancier worden ingehuurd. Is iemand ZZP\'er (eigen bedrijf), zet dan ZZP aan en vul KvK-nummer en inkooptarief per functie in: daarmee maakt Werkbonnen › Self-bill ZZP de factuur namens hem of haar.';
       section.append(heading, uitleg); if (!bestaand) container.append(section);
-      const opnieuw = () => zzpSectie(container, leverancierId, canEdit, actueel, section);
+      const opnieuw = () => zzpSectie(container, leverancierId, canEdit, actueel, section, koppel);
       const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
       const veld = (grid, label, input) => { const l = el('label', { className: 'field' }); l.append(el('strong', { textContent: label }), input); grid.append(l); return input; };
       if (canEdit) {
@@ -836,7 +836,7 @@
           const plus = el('button', { type: 'button', className: 'btn sm', textContent: '+ Tarief', hidden: !canEdit });
           const opslaan = el('button', { type: 'button', className: 'btn sm primary', textContent: 'Inhuurmedewerker opslaan', disabled: !behoud, hidden: !canEdit });
           const status = el('span', { className: 'hint' }); status.setAttribute('role', 'status');
-          const klaar = () => { opslaan.disabled = false; if (!behoud) status.textContent = ''; };
+          const klaar = () => { opslaan.disabled = false; if (!behoud) status.textContent = ''; koppel?.wijzig(); };
           const tekenRegels = () => {
             body.replaceChildren();
             regels.forEach((t, i) => {
@@ -859,13 +859,13 @@
           act.addEventListener('click', () => { const aan = act.getAttribute('aria-checked') !== 'true'; act.setAttribute('aria-checked', String(aan)); act.classList.toggle('on', aan); klaar(); });
           cb.addEventListener('change', () => { zzpDeel.hidden = !cb.checked; klaar(); });
           [naam, functie, tel, mail, uit, kvk, btw, regel].forEach(x => { x.addEventListener('input', klaar); x.addEventListener('change', klaar); });
-          opslaan.addEventListener('click', async () => {
+          const bewaar = async () => {
             const invoer = { naam: naam.value.trim(), functie: functie.value.trim(), telefoon: tel.value.trim(), email: mail.value.trim(), actief: act.getAttribute('aria-checked') === 'true', uitDienstPer: uit.value,
               zzp: cb.checked, kvk: kvk.value.trim(), btwNummer: btw.value.trim(), sbBtw: regel.value, tarieven: regels.filter(t => t.functieId).map(t => ({ ...t })) };
-            if (!invoer.naam) { status.textContent = 'Vul de naam in.'; return; }
-            if (invoer.zzp && !invoer.kvk) { status.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return; }
-            if (invoer.tarieven.some(t => t.prijs === '' || !(Number(t.prijs) >= 0))) { status.textContent = 'Controleer de tarieven.'; return; }
-            if (new Set(invoer.tarieven.map(t => t.functieId)).size !== invoer.tarieven.length) { status.textContent = 'Elke functie maar één keer.'; return; }
+            if (!invoer.naam) { status.textContent = 'Vul de naam in.'; return false; }
+            if (invoer.zzp && !invoer.kvk) { status.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return false; }
+            if (invoer.tarieven.some(t => t.prijs === '' || !(Number(t.prijs) >= 0))) { status.textContent = 'Controleer de tarieven.'; return false; }
+            if (new Set(invoer.tarieven.map(t => t.functieId)).size !== invoer.tarieven.length) { status.textContent = 'Elke functie maar één keer.'; return false; }
             opslaan.disabled = true; status.textContent = 'Opslaan…';
             const url = '/api/planning/inhuurmedewerkers/' + encodeURIComponent(persoon.id);
             try {
@@ -879,14 +879,16 @@
               basis = await request(url + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' },
                 body: JSON.stringify({ zzp: invoer.zzp, kvk: invoer.kvk || null, btwNummer: invoer.btwNummer || null, sbBtw: invoer.sbBtw, tarieven: invoer.tarieven.map(t => ({ functieId: Number(t.functieId), prijs: Number(t.prijs) })) }) });
               stam = { ...stam, version: basis.version };
-              teken(basis); kaart.querySelector('[role=status]').textContent = 'Opgeslagen.';
+              teken(basis); kaart.querySelector('[role=status]').textContent = 'Opgeslagen.'; koppel?.wijzig(); return true;
             } catch (error) {
               if (error.status === 412) {
                 try { const [l, z] = await Promise.all([request('/api/planning/inhuurmedewerkers'), request(url + '/zzp')]); stam = (l || []).find(x => x.id === persoon.id) || stam; basis = z; } catch { /* oude stand */ }
-                teken(basis, invoer);
-              } else { status.textContent = 'Opslaan mislukt: ' + error.message; opslaan.disabled = false; }
+                teken(basis, invoer); return false;
+              } else { status.textContent = 'Opslaan mislukt: ' + error.message; opslaan.disabled = false; return false; }
             }
-          });
+          };
+          opslaan.addEventListener('click', bewaar);
+          if (koppel) koppel.kaarten.set(persoon.id, { dirty: () => !opslaan.disabled && !opslaan.hidden && kaart.isConnected, bewaar });
         };
         teken(basis);
       }
@@ -965,7 +967,11 @@
             }
             content.replaceChildren(grid);
           }
-          await zzpSectie(content, item.id, canEdit, () => sequence === detailNumber && detail.open);
+          /* de onderste Opslaan bewaart ook de gewijzigde inhuurkaarten (anders blijft hij uit als je alleen daar iets wijzigt) */
+          const kaarten = new Map();
+          if (detailDraft) detailDraft.extra = { dirty: () => [...kaarten.values()].some(k => k.dirty()),
+            save: async () => { for (const k of [...kaarten.values()]) if (k.dirty() && !await k.bewaar()) throw new Error('controleer de gegevens van de inhuurmedewerker'); } };
+          await zzpSectie(content, item.id, canEdit, () => sequence === detailNumber && detail.open, undefined, { kaarten, wijzig: () => detailDraft?.refresh?.() });
         } catch (error) {
           if (sequence === detailNumber && detail.open) {
             if (error.status === 403) {

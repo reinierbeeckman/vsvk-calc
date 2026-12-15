@@ -81,7 +81,7 @@
     }
     function updateState() {
       state.dirty = fields.some(field => !same(read(field), state.baseline[field.key]));
-      save.disabled = !state.dirty || state.saving || !!state.conflict;
+      save.disabled = !(state.dirty || !!(state.extra && state.extra.dirty())) || state.saving || !!state.conflict;
       for (const node of nodes) node.disabled = state.saving;
     }
     async function getLatest() {
@@ -117,6 +117,14 @@
     for (const field of fields) if (field.type === 'skills') content.append(controls[field.key]);
     content.append(status, conflict);
     save.onclick = async () => {
+      // alleen gekoppelde onderdelen (bv. inhuurkaarten) gewijzigd: die bewaren, zonder de velden van dit record
+      if (!state.dirty && state.extra && state.extra.dirty()) {
+        state.saving = true; status.textContent = ''; updateState();
+        try { await state.extra.save(); status.textContent = 'Opgeslagen.'; }
+        catch (error) { status.textContent = 'Opslaan mislukt: ' + error.message; }
+        finally { state.saving = false; if (isCurrent()) updateState(); }
+        return;
+      }
       const values = Object.fromEntries(fields.map(field => [field.key, read(field)]));
       if (fields.some(field => (field.required && (values[field.key] == null || values[field.key] === '')) || (field.type === 'number' && values[field.key] != null && !Number.isFinite(values[field.key])) || (field.type === 'skills' && values[field.key].some(skill => !skill.naam)))) {
         status.textContent = 'Controleer de verplichte velden en de ingevulde bedragen.'; return;
@@ -131,12 +139,14 @@
         if (!isCurrent()) return;
         state.baseline = saved; for (const field of fields) set(field, saved[field.key]);
         status.textContent = 'Opgeslagen.'; onSaved(saved);
+        if (state.extra && state.extra.dirty()) await state.extra.save();
       } catch (error) {
         if (!isCurrent()) return;
         if (error.status === 412) { state.conflict = { unavailable: true }; status.textContent = 'Dit record is door iemand anders gewijzigd.'; await getLatest(); }
         else status.textContent = 'Opslaan mislukt: ' + error.message;
       } finally { state.saving = false; finish(); if (isCurrent()) updateState(); }
     };
+    state.refresh = updateState;
     updateState();
     return state;
   }
