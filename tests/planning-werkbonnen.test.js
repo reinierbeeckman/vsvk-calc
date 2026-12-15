@@ -186,6 +186,19 @@ test('bekijk-popup heeft Status, WhatsApp, Uren invullen en een PDF-keuzemenu (b
   m.ui.modal = null; m.data.dig = new Map();
 });
 
+test('bediener: een klus die bewust 0 medewerkers nodig heeft (alleen materieel) vraagt geen bediener', () => {
+  const B = window.VsvkBediener;
+  const stuk = [{ materieelId: 'x1', materieel: 'Kraan', datum: '2026-12-01' }];
+  const nul = { id: 'k1', datum: '2026-12-01', benodigdeMedewerkers: 0, behoeften: [{ soort: 'materieel', aantal: 1 }], inzetten: [], materieelInzetten: stuk };
+  assert.equal(B.ontbreekt({}, nul, new Map()).length, 0, '0/0 mensen: geen bediener nodig');
+  assert.equal(B.zonderMensen(nul, '2026-12-01'), true);
+  // staat er toch iemand op, dan geldt de gewone regel weer
+  assert.deepEqual(B.ontbreekt({}, { ...nul, inzetten: [{ medewerkerId: 'm1', datum: '2026-12-01' }] }, new Map()).map(x => x.naam), ['Kraan']);
+  // wel mensen nodig, of aantal onbekend: gewone regel
+  assert.deepEqual(B.ontbreekt({}, { ...nul, benodigdeMedewerkers: 1, behoeften: [{ soort: 'mens', aantal: 1 }] }, new Map()).map(x => x.naam), ['Kraan']);
+  assert.deepEqual(B.ontbreekt({}, { id: 'k2', datum: '2026-12-01', inzetten: [], materieelInzetten: stuk }, new Map()).map(x => x.naam), ['Kraan']);
+});
+
 test('bediener ontbreekt: materieel zonder bediener op de klus blokkeert, losse verhuur niet', () => {
   const B = window.VsvkBediener;
   const job = { id: 'k1', datum: '2026-12-01', inzetten: [{ medewerkerId: 'm1', datum: '2026-12-01' }], materieelInzetten: [{ materieelId: 'x1', materieel: 'Kraan', datum: '2026-12-01' }, { materieelId: 'x2', materieel: 'Dumper', datum: '2026-12-01', medewerkerId: 'm1' }] };

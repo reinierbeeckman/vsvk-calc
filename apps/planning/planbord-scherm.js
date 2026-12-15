@@ -2574,7 +2574,7 @@
       const v = vulling(k);
       if (v.open || v.openMat) out.push({ ...base, groep: 'open', tekst: `${v.open + v.openMat} plek${v.open + v.openMat > 1 ? 'ken' : ''} open`, sub: nogNodig(v).join(', '), acties: [['Invullen', 'klus', 'primary']] });
       if (v.extra || v.extraMat) out.push({ ...base, groep: 'over', tekst: [v.extra ? `${v.extra} ${v.extra === 1 ? 'mens' : 'mensen'} meer dan gevraagd (${v.gepland}/${v.nodig})` : '', v.extraMat ? `${v.extraMat} materieel meer dan gevraagd (${v.geplandMat}/${v.nodigMat})` : ''].filter(Boolean).join(' · '), sub: 'open de klus en bevestig de overcapaciteit', acties: [['Klus openen', 'klus', 'primary']] });
-      if (!(v.open || v.openMat) && !k.medewerkers.length && !k.inhuur.length && !v.nodig) out.push({ ...base, groep: 'open', tekst: 'Nog niemand ingepland', sub: 'losse klus zonder medewerker', acties: [['Openen', 'klus', 'primary']] });
+      if (!(v.open || v.openMat) && !k.medewerkers.length && !k.inhuur.length && !v.nodig && !(v.nodigMat || k.materieel.length)) out.push({ ...base, groep: 'open', tekst: 'Nog niemand ingepland', sub: 'losse klus zonder medewerker', acties: [['Openen', 'klus', 'primary']] });
       // certificaten en keuringen
       for (const m of k.medewerkers) {
         const mw = data.mw.find(x => x.id === m); if (!mw) continue;
