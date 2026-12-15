@@ -391,7 +391,7 @@
     const tel = t => t ? `<a href="tel:${esc(t.replace(/\s+/g, ''))}">${esc(t)}</a>` : '<span class="geen">geen nummer</span>';
     return `<div class="paper">
     <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span><b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.nummer)}</b></span><br><span>${esc(langeDatum(w.datum))}</span></div></div>
-    <div class="wbkop"><span class="wbnaam">${esc(w.mw)}</span>${w.functieCode ? `<span class="wbcode" title="Code arbeid">${esc(w.functieCode)}</span>` : ''}</div>
+    <div class="wbkop"><span class="wbnaam">${esc(w.mw)}</span></div>
     <div class="wbtop">
       <div class="box wbplan"><span class="lbl">Klant &amp; planning</span>
         <div class="wbpgrid">

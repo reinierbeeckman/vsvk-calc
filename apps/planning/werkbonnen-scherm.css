@@ -343,7 +343,6 @@
 #werkbonnen-scherm .paper .wbkop{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap;margin-top:-2px}
 #werkbonnen-scherm .paper .wbnr{font:700 22px var(--f-mono,monospace);letter-spacing:.02em}
 #werkbonnen-scherm .paper .wbnaam{font:400 30px/1.1 var(--f-display,sans-serif);letter-spacing:.01em}
-#werkbonnen-scherm .paper .wbcode{padding:2px 8px;border:1.5px solid #222;font:700 16px/1.2 var(--f-mono,monospace);letter-spacing:.04em;vertical-align:middle}
 #werkbonnen-scherm .paper .cols.cols2{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 #werkbonnen-scherm .paper .wbplan>b{display:block;margin-bottom:6px}
 #werkbonnen-scherm .paper .wbpgrid{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;align-items:baseline}

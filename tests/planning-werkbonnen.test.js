@@ -115,11 +115,13 @@ test('digitaliseren: werkelijk en verkoop volgens de spelregels', () => {
   assert.equal(m.urenOverzicht({ ...basis, reg: { start: '', eind: '' } }), null);
 });
 
-test('werkbon: alleen de code van de functie, niet de functienaam', () => {
-  const met = m.paperHTML(m.normSlip({ ...lijstItem, functieId: 7, functieCode: 'VKM2' }), null);
-  assert.ok(met.includes('class="wbcode"') && met.includes('VKM2'), 'code staat op de bon');
-  assert.ok(!met.includes('Machinist'), 'functienaam niet op de bon');
-  assert.ok(!m.paperHTML(m.normSlip(lijstItem), null).includes('class="wbcode"'), 'zonder code geen vakje');
+test('werkbon: de functiecode staat niet achter de naam bovenaan, wel bij de ploeg op de klus; nooit de functienaam', () => {
+  const html = m.paperHTML(m.normSlip({ ...lijstItem, functieId: 7, functieCode: 'VKM2' }), null);
+  assert.ok(!html.includes('class="wbcode"'), 'geen code achter de naam bovenaan de bon');
+  assert.ok(!html.includes('wbcode'), 'kop zonder codevakje');
+  assert.ok(!html.includes('Machinist'), 'functienaam niet op de bon');
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8');
+  assert.match(bron, /<b>\$\{esc\(p\.naam\)\}<\/b>\$\{p\.code \? ` <span class="plcode">\$\{esc\(p\.code\)\}<\/span>` : ''\}/, 'code blijft bij de naam in de ploeg');
 });
 
 test('tekst in de werkbon wordt geëscaped', () => {
