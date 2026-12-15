@@ -515,17 +515,43 @@ body.wsleept,body.wsleept *{cursor:ew-resize!important;user-select:none!importan
 #werkopdrachten-panel .wkaart iframe{display:block;width:100%;height:100%;border:0}
 #werkopdrachten-panel .wkaarttekst{margin:0}
 @media (max-width:900px){#werkopdrachten-panel .wwerk{grid-template-columns:minmax(0,1fr)}#werkopdrachten-panel .wkaartkol{position:static}#werkopdrachten-panel .wkaart{height:260px}}
-/* samenvatting (inhoud van tab 6) als kolom rechts op tab 1 t/m 5 */
-#werkopdrachten-panel .wform2.metzij{grid-template-columns:minmax(0,1fr) 300px;gap:18px}
-#werkopdrachten-panel .wsamenkol{min-width:0}
-#werkopdrachten-panel .wsamenkol .wsamen{top:8px}
-@media (max-width:980px){#werkopdrachten-panel .wform2.metzij{grid-template-columns:minmax(0,1fr)}#werkopdrachten-panel .wsamenkol .wsamen{position:static}}
-#werkopdrachten-panel .wsamenkol .wspacer{display:none}
-/* stap links minstens even hoog als de samenvatting rechts; de knoppen Vorige/Volgende staan dan onderaan */
-@media (min-width:981px){
-#werkopdrachten-panel .wform2.metzij{align-items:stretch}
-#werkopdrachten-panel .wform2.metzij .wstap{display:flex;flex-direction:column}
-#werkopdrachten-panel .wform2.metzij .wstap>*{flex:none}
-#werkopdrachten-panel .wform2.metzij .wstap>.btn{align-self:flex-start}
-#werkopdrachten-panel .wform2.metzij .wstap>.wtabnav{margin-top:auto}
-}
+/* stap Klant & opdracht: drie vakken naast elkaar; velden zo breed als hun inhoud */
+#werkopdrachten-panel .wdrie{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+#werkopdrachten-panel .wdrie[hidden]{display:none!important}
+#werkopdrachten-panel .wvak{align-content:start;gap:14px;padding:16px 18px 20px}
+#werkopdrachten-panel .wvak>*{min-width:0;max-width:400px}
+#werkopdrachten-panel .wvak .klantrij{grid-template-columns:minmax(0,1fr)}
+#werkopdrachten-panel .wvak .klantrij>.btn{justify-self:start}
+#werkopdrachten-panel .wvak .fg.t3,#werkopdrachten-panel .wvak .fg.t2{grid-template-columns:minmax(0,1fr)}
+#werkopdrachten-panel .wvak #w_btel,#werkopdrachten-panel .wvak #wk_telefoon{max-width:190px}
+#werkopdrachten-panel .wvak .ordblok{gap:6px}
+#werkopdrachten-panel .wvak .ordrij{max-width:260px}
+#werkopdrachten-panel .wvak .wkort{max-width:220px}
+#werkopdrachten-panel .wvak .optievelden{display:grid;gap:14px}
+#werkopdrachten-panel .wvak .wsnelkaarten{grid-template-columns:minmax(0,1fr)}
+#werkopdrachten-panel .wvak .f .hint{margin:3px 0 0;text-transform:none;letter-spacing:0;font-weight:400;font-size:12.5px;line-height:1.4}
+#werkopdrachten-panel .wkeus{display:flex;max-width:290px}
+#werkopdrachten-panel .wkeus button{flex:1;min-height:34px;font-size:13px}
+@media (max-width:1100px){#werkopdrachten-panel .wdrie{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){#werkopdrachten-panel .wdrie{grid-template-columns:minmax(0,1fr)}}
+/* overige stappen: invoervelden niet breder dan nodig */
+#werkopdrachten-panel .wwerk{grid-template-columns:minmax(0,620px) minmax(280px,1fr)}
+#werkopdrachten-panel .weisen .srow{grid-template-columns:minmax(130px,200px) minmax(0,380px) auto;justify-content:start}
+#werkopdrachten-panel .wmat .nrow{max-width:820px}
+#werkopdrachten-panel #stap_wanneer .fg.t3{max-width:640px}
+@media (max-width:900px){#werkopdrachten-panel .wwerk{grid-template-columns:minmax(0,1fr)}}
+/* samenvatting (inhoud van de laatste tab) als balk onderaan op de andere tabs */
+#werkopdrachten-panel .wsamenlijst>div{display:contents}
+#werkopdrachten-panel .wsambalk{min-width:0}
+#werkopdrachten-panel .wsambalk .wsamen{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:12px 26px;padding:12px 18px}
+#werkopdrachten-panel .wsambalk .wstaplijst{display:none}
+#werkopdrachten-panel .wsambalk .wsamenkop small:empty{display:none}
+#werkopdrachten-panel .wsambalk .wsamenlijst{display:flex;flex-wrap:wrap;gap:8px 24px;padding:0;border:0}
+#werkopdrachten-panel .wsambalk .wsamenlijst>div{display:grid;gap:1px;max-width:230px}
+#werkopdrachten-panel .wsambalk .wsamenlijst dt{font-size:12px}
+#werkopdrachten-panel .wsambalk .wnog,#werkopdrachten-panel .wsambalk .wklaar{flex:0 1 auto}
+#werkopdrachten-panel .wsambalk .foutmelding{flex:1 1 100%;margin:0}
+#werkopdrachten-panel .wsambalk .wfoot2{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:1 1 auto;margin-left:auto}
+#werkopdrachten-panel .wsambalk .wfoot2 .btn{width:auto;white-space:nowrap}
+#werkopdrachten-panel .wsambalk .wfoot2 .wspacer{flex:1}
+@media (min-width:1200px) and (min-height:700px){#werkopdrachten-panel .wsambalk{position:sticky;bottom:0;z-index:5}}

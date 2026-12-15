@@ -219,14 +219,22 @@ test('stap Werk: velden links en kaart rechts, met het label Intern behouden', (
   assert.match(sectie, /<aside class="wkaartkol"[\s\S]*data-kaart[\s\S]*btn gmaps[\s\S]*<\/aside>/);
 });
 
-test('samenvatting (inhoud van tab 6) staat op tab 1 t/m 5 in de kolom rechts en op tab 6 in de sectie, nooit dubbel', () => {
+test('samenvatting staat als balk onderaan op de invulstappen en op de laatste tab in de sectie, nooit dubbel', () => {
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
   assert.equal(bron.split('class="wsamen"').length - 1, 1); // één bron voor de samenvatting
   const opslaan = bron.slice(bron.indexOf('id="stap_opslaan"'), bron.indexOf('</section>', bron.indexOf('id="stap_opslaan"')));
   assert.match(opslaan, /\$\{tab === 'opslaan' \? samen : ''\}/);
-  assert.match(bron, /\$\{tab === 'opslaan' \? '' : `<aside class="wsamenkol"[^`]*\$\{samen\}<\/aside>`\}/);
-  assert.match(bron, /class="wform2\$\{tab === 'opslaan' \? '' : ' metzij'\}"/);
-  assert.match(bron, /\$\{tab === 'opslaan' \? '<button type="button" class="btn wvorige"/); // Vorige alleen op tab 6
+  assert.match(bron, /\$\{tab === 'opslaan' \? '' : `<aside class="wsambalk"[^`]*\$\{samen\}<\/aside>`\}/);
+  assert.match(bron, /navKnoppen = tab === 'opslaan' \? \['', ''\]/); // Vorige/Volgende uit de balk, op de laatste tab alleen Vorige
+});
+
+test('stap 1 voegt klant en opdracht VSVK samen in drie vakken, met alle velden', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  const sectie = bron.slice(bron.indexOf('id="stap_klant"'), bron.indexOf('id="stap_wanneer"'));
+  assert.equal(sectie.split('class="wsec wvak"').length - 1, 3);
+  for (const veld of ['w_klantId', 'wk_bedrijf', 'w_bkeuze', 'w_bnaam', 'w_btel', 'w_bmail', 'w_titel', 'w_vestiging', 'w_internNr', 'w_optieNoot', 'w_optieTot']) assert.ok(sectie.includes(`id="${veld}"`), veld);
+  assert.match(sectie, /keus\('wsoort'/); assert.match(sectie, /keus\('woptie'/);
+  assert.doesNotMatch(bron, /'vsvk'/, 'de losse stap bestaat niet meer');
 });
 
 test('opslaan mag met alleen materieel (geen medewerker): tab 5 is dan ook ingevuld', () => {
