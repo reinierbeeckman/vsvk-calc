@@ -164,7 +164,7 @@
           }
         }
         for (const m of job.materieelInzetten || []) if ((!m.datum || m.datum === datum) && m.behoefte) k.pins.set('mat:' + m.materieelId, m.behoefte);
-        for (const m of job.materieelInzetten || []) if (!m.datum || m.datum === datum) k.materieel.push({ id: m.materieelId, naam: ((data.alleMat || []).find(t => t.id === m.materieelId) || {}).naam || m.materieel || 'Materieel', mw: m.medewerkerId || (m.inhuurmedewerkerId ? 'ext:' + m.inhuurmedewerkerId : '') });
+        for (const m of job.materieelInzetten || []) if (!m.datum || m.datum === datum) k.materieel.push({ id: m.materieelId, naam: ((data.alleMat || []).find(t => t.id === m.materieelId) || {}).naam || matWeergave({ naam: m.materieel, kenteken: m.kenteken, zoeknaam: m.zoeknaam }) || 'Materieel', mw: m.medewerkerId || (m.inhuurmedewerkerId ? 'ext:' + m.inhuurmedewerkerId : '') });
         out.push(k);
       }
     }
