@@ -259,3 +259,23 @@ test('melding losse verhuur staat ook in de samenvatting (kolom rechts en tab 6)
   const samen = bron.slice(bron.indexOf('const samen = `'), bron.indexOf('const samen = `') + 4000);
   assert.match(samen, /\$\{verhuurFout \? '<p class="foutmelding" role="alert">Geen mensen nodig/);
 });
+
+test('kaart: adres opzoeken bij PDOK, coördinaten uitlezen en tekst onder de kaart', async () => {
+  const win = {}; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/werk-kaart.js'), 'utf8'), { window: win, URLSearchParams, Map });
+  const k = win.VsvkWerkKaart.model;
+  assert.deepEqual(plain(k.punt('POINT(4.35693 52.01158)')), [52.01158, 4.35693]);
+  assert.equal(k.punt('LINESTRING(4 52)'), null);
+  assert.equal(k.alsTekst(52.0115812, 4.3569321), '52.01158, 4.35693');
+  const vraag = [], haal = docs => async (url, o) => { vraag.push([url, o]); return { ok: true, json: async () => ({ response: { docs } }) }; };
+  const r = await k.zoekAdres('Dorpsstraat 1, Delft', haal([{ weergavenaam: 'Dorpsstraat 1, Delft', type: 'adres', centroide_ll: 'POINT(4.35 52.01)' }]));
+  assert.deepEqual(plain(r), { plek: [52.01, 4.35], naam: 'Dorpsstraat 1, Delft', precies: true });
+  await k.zoekAdres('Dorpsstraat 1, Delft', haal([])); assert.equal(vraag.length, 1, 'zelfde adres niet opnieuw opvragen');
+  assert.equal(vraag[0][1].credentials, 'omit');
+  assert.equal(await k.zoekAdres('onzin', haal([])), null);
+  await assert.rejects(k.zoekAdres('storing', async () => ({ ok: false, status: 503 })));
+  const r1 = { vestigingen: [{ id: 'v1', naam: 'Pijnacker' }] }, w = { vestigingId: 'v1', locatie: 'Dorpsstraat 1, Delft', maps: '' };
+  assert.match(m.kaartTekst(w, r1, { status: 'gevonden', naam: 'Dorpsstraat 1', precies: true }, true), /^Pinnetje op: Dorpsstraat 1\. Versleep/);
+  assert.match(m.kaartTekst(w, r1, { status: 'gevonden', naam: 'Delft', precies: false }, false), /bij benadering: Delft\.$/);
+  assert.match(m.kaartTekst(w, r1, { status: 'onbekend' }, true), /niet gevonden\. Klik op de kaart/);
+  assert.match(m.kaartTekst(w, r1, { status: 'storing' }, true), /niet bereikbaar/);
+});

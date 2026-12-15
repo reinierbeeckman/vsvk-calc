@@ -118,11 +118,18 @@
     if (adres) return { soort: 'adres', q: adres };
     return { soort: 'vestiging', q: vestigingAdres(w, refs) };
   }
-  function kaartTekst(w, refs) {
+  /* r = wat de kaart vond (werk-kaart.js); zonder r de tekst tijdens het laden */
+  function kaartTekst(w, refs, r, wijzig) {
     const k = kaartInfo(w, refs), naam = (((refs && refs.vestigingen) || []).find(x => x.id === w.vestigingId) || {}).naam;
-    if (k.soort === 'pin') return 'De kaart toont de GPS-locatie.';
-    if (k.soort === 'adres') return 'De kaart toont het werkadres.';
-    return k.q ? 'De kaart toont ' + (naam ? 'vestiging ' + naam : 'de vestiging') + '. Vul het werkadres in om de kaart te verplaatsen.' : 'Kies een vestiging (stap 1) of vul het werkadres in om de kaart te tonen.';
+    const sleep = wijzig ? ' Versleep het pinnetje of klik op de kaart om de plek te wijzigen.' : '', klik = wijzig ? ' Klik op de kaart om zelf een pinnetje te zetten.' : '';
+    if (r && r.status === 'storing') return 'De kaartdienst is nu niet bereikbaar. Je kunt gewoon verder; gebruik zo nodig Google Maps hieronder.';
+    if (k.soort === 'pin') return 'Pinnetje op de GPS-locatie.' + sleep;
+    if (k.soort === 'adres') {
+      if (!r) return 'Werkadres zoeken op de kaart…';
+      if (r.status === 'onbekend') return 'Dit werkadres is niet gevonden.' + klik;
+      return (r.precies ? 'Pinnetje op: ' : 'Geen exact adres, pinnetje bij benadering: ') + r.naam + '.' + sleep;
+    }
+    return k.q ? 'De kaart toont ' + (naam ? 'vestiging ' + naam : 'de vestiging') + '. Vul het werkadres in' + (wijzig ? ' of klik op de kaart om een pinnetje te zetten.' : ' om de kaart te verplaatsen.') : 'Kies een vestiging (stap 1) of vul het werkadres in om de kaart te tonen.' + klik;
   }
 
   /* vestiging van de ingelogde gebruiker (Keycloak-claim, via /api/planning/rechten/mij): id of naam */
@@ -577,7 +584,8 @@
       </div>
       <aside class="wkaartkol" aria-label="Kaart van de werklocatie">
         <div class="wkaart" data-kaart></div>
-        <p class="hint wkaarttekst"></p>
+        <p class="hint wkaarttekst" aria-live="polite"></p>
+        ${ctx.canEdit && kaartInfo(w, refs).soort === 'pin' && String(w.locatie || '').trim() ? '<button type="button" class="btn sm wpinweg" data-act="wpinweg">Pinnetje weer op het werkadres</button>' : ''}
       <a class="btn gmaps" href="${esc(mapsLink(w.locatie, w.maps) || 'https://www.google.com/maps')}" target="_blank" rel="noopener"><span class="gm-ico">📍</span><span><b>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'Bekijk in Google Maps' : 'Zoek de locatie op in Google Maps'}</b><small>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'controleer de plek en de route' : 'kopieer daarna het adres of de coördinaten hierheen'}</small></span></a>
       </aside>
       </div>
@@ -628,16 +636,19 @@
   }
 
   /* kaart bij stap Werk: alleen op die tab laden, zodat een adres niet onnodig naar de kaartdienst gaat */
-  function kaartSync() {
+  async function kaartSync() {
     const host = ctx && ctx.container.querySelector('[data-kaart]'), w = ui.edit;
-    if (!host || !w || ui.wtab !== 'werk') return;
-    const k = kaartInfo(w, data.refs), tekst = ctx.container.querySelector('.wkaarttekst');
-    if (tekst) tekst.textContent = kaartTekst(w, data.refs);
-    host.classList.toggle('leeg', !k.q);
-    if (!k.q) { host.replaceChildren(); return; }
-    let f = host.querySelector('iframe');
-    if (!f) { f = document.createElement('iframe'); f.title = 'Kaart van de werklocatie'; f.loading = 'lazy'; f.referrerPolicy = 'no-referrer'; host.append(f); }
-    if (f.dataset.q !== k.q) { f.dataset.q = k.q; f.src = 'https://www.google.com/maps?q=' + encodeURIComponent(k.q) + '&output=embed'; }
+    if (!host || !w || ui.wtab !== 'werk' || !window.VsvkWerkKaart) return;
+    const k = kaartInfo(w, data.refs), zegt = t => { const x = ctx.container.querySelector('.wkaarttekst'); if (x) x.textContent = t; };
+    zegt(kaartTekst(w, data.refs));
+    const r = await window.VsvkWerkKaart.toon(host, k, { wijzig: ctx.canEdit, opPin: pinGezet });
+    if (r) zegt(kaartTekst(w, data.refs, r, ctx.canEdit));
+  }
+  /* pinnetje gezet of versleept: komt in GPS-locatie, alsof het daar getypt is */
+  function pinGezet(tekst) {
+    const x = document.getElementById('w_maps'); if (!x || !ui.edit) return;
+    x.value = tekst; x.dispatchEvent(new Event('change', { bubbles: true })); ui.edit.maps = tekst;
+    render();
   }
   function kaartPlan() { clearTimeout(kaartTimer); kaartTimer = setTimeout(kaartSync, 800); }
 
@@ -898,6 +909,7 @@
     if (a === 'wordplus') { w.ordernrs.push(''); render(); setTimeout(() => { const x = ctx.container.querySelectorAll('[data-ordnr]'); if (x.length) x[x.length - 1].focus(); }, 0); return true; }
     if (a === 'wordmin') { w.ordernrs.splice(+d.i, 1); if (!w.ordernrs.length) w.ordernrs.push(''); render(); return true; }
     if (a === 'wklantadres') { const k = klantVan(w); if (k) { w.locatie = klantAdresVol(k); w._wpc = k.postcode || null; w._wpl = k.plaats || null; render(); } return true; }
+    if (a === 'wpinweg') { w.maps = ''; render(); return true; }
     if (a === 'wgps') {
       if (!navigator.geolocation) { toast('Locatie opvragen kan op dit apparaat niet.', true); return true; }
       navigator.geolocation.getCurrentPosition(p => { w.maps = p.coords.latitude.toFixed(5) + ', ' + p.coords.longitude.toFixed(5); render(); toast('GPS-locatie ingevuld'); }, () => toast('Locatie niet beschikbaar. Plak de coördinaten zelf.', true), { timeout: 8000 });
