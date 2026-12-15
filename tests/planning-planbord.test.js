@@ -638,3 +638,10 @@ test('klusvenster opslaan en herberekenen sturen tijden als uu:mm:ss', () => {
   assert.equal(her.startOpLocatie, '07:30:00'); assert.equal(her.eindOpLocatie, '15:45:00');
   assert.equal(m.windowWrite({ draft: { ...draft, start: '', end: '' }, data: venster }).startOpLocatie, null);
 });
+
+test('alleen via Werkbonnen › Koppelen opent de klus zonder slotje', () => {
+  const lees = naam => fs.readFileSync(path.join(__dirname, '../apps/planning/' + naam), 'utf8');
+  assert.match(lees('werkbonnen-scherm.js'), /navigate\('Planbord', \{ date: d\.d, klus: d\.k, klusOpen: true \}\)/);
+  assert.match(lees('planning.js'), /klusOpen: options\.klusOpen === true/);
+  assert.doesNotMatch(lees('planning-pages.js'), /klusOpen/, 'vanuit Overzicht blijft het slotje gelden');
+});

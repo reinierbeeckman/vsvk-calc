@@ -2158,7 +2158,7 @@
       printRijenVan(dd).forEach(r => { const ok = d.v === 'alle' || (d.v === 'ongeprint' && (r._nieuw || r.status === 'Aangemaakt')) || (d.v === 'verouderd' && !r._nieuw && verstuurdGewijzigd(r)); if (ok && d.v !== 'geen' && !geblokt(r)) S.add(r.id); });
       ui.printSel = S; ui.printSelDag = dd; render();
     }
-    else if (a === 'naarpb') { ui.modal = null; ctx.navigate('Planbord', { date: d.d, klus: d.k }); }
+    else if (a === 'naarpb') { ui.modal = null; ctx.navigate('Planbord', { date: d.d, klus: d.k, klusOpen: true }); }
   }
 
   async function wijzigEvent(e) {

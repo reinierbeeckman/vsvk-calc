@@ -286,7 +286,7 @@
         document.querySelector('#description').textContent = 'Mensen en materieel inplannen op de klussen van de gekozen periode.';
         window.VsvkPlanbord.open({
           container: document.querySelector('#planbord-scherm'), request, canEdit: boardPermissions,
-          navigate: (target, extra) => showSection(target, extra || {}), date: options.date, klus: options.klus
+          navigate: (target, extra) => showSection(target, extra || {}), date: options.date, klus: options.klus, klusOpen: options.klusOpen === true
         });
         return;
       }

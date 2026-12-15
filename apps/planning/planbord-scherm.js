@@ -2514,17 +2514,22 @@
     });
   }
 
+  /* via Werkbonnen › Koppelen staat de klus meteen open voor slepen (geen slotje nodig); sluiten zet hem weer dicht */
+  function zetKlusOpen(id) {
+    const k = data.klussen.find(x => x.id === id);
+    if (k && ctx.canEdit && klusStatus(k) !== 'voorbij' && sleepDicht(id)) sleepOpenZet(id);
+  }
   async function open(config) {
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}) };
     ctx.container.classList.add('pb-scope');
     koppel(ctx.container);
     refsKlaar = null; // medewerkers en inhuur opnieuw ophalen: een wijziging in Lijsten (bijv. declarabel) is meteen zichtbaar
-    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.q = ''; ui.oc = null;
+    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.sel = null; ui.sleepKlus = null; ui.q = ''; ui.oc = null;
     if (config.date) ui.week = false;
     render();
     await laad();
     /* vanuit Werkbonnen (bediener ontbreekt / vervanger kiezen): open meteen de snelkaart van die klus */
-    if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); } }
+    if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); if (config.klusOpen) zetKlusOpen(config.klus); } }
   }
 
   /* ---------- Overzicht: taken en signalen over een periode, 1-op-1 de regels van het prototype ----------
