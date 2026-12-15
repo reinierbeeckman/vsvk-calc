@@ -191,9 +191,8 @@ public sealed class PlanningKlusWindowRepository(
     }
 
     var job = await context.Klussen
-      .Include(item => item.Werkopdracht).ThenInclude(item => item.Ordernummers)
+      .Include(item => item.Werkopdracht)
       .Include(item => item.Inzetten).ThenInclude(item => item.Werkbon)
-      .Include(item => item.MaterieelInzetten)
       .Include(item => item.Materialen)
       .Include(item => item.InhuurRegels)
       .Include(item => item.Tarief)
@@ -214,10 +213,12 @@ public sealed class PlanningKlusWindowRepository(
     order.StartOpLocatie = request.StartOpLocatie;
     order.EindOpLocatie = request.EindOpLocatie;
     order.PauzeMinuten = request.PauzeMinuten;
-    order.Ordernummers.Clear();
+    // Nieuwe rijen altijd via de DbSet toevoegen: ze hebben al een id, en een rij met id die alleen in een collectie van een
+    // gevolgde klus wordt gezet, ziet EF als bestaande rij (update van 0 rijen = DbUpdateConcurrencyException, 500).
+    await context.WerkopdrachtOrdernummers.Where(item => item.WerkopdrachtId == order.Id).ExecuteDeleteAsync(cancellationToken);
     foreach (var (number, index) in request.Ordernummers
       .Where(item => !string.IsNullOrWhiteSpace(item)).Select((item, index) => (item, index)))
-      order.Ordernummers.Add(new WerkopdrachtOrdernummer
+      context.WerkopdrachtOrdernummers.Add(new WerkopdrachtOrdernummer
       {
         Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Nummer = number.Trim(), Sorteervolgorde = index
       });
@@ -262,7 +263,7 @@ public sealed class PlanningKlusWindowRepository(
       if (assignment is null)
       {
         assignment = new Inzet { Id = Guid.NewGuid(), KlusId = job.Id, Actief = true };
-        job.Inzetten.Add(assignment);
+        context.Inzetten.Add(assignment);
       }
       var wasChanged = assignment.Datum != request.Datum ||
         assignment.StartTijd != person.StartTijd || assignment.EindTijd != person.EindTijd;
@@ -281,14 +282,16 @@ public sealed class PlanningKlusWindowRepository(
     }
 
     // de regel waarop een stuk bewust was gezet (planbord) blijft bewaard als het stuk op de klus blijft
-    var pins = job.MaterieelInzetten.Where(item => item.Behoefte != null)
+    var pins = (await context.MaterieelInzetten.AsNoTracking()
+        .Where(item => item.KlusId == job.Id && item.Behoefte != null)
+        .Select(item => new { item.MaterieelId, item.Behoefte }).ToListAsync(cancellationToken))
       .GroupBy(item => item.MaterieelId).ToDictionary(group => group.Key, group => group.First().Behoefte);
     // een inhuurbediener blijft alleen staan als hij ook op de klus staat
     var remainingExternals = request.Medewerkers.Where(item => item.InhuurmedewerkerId.HasValue)
       .Select(item => item.InhuurmedewerkerId!.Value).ToHashSet();
-    context.MaterieelInzetten.RemoveRange(job.MaterieelInzetten);
+    await context.MaterieelInzetten.Where(item => item.KlusId == job.Id).ExecuteDeleteAsync(cancellationToken);
     foreach (var (material, volgorde) in request.Materieel.Select((item, index) => (item, index)))
-      job.MaterieelInzetten.Add(new MaterieelInzet
+      context.MaterieelInzetten.Add(new MaterieelInzet
       {
         Id = Guid.NewGuid(), KlusId = job.Id, Datum = request.Datum,
         MaterieelId = material.MaterieelId, MedewerkerId = material.MedewerkerId, Sorteervolgorde = volgorde,
@@ -311,7 +314,7 @@ public sealed class PlanningKlusWindowRepository(
       if (row is null)
       {
         row = new KlusMateriaal { Id = Guid.NewGuid(), KlusId = job.Id };
-        job.Materialen.Add(row);
+        context.KlusMaterialen.Add(row);
       }
       row.Aantal = material.Aantal;
       row.ArtikelId = material.ArtikelId;
@@ -332,7 +335,7 @@ public sealed class PlanningKlusWindowRepository(
       if (row is null)
       {
         row = new KlusInhuurRegel { Id = Guid.NewGuid(), KlusId = job.Id };
-        job.InhuurRegels.Add(row);
+        context.KlusInhuurRegels.Add(row);
       }
       row.Soort = hire.Soort;
       row.Status = hire.Status;
@@ -379,7 +382,7 @@ public sealed class PlanningKlusWindowRepository(
         rate.Bedrag = customerRate.Tarief;
         rate.Eenheid = customerRate.Eenheid ?? "";
       }
-      if (job.Tarief is null) job.Tarief = rate;
+      if (job.Tarief is null) context.KlusTarieven.Add(rate);
     }
 
     await context.SaveChangesAsync(cancellationToken);

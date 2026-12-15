@@ -572,6 +572,40 @@ public sealed class PlanningBoardTests
     Assert.Equal("Sleuf graven aangepast", savedWindow.Klus.Omschrijving);
     Assert.Equal(initialAssignmentId, Assert.Single(savedWindow.Klus.Inzetten).Id);
     Assert.Equal(new TimeOnly(8, 0), savedWindow.Klus.StartTijd);
+
+    // klus met materieel, ordernummer, materiaal en een nachtdienst: eerst toevoegen, daarna alleen de kleur wijzigen
+    var equipmentId = Guid.NewGuid();
+    await using (var seedEquipment = source.CreateCommand(
+      $"insert into materieel(id, omschrijving, standplaats_id) values ('{equipmentId}', 'Minigraver', '{branchId}')"))
+      await seedEquipment.ExecuteNonQueryAsync();
+    var full = write with
+    {
+      StartOpLocatie = new TimeOnly(22, 0), EindOpLocatie = new TimeOnly(6, 0),
+      Medewerkers = [new(initialAssignmentId, employeeId, null, new TimeOnly(22, 0), new TimeOnly(6, 0))],
+      Materieel = [new(null, equipmentId, employeeId)],
+      Materialen = [new(null, 2, null, "Zand", "m3")],
+      Ordernummers = ["PO-1"]
+    };
+    async Task<PlanningKlusWindowDto> SaveAsync(PlanningKlusWindowWriteDto body, string etag)
+    {
+      using var message = new HttpRequestMessage(HttpMethod.Put,
+        $"/api/planning/planbord/klussen/{jobId}") { Content = JsonContent.Create(body) };
+      message.Headers.TryAddWithoutValidation("If-Match", etag);
+      using var response = await client.SendAsync(message);
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      return (await response.Content.ReadFromJsonAsync<PlanningKlusWindowDto>())!;
+    }
+    var filled = await SaveAsync(full, "\"2\"");
+    var recolored = await SaveAsync(full with
+    {
+      Kleur = "#2f8a5b", Materialen = [new(Assert.Single(filled.Klus.Materialen!).Id, 2, null, "Zand", "m3")]
+    }, "\"3\"");
+    Assert.Equal("#2f8a5b", recolored.Werkopdracht.Kleur);
+    Assert.Equal(["PO-1"], recolored.Werkopdracht.Ordernummers!);
+    var equipment = Assert.Single(recolored.Klus.MaterieelInzetten!);
+    Assert.Equal(equipmentId, equipment.MaterieelId);
+    Assert.Equal(employeeId, equipment.MedewerkerId);
+    Assert.Equal(new TimeOnly(6, 0), Assert.Single(recolored.Klus.Inzetten).EindTijd);
   }
 
   [Fact]
