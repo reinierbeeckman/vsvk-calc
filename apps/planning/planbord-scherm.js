@@ -1927,10 +1927,18 @@
     ui.drawer = null;
     render();
   }
+  /* tijden voor de API: altijd uu:mm:ss; de server weigert uu:mm uit een tijdveld met een kale 400 */
+  const klokApi = v => { const h = ts(v); return h == null ? null : apiTijd(h); };
+  const mensenApi = people => (people || []).map(p => ({ ...p, startTijd: klokApi(p.startTijd), eindTijd: klokApi(p.eindTijd) }));
+  const herberekenWrite = draft => ({
+    datum: draft.date, startOpLocatie: klokApi(draft.start), eindOpLocatie: klokApi(draft.end),
+    reisHeenMinuten: +draft.travelOut || 0, reisTerugMinuten: +draft.travelBack || 0,
+    medewerkers: mensenApi(draft.people), materieel: draft.equipment
+  });
   function windowWrite(drawer) {
     const draft = drawer.draft, original = drawer.data;
     return {
-      datum: draft.date, startOpLocatie: draft.start || null, eindOpLocatie: draft.end || null,
+      datum: draft.date, startOpLocatie: klokApi(draft.start), eindOpLocatie: klokApi(draft.end),
       reisHeenMinuten: +draft.travelOut || 0, reisTerugMinuten: +draft.travelBack || 0,
       pauzeMinuten: +draft.pause || 0, klantId: +draft.klantId,
       omschrijving: draft.shortDescription, korteWerkomschrijving: draft.shortDescription,
@@ -1938,7 +1946,7 @@
       werkadres: draft.address || null, werkPostcode: draft.postcode || null, werkPlaats: draft.city || null,
       gpsLocatie: draft.maps || null, contactLocatieNaam: draft.contactName || null,
       contactLocatieTelefoon: draft.contactPhone || null, kleur: draft.color,
-      medewerkers: draft.people, materieel: draft.equipment, materialen: draft.materials,
+      medewerkers: mensenApi(draft.people), materieel: draft.equipment, materialen: draft.materials,
       inhuurRegels: draft.hire, ordernummers: draft.orderNumbers, tarief: draft.rate,
       werkopdrachtId: original.werkopdrachtId
     };
@@ -2001,12 +2009,7 @@
       try {
         const warnings = await ctx.request(`/api/planning/planbord/klussen/${encodeURIComponent(drawer.data.klusId)}/venster/herbereken`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            datum: drawer.draft.date, startOpLocatie: drawer.draft.start || null,
-            eindOpLocatie: drawer.draft.end || null, reisHeenMinuten: +drawer.draft.travelOut || 0,
-            reisTerugMinuten: +drawer.draft.travelBack || 0, medewerkers: drawer.draft.people,
-            materieel: drawer.draft.equipment
-          })
+          body: JSON.stringify(herberekenWrite(drawer.draft))
         });
         if (ui.drawer === drawer) {
           drawer.data.waarschuwingen = warnings;
@@ -2627,6 +2630,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, vensterConcept, windowWrite, herberekenWrite, data }
   };
 }());

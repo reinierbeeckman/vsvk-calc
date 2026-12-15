@@ -624,3 +624,17 @@ test('klus bewust 0/0 mensen met materieel hoort niet bij Te plannen (zonderPloe
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/planbord-scherm.js'), 'utf8');
   assert.equal((bron.match(/!zonderPloeg\(k, v\)/g) || []).length, 3, 'dag, week en teller gebruiken dezelfde regel');
 });
+
+test('klusvenster opslaan en herberekenen sturen tijden als uu:mm:ss', () => {
+  const m = window.VsvkPlanbord.model;
+  const venster = { klusId: 'k1', werkopdrachtId: 'w1', datumOpLocatie: '2031-03-05',
+    werkopdracht: { klantId: 7, kleur: '#2f6fb5', startOpLocatie: '07:00:00', eindOpLocatie: '16:00:00' },
+    klus: { startTijd: '07:30:00', eindTijd: '15:45:00', inzetten: [{ id: 'i1', medewerkerId: 'm1', startTijd: '08:00:00', eindTijd: '12:00:00' }, { id: 'i2', medewerkerId: 'm2' }] } };
+  const draft = m.vensterConcept(venster); draft.color = '#2f8a5b';
+  const body = m.windowWrite({ draft, data: venster });
+  assert.equal(body.startOpLocatie, '07:30:00'); assert.equal(body.eindOpLocatie, '15:45:00'); assert.equal(body.kleur, '#2f8a5b');
+  assert.deepEqual(body.medewerkers.map(p => [p.startTijd, p.eindTijd]), [['08:00:00', '12:00:00'], [null, null]]);
+  const her = m.herberekenWrite(draft);
+  assert.equal(her.startOpLocatie, '07:30:00'); assert.equal(her.eindOpLocatie, '15:45:00');
+  assert.equal(m.windowWrite({ draft: { ...draft, start: '', end: '' }, data: venster }).startOpLocatie, null);
+});
