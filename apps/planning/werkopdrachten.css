@@ -282,7 +282,9 @@
 #werkopdrachten-panel .wnog{margin:0;color:var(--signal);font-weight:600}
 #werkopdrachten-panel .wklaar{margin:0;color:var(--ok);font-weight:700}
 #werkopdrachten-panel .wfoot2{display:grid;gap:8px}
-#werkopdrachten-panel .wfoot2 .btn{width:100%}
+#werkopdrachten-panel .wfoot2{grid-template-columns:minmax(0,1fr)}
+#werkopdrachten-panel .wfoot2 .btn{width:100%;box-sizing:border-box;min-width:0;white-space:normal}
+#werkopdrachten-panel .wsamen>*{min-width:0;max-width:100%}
 @media (max-width:980px){#werkopdrachten-panel .wform2{grid-template-columns:1fr}#werkopdrachten-panel .wsamen{position:static;order:2}}
 #werkopdrachten-panel .chip.ws-ok{border-color:var(--ok);color:var(--ok)}
 #werkopdrachten-panel .chip.st-Inkoop{border-color:var(--paars);color:var(--paars);background:var(--paars-soft)}
