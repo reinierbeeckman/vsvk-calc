@@ -901,3 +901,7 @@ alter table werkbon_registraties add column if not exists reistijd_terug_min int
 alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_reis_terug;
 alter table werkbon_registraties add constraint ck_werkbon_registraties_reis_terug
   check (reistijd_terug_min is null or reistijd_terug_min between 0 and 1440);
+
+-- Een werkopdracht met alleen materieel (geen medewerkers) mag klussen hebben zonder benodigde medewerker: 0 is toegestaan.
+alter table klussen drop constraint if exists ck_klussen_benodigd;
+alter table klussen add constraint ck_klussen_benodigd check (benodigde_medewerkers >= 0);

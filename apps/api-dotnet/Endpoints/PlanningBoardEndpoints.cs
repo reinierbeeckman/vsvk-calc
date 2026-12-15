@@ -647,7 +647,7 @@ public static class PlanningBoardEndpoints
       if (!isUpdate && (job.StartDatum < request.StartDatum || job.EindDatum > request.EindDatum))
         return $"{klus} ({job.StartDatum:dd-MM}–{job.EindDatum:dd-MM}) valt buiten de periode van de werkopdracht ({request.StartDatum:dd-MM}–{request.EindDatum:dd-MM}).";
       if (job.EindDatum < job.StartDatum) return $"{klus}: einddatum ligt voor de startdatum.";
-      if (job.BenodigdeMedewerkers is <= 0 or > 100) return $"{klus}: aantal benodigde medewerkers moet tussen 1 en 100 liggen.";
+      if (job.BenodigdeMedewerkers is < 0 or > 100) return $"{klus}: aantal benodigde medewerkers moet tussen 0 en 100 liggen.";
       if (job.Inzetten is not { Count: <= 1000 }) return $"{klus}: te veel inzetten.";
       foreach (var assignment in job.Inzetten)
       {
