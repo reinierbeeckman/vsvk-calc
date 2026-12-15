@@ -513,3 +513,9 @@ body.wsleept,body.wsleept *{cursor:ew-resize!important;user-select:none!importan
 #werkopdrachten-panel .wkaart iframe{display:block;width:100%;height:100%;border:0}
 #werkopdrachten-panel .wkaarttekst{margin:0}
 @media (max-width:900px){#werkopdrachten-panel .wwerk{grid-template-columns:minmax(0,1fr)}#werkopdrachten-panel .wkaartkol{position:static}#werkopdrachten-panel .wkaart{height:260px}}
+/* samenvatting (inhoud van tab 6) als kolom rechts op tab 1 t/m 5 */
+#werkopdrachten-panel .wform2.metzij{grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+#werkopdrachten-panel .wsamenkol{min-width:0}
+#werkopdrachten-panel .wsamenkol .wsamen{top:8px}
+@media (max-width:980px){#werkopdrachten-panel .wform2.metzij{grid-template-columns:minmax(0,1fr)}#werkopdrachten-panel .wsamenkol .wsamen{position:static}}
+#werkopdrachten-panel .wsamenkol .wspacer{display:none}

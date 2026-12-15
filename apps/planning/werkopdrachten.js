@@ -477,9 +477,28 @@
         <span class="dnbez"></span>
         <button type="button" class="btn ghost dnweg" data-act="ddel" data-di="${D.id}" aria-label="Dienst ${esc(D.naam || '')} verwijderen">✕</button></div>`; }).join('') : '<div class="hint dnleeg">Geen diensten · kies 2 × 12 u, 3 × 8 u of + dienst</div>'}</div></div>`;
     };
+    // Samenvatting (inhoud van tab 6): op tab 6 zelf in de sectie, op alle andere tabs in de kolom rechts. Nooit twee tegelijk (samenVernieuw vervangt de eerste .wsamen).
+    const samen = `
+   <div class="wsamen">
+    <div class="wsamenkop"><span class="wonr">${w._isNew ? 'Nieuw · nummer bij opslaan' : esc(w.nummer || '')}</span><b>${esc(kl ? kl.naam : (nk && nk.bedrijf) || 'Nog geen klant')}</b><small>${esc(w.kop || '')}</small></div>
+    <ol class="wstaplijst">${STAP.map(([k, l], i) => `<li class="${groen(k) ? 'ok' : ''}"><button type="button" data-wtab="${k}"><i>${groen(k) ? '✓' : i + 1}</i>${l}</button></li>`).join('')}</ol>
+    <dl class="wsamenlijst">
+      ${b.naam ? `<dt>Besteller</dt><dd>${esc(b.naam)}</dd>` : ''}${ordernrs.filter(Boolean).length ? `<dt>Ordernr.</dt><dd>${esc(ordernrs.filter(Boolean).join('; '))}</dd>` : ''}
+      <dt>${w.voorraad ? 'Planning' : 'Wanneer'}</dt><dd>${w.voorraad ? 'werkvoorraad' : `${esc(dagVol(w.van))}${dagen.length > 1 ? ` · ${dagen.length} ${nacht ? 'nachten' : 'dagen'}` : ''}<br>${tijd(T.aanwezig % 24)}–${tijdD(T.eindLoc)} op locatie`}</dd>
+      <dt>Vestiging</dt><dd>${esc(vestKort(vestNaam)) || '—'}</dd>
+      <dt>Nodig</dt><dd>${nMens} ${nMens === 1 ? 'persoon' : 'personen'}${nMat ? ` · ${nMat} materieel` : ''}</dd>
+      <dt>Uren op</dt><dd>${w.soort === 'aangenomen' ? 'project ' + esc(w.internNr || '…') : 'deze werkopdracht'}</dd>
+      ${String(w.locatie || '').trim() ? `<dt>Werkadres</dt><dd>${esc(w.locatie)}</dd>` : ''}
+    </dl>
+    ${ontbreekt.length ? `<p class="wnog">Nog invullen: ${ontbreekt.map(esc).join(', ')}</p>` : '<p class="wklaar">✓ Alles ingevuld</p>'}
+    ${ui.bericht ? `<p class="foutmelding" role="alert">${esc(ui.bericht)}${ui.conflict ? ' <button class="btn sm" data-act="nieuwste">Nieuwste versie ophalen</button>' : ''}</p>` : ''}
+    <div class="wfoot2">${tab === 'opslaan' ? '<button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>' : ''}${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} ${w._confirm ? 'data-confirm="1"' : ''}>${w._confirm ? 'Zeker? Annuleren en uit de planning halen' : 'Werkopdracht annuleren'}</button>` : ''}<span class="wspacer"></span>
+    ${ctx.canEdit && !w._isNew && !w.voorraad ? `<button class="btn" data-act="wterug" ${ui.busy ? 'disabled' : ''} title="Niet af? De opdracht gaat terug naar de werkvoorraad">↩ Terug naar werkvoorraad</button>` : ''}
+    <button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>${ctx.canEdit ? `<button class="btn primary" data-act="werksave" ${ui.busy ? 'disabled' : ''}>${w.voorraad ? 'Opslaan in werkvoorraad' : 'Opslaan'}</button>` : ''}</div>
+   </div>`;
     return `<div class="pagehead"><span class="wonr">${w._isNew ? 'Het WO-nummer volgt bij opslaan' : esc(w.nummer || '')}</span><h1>${w._isNew ? 'Nieuwe werkopdracht' : 'Werkopdracht ' + esc(w.nummer || '') + (ctx.canEdit ? ' bewerken' : ' bekijken')}</h1></div>
   ${tabsHTML}
-  <div class="wform2">
+  <div class="wform2${tab === 'opslaan' ? '' : ' metzij'}">
    <div class="wstappen">
     <section class="wsec wstap" id="stap_klant" data-tab="klant" ${zicht('klant')}>${kop(1, 'klant', 'Klant')}
       ${nk ? `<div class="nkblok"><div class="nkkop"><b>Nieuwe klant</b><button class="btn sm ghost" data-act="nkcancel">Bestaande klant kiezen</button></div>
@@ -582,25 +601,10 @@
     </section>
 
     <section class="wsec wstap wopslaan" id="stap_opslaan" data-tab="opslaan" ${zicht('opslaan')}>
-   <div class="wsamen">
-    <div class="wsamenkop"><span class="wonr">${w._isNew ? 'Nieuw · nummer bij opslaan' : esc(w.nummer || '')}</span><b>${esc(kl ? kl.naam : (nk && nk.bedrijf) || 'Nog geen klant')}</b><small>${esc(w.kop || '')}</small></div>
-    <ol class="wstaplijst">${STAP.map(([k, l], i) => `<li class="${groen(k) ? 'ok' : ''}"><button type="button" data-wtab="${k}"><i>${groen(k) ? '✓' : i + 1}</i>${l}</button></li>`).join('')}</ol>
-    <dl class="wsamenlijst">
-      ${b.naam ? `<dt>Besteller</dt><dd>${esc(b.naam)}</dd>` : ''}${ordernrs.filter(Boolean).length ? `<dt>Ordernr.</dt><dd>${esc(ordernrs.filter(Boolean).join('; '))}</dd>` : ''}
-      <dt>${w.voorraad ? 'Planning' : 'Wanneer'}</dt><dd>${w.voorraad ? 'werkvoorraad' : `${esc(dagVol(w.van))}${dagen.length > 1 ? ` · ${dagen.length} ${nacht ? 'nachten' : 'dagen'}` : ''}<br>${tijd(T.aanwezig % 24)}–${tijdD(T.eindLoc)} op locatie`}</dd>
-      <dt>Vestiging</dt><dd>${esc(vestKort(vestNaam)) || '—'}</dd>
-      <dt>Nodig</dt><dd>${nMens} ${nMens === 1 ? 'persoon' : 'personen'}${nMat ? ` · ${nMat} materieel` : ''}</dd>
-      <dt>Uren op</dt><dd>${w.soort === 'aangenomen' ? 'project ' + esc(w.internNr || '…') : 'deze werkopdracht'}</dd>
-      ${String(w.locatie || '').trim() ? `<dt>Werkadres</dt><dd>${esc(w.locatie)}</dd>` : ''}
-    </dl>
-    ${ontbreekt.length ? `<p class="wnog">Nog invullen: ${ontbreekt.map(esc).join(', ')}</p>` : '<p class="wklaar">✓ Alles ingevuld</p>'}
-    ${ui.bericht ? `<p class="foutmelding" role="alert">${esc(ui.bericht)}${ui.conflict ? ' <button class="btn sm" data-act="nieuwste">Nieuwste versie ophalen</button>' : ''}</p>` : ''}
-    <div class="wfoot2"><button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} ${w._confirm ? 'data-confirm="1"' : ''}>${w._confirm ? 'Zeker? Annuleren en uit de planning halen' : 'Werkopdracht annuleren'}</button>` : ''}<span class="wspacer"></span>
-    ${ctx.canEdit && !w._isNew && !w.voorraad ? `<button class="btn" data-act="wterug" ${ui.busy ? 'disabled' : ''} title="Niet af? De opdracht gaat terug naar de werkvoorraad">↩ Terug naar werkvoorraad</button>` : ''}
-    <button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>${ctx.canEdit ? `<button class="btn primary" data-act="werksave" ${ui.busy ? 'disabled' : ''}>${w.voorraad ? 'Opslaan in werkvoorraad' : 'Opslaan'}</button>` : ''}</div>
-   </div>
+   ${tab === 'opslaan' ? samen : ''}
     </section>
    </div>
+   ${tab === 'opslaan' ? '' : `<aside class="wsamenkol" aria-label="Samenvatting van de werkopdracht">${samen}</aside>`}
   </div>`;
   }
 

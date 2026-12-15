@@ -218,3 +218,13 @@ test('stap Werk: velden links en kaart rechts, met het label Intern behouden', (
   assert.match(sectie, /class="intlabel"[^>]*>Intern<\/span>/);
   assert.match(sectie, /<aside class="wkaartkol"[\s\S]*data-kaart[\s\S]*btn gmaps[\s\S]*<\/aside>/);
 });
+
+test('samenvatting (inhoud van tab 6) staat op tab 1 t/m 5 in de kolom rechts en op tab 6 in de sectie, nooit dubbel', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  assert.equal(bron.split('class="wsamen"').length - 1, 1); // één bron voor de samenvatting
+  const opslaan = bron.slice(bron.indexOf('id="stap_opslaan"'), bron.indexOf('</section>', bron.indexOf('id="stap_opslaan"')));
+  assert.match(opslaan, /\$\{tab === 'opslaan' \? samen : ''\}/);
+  assert.match(bron, /\$\{tab === 'opslaan' \? '' : `<aside class="wsamenkol"[^`]*\$\{samen\}<\/aside>`\}/);
+  assert.match(bron, /class="wform2\$\{tab === 'opslaan' \? '' : ' metzij'\}"/);
+  assert.match(bron, /\$\{tab === 'opslaan' \? '<button type="button" class="btn wvorige"/); // Vorige alleen op tab 6
+});
