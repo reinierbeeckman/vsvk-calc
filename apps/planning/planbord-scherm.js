@@ -2529,7 +2529,8 @@
     render();
     await laad();
     /* vanuit Werkbonnen (bediener ontbreekt / vervanger kiezen): open meteen de snelkaart van die klus */
-    if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); if (config.klusOpen) zetKlusOpen(config.klus); } }
+    if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); if (config.klusOpen) zetKlusOpen(config.klus); }
+      else if ((data.alleKlussen || []).some(x => x.id === config.klus)) toast('Deze klus hoort bij een andere vestiging. Kies die vestiging bovenin om hem te openen.', true); }
   }
 
   /* ---------- Overzicht: taken en signalen over een periode, 1-op-1 de regels van het prototype ----------
@@ -2560,6 +2561,9 @@
     const abs = k => ({ a: absMs(k.datum, k.start), b: absMs(k.datum, k.start + k.duur) });
     const raakt = (x, y) => { const p = abs(x), q = abs(y); return p.a < q.b - 1 && q.a < p.b - 1; };
     const afwRaakt = (a, k) => { const iv = afwInterval(a, k.datum); return !!iv && iv[0] < Math.min(24, k.start + k.duur) - 1e-9 && Math.max(0, k.start) < iv[1] - 1e-9; };
+    // dubbel geboekt: beide klussen, zodat de planner in het Overzicht kan kiezen welke hij opent
+    const keuzes = (...ks) => ks.slice().sort((a, b) => abs(a).a - abs(b).a).map(x => ({ klusId: x.id, datum: x.datum, titel: [x.order.nummer, x.klant].filter(Boolean).join(' · '),
+      sub: [datumKort(x.datum) + ' ' + tijd(((x.start % 24) + 24) % 24) + '–' + tijdD(x.start + x.duur), kopVan(x)].filter(Boolean).join(' · ') }));
     const out = [], dub = new Set(), certAgg = new Map(), wbAgg = new Map(), dagen = [];
     for (let d = van; d <= tot; d = addDays(d, 1)) dagen.push(d);
     for (const d of dagen) for (const k of vestKlussen(d)) {
@@ -2570,15 +2574,15 @@
         if (o.id === k.id) continue;
         for (const m of k.medewerkers.filter(m => o.medewerkers.includes(m) && raakt(kVoor(k, m), kVoor(o, m)))) {
           const key = [k.id, o.id].sort().join('|') + m; if (dub.has(key)) continue; dub.add(key);
-          out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
+          out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, klussen: keuzes(k, o), acties: [['Klus openen', 'klus']] });
         }
         for (const x of k.inhuur.filter(x => o.inhuur.some(y => y.id === x.id) && raakt(kVoor(k, 'ext:' + x.id), kVoor(o, 'ext:' + x.id)))) {
           const key = [k.id, o.id].sort().join('|') + 'ext:' + x.id; if (dub.has(key)) continue; dub.add(key);
-          out.push({ ...base, groep: 'fout', tekst: `${x.naam} (inhuur) staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
+          out.push({ ...base, groep: 'fout', tekst: `${x.naam} (inhuur) staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, klussen: keuzes(k, o), acties: [['Klus openen', 'klus']] });
         }
         if (raakt(k, o)) for (const x of k.materieel.filter(x => o.materieel.some(y => y.id === x.id))) {
           const key = [k.id, o.id].sort().join('|') + x.id; if (dub.has(key)) continue; dub.add(key);
-          out.push({ ...base, groep: 'fout', tekst: `${x.naam} is dubbel ingezet`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
+          out.push({ ...base, groep: 'fout', tekst: `${x.naam} is dubbel ingezet`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, klussen: keuzes(k, o), acties: [['Klus openen', 'klus']] });
         }
       }
       // afwezig maar ingepland

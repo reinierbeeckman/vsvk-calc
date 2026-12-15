@@ -78,6 +78,14 @@
     if (ov.periode === '2w') try { document.dispatchEvent(new CustomEvent('vsvk-overzicht-taken', { detail: res.taken })); } catch { /* geen events */ }
   }
 
+  /* gaat een taak over meer klussen (dubbel geboekt): keuzelijst in plaats van één knop */
+  const klusKeuze = (label, klussen, n) => `<details class="kluskeus"><summary class="btn sm">${esc(label)} <span aria-hidden="true">▾</span></summary><div class="kluskeus-lijst">${klussen.map((k, i) => `<button type="button" data-ov="taak" data-n="${n}" data-doel="klus" data-k="${i}"><b>${esc(k.titel)}</b><small>${esc(k.sub)}</small></button>`).join('')}</div></details>`;
+  /* klik buiten de lijst of Escape sluit hem; er staat er hooguit één open */
+  function kluskeusDicht(behalve) { document.querySelectorAll?.('#ovpage .kluskeus[open]').forEach(x => { if (x !== behalve) x.open = false; }); }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', e => kluskeusDicht(e.target.closest ? e.target.closest('.kluskeus') : null));
+    document.addEventListener('keydown', e => { const open = e.key === 'Escape' && document.querySelector?.('#ovpage .kluskeus[open]'); if (open) { open.open = false; open.querySelector('summary')?.focus(); } });
+  }
   function overzichtHTML(van, tot, res, orders) {
     const nu = vandaagS(), tk = res.taken, filt = ov.filter, zicht = tk.filter(t => !filt || t.datum === filt);
     const kort = d => parseS(d).getDate() + ' ' + MAANDN[parseS(d).getMonth()].slice(0, 3);
@@ -90,7 +98,7 @@
     const pct = werkdagen.length ? Math.round(rond / werkdagen.length * 100) : 100;
     const groepen = res.groepen.map(([g, titel, kleur, uitleg]) => {
       const items = zicht.map((t, n) => [t, n]).filter(([t]) => t.groep === g); if (!items.length) return '';
-      return `<div class="tgroep" style="--tc:var(--${kleur})"><h3 title="${esc(uitleg)}">${titel} <span class="n">${items.length}</span></h3>${items.map(([t, n]) => `<div class="task"><div class="dt">${t.groep === 'vr' ? 'Voorraad' : esc(datumKortS(t.datum))}${t.tijd ? '<br>' + esc(t.tijd) : ''}</div><div class="tx"><b>${esc(t.tekst)}</b><span>${esc(t.wie)}${t.sub ? ' — ' + esc(t.sub) : ''}</span></div><div class="ac">${t.acties.map(([l, doel], i) => `<button type="button" class="btn ${i === 0 ? 'sm' : 'link'}" data-ov="taak" data-n="${n}" data-doel="${doel}">${esc(l)}</button>`).join('')}</div></div>`).join('')}</div>`;
+      return `<div class="tgroep" style="--tc:var(--${kleur})"><h3 title="${esc(uitleg)}">${titel} <span class="n">${items.length}</span></h3>${items.map(([t, n]) => `<div class="task"><div class="dt">${t.groep === 'vr' ? 'Voorraad' : esc(datumKortS(t.datum))}${t.tijd ? '<br>' + esc(t.tijd) : ''}</div><div class="tx"><b>${esc(t.tekst)}</b><span>${esc(t.wie)}${t.sub ? ' — ' + esc(t.sub) : ''}</span></div><div class="ac">${t.acties.map(([l, doel], i) => doel === 'klus' && (t.klussen || []).length > 1 ? klusKeuze(l, t.klussen, n) : `<button type="button" class="btn ${i === 0 ? 'sm' : 'link'}" data-ov="taak" data-n="${n}" data-doel="${doel}">${esc(l)}</button>`).join('')}</div></div>`).join('')}</div>`;
     }).join('');
     const woHTML = orders.map(w => {
       const dagen = Object.entries(w.dagen || {}), alleVol = dagen.length && dagen.every(([, x]) => x.bezetting === 'vol' || !x.nodig), geen = !dagen.some(([, x]) => x.bezet);
@@ -126,6 +134,7 @@
     if (a === 'nieuw') return state.navigate('Werkopdrachten', { nieuw: {} });
     if (a === 'taak') {
       const t = (state.ovZicht || [])[+d.n]; if (!t) return;
+      if (d.doel === 'klus' && d.k != null && (t.klussen || [])[+d.k]) { const k = t.klussen[+d.k]; return state.navigate('Planbord', { date: k.datum, klus: k.klusId }); }
       if (d.doel === 'klus') return state.navigate('Planbord', { date: t.datum, klus: t.klusId });
       if (d.doel === 'werkbonnen') return state.navigate('Werkbonnen', t.datum ? { view: 'alle' } : {});
       if (d.doel === 'werkopdracht') return state.navigate('Werkopdrachten', { edit: t.werkId });

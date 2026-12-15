@@ -249,6 +249,8 @@ test('overzicht: taken en signalen per groep zoals het prototype, uit de API-geg
   const res = await window.VsvkPlanbord.overzicht({ request, van: D, tot: D });
   const per = g => plain(res.taken.filter(t => t.groep === g).map(t => t.tekst));
   assert.deepEqual(per('fout'), ['Jan staat dubbel geboekt', 'Piet is afwezig (ziek)']);
+  const keuze = res.taken.find(t => t.tekst === 'Jan staat dubbel geboekt').klussen;
+  assert.deepEqual(plain(keuze.map(k => [k.klusId, k.datum, k.titel])), [['k1', D, 'WO-30-0001 · Gemeente'], ['k2', D, 'WO-30-0002 · BAM']], 'beide klussen te kiezen');
   assert.deepEqual(per('open'), ['1 plek open']);
   assert.deepEqual(per('check'), ['Jan: VCA']);
   assert.deepEqual(per('wb').sort(), ['1 werkbon nog maken', '1 werkbon verouderd'].sort());
