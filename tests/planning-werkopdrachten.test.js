@@ -232,6 +232,21 @@ test('samenvatting (inhoud van tab 6) staat op tab 1 t/m 5 in de kolom rechts en
 test('opslaan mag met alleen materieel (geen medewerker): tab 5 is dan ook ingevuld', () => {
   const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
   assert.match(bron, /if \(!som\(w\.mensen\) && !som\(w\.materieel\)\) \{ w\._mensFout = true;/);
-  assert.match(bron, /nodig: nMens > 0 \|\| nMat > 0 \}/);
+  assert.match(bron, /nodig: \(nMens > 0 \|\| nMat > 0\) && !verhuurFout \}/);
   assert.match(bron, /Minstens 1 persoon of 1 materieelstuk nodig\./);
+});
+
+test('geen mensen nodig: opslaan kan alleen als al het materieel losse verhuur is', () => {
+  assert.equal(m.alleVerhuur({ materieel: [{ aantal: 1, verhuur: true }, { aantal: 2, verhuur: true }] }), true);
+  assert.equal(m.alleVerhuur({ materieel: [{ aantal: 1, verhuur: true }, { aantal: 1, verhuur: false }] }), false);
+  assert.equal(m.alleVerhuur({ materieel: [{ aantal: 1, verhuur: true }, { aantal: 0, verhuur: false }] }), true, 'regel met 0 stuks telt niet');
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  assert.match(bron, /if \(!som\(w\.mensen\) && som\(w\.materieel\) && !alleVerhuur\(w\)\) \{ ui\.wtab = 'nodig'/, 'opslaan() blokkeert');
+  assert.match(bron, /Geen mensen nodig: vink bij elk materieel <b>losse verhuur<\/b> aan/, 'melding bij stap 5');
+});
+
+test('melding losse verhuur staat ook in de samenvatting (kolom rechts en tab 6)', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  const samen = bron.slice(bron.indexOf('const samen = `'), bron.indexOf('const samen = `') + 4000);
+  assert.match(samen, /\$\{verhuurFout \? '<p class="foutmelding" role="alert">Geen mensen nodig/);
 });
