@@ -611,3 +611,16 @@ test('magazijnlijst: per dag materiaal opgeteld (werkopdracht één keer per dag
     assert.deepEqual(lijst[1].materiaal, [{ naam: 'Zand', eenheid: 'm3', aantal: 1.5 }]);
   } finally { m.data.artikelen = oudArt; }
 });
+
+test('klus bewust 0/0 mensen met materieel hoort niet bij Te plannen (zonderPloeg)', () => {
+  const mk = (n, mat) => ({ id: 'z', datum: '2026-12-02', startTijd: '07:00:00', eindTijd: '15:00:00', benodigdeMedewerkers: n, inzetten: [], materieelInzetten: mat });
+  const maak = k => m.maakKlussen([{ id: 'w', klussen: [k] }])[0];
+  const alleen = maak(mk(0, [{ datum: '2026-12-02', materieelId: 'x1', materieel: 'Aanhangwagen' }]));
+  assert.equal(m.zonderPloeg(alleen, m.vulling(alleen)), true, 'alleen materieel');
+  const leeg = maak(mk(0, []));
+  assert.equal(m.zonderPloeg(leeg, m.vulling(leeg)), false, 'niets nodig blijft te plannen');
+  const mensen = maak(mk(1, [{ datum: '2026-12-02', materieelId: 'x1', materieel: 'Aanhangwagen' }]));
+  assert.equal(m.zonderPloeg(mensen, m.vulling(mensen)), false, 'mensen nodig, nog niemand ingepland');
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/planbord-scherm.js'), 'utf8');
+  assert.equal((bron.match(/!zonderPloeg\(k, v\)/g) || []).length, 3, 'dag, week en teller gebruiken dezelfde regel');
+});

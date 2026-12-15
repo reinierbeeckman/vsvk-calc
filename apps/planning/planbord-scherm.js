@@ -383,6 +383,8 @@
     if (l.materieelId) return 'ander stuk dan gevraagd: ' + matLijnNaam(l);
     return cat ? 'categorie ' + cat + ', gevraagd: ' + matLijnNaam(l) : 'geen categorie ingevuld, gevraagd: ' + matLijnNaam(l);
   }
+  /* klus bewust zonder mensen (0/0) maar met materieel, bv. alleen verhuur: hoeft niet bij Te plannen */
+  const zonderPloeg = (k, v) => !v.nodig && !!(v.nodigMat || (k.materieel && k.materieel.length));
   function vulling(k) {
     const behoeften = (k.job && k.job.behoeften) || [];
     let mensen = behoeften.filter(n => (n.soort || 'mens') === 'mens');
@@ -1217,7 +1219,7 @@
     };
     // ingepland = een eigen medewerker uit de lijst óf iemand uit de inhuur (loondienst, zzp, extern) op de klus
     const actief = new Set(mws.map(m => m.id));
-    const los = st.filter(k => { if (k._vervolg) return false; const v = vulling(k); return !(k.medewerkers.some(m => actief.has(m)) || k.inhuur.length) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; });
+    const los = st.filter(k => { if (k._vervolg) return false; const v = vulling(k); return (!(k.medewerkers.some(m => actief.has(m)) || k.inhuur.length) && !zonderPloeg(k, v)) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; });
     let losRow = '';
     if (los.length) { const L = lanes(los.map(kHoofd)); const overTot = los.reduce((t, k) => { const v = vulling(k); return t + v.extra + v.extraMat; }, 0); losRow = `<div class="grow"><div class="rh open"><b>${[openTot ? openTot + ' open plek' + (openTot === 1 ? '' : 'ken') : '', overTot ? overTot + ' meer dan gevraagd' : ''].filter(Boolean).join(' · ') || 'Te plannen'}</b><small><span>${overTot ? 'Klik de klus en bevestig de overcapaciteit' : 'Sleep naar een medewerker of klik de klus'}</span></small></div><div class="track" data-drop="mw" data-mw="_none" style="--lanes:${L.n}">${nowL}${los.map(k => blokHTML(kHoofd(k), '_none', L.map.get(k.id), false, matC.has(k.id), matPair)).join('')}</div></div>`; }
     const matRows = dicht.mat ? '' : matsZ.map(t => {
@@ -1280,7 +1282,7 @@
       const inz = new Set(perDag[i].flatMap(k => k.medewerkers)).size, open = perDag[i].reduce((s, k) => s + vulling(k).open, 0);
       return `<button class="wkdk ${d === v ? 'vandaag' : ''} ${parseD(d).getDay() % 6 === 0 ? 'weekend' : ''}" data-act="wkdag" data-d="${d}" title="Open ${esc(dagVol(d))} in de dagweergave"><b>${esc(datumKort(d))}</b><small>${inz}/${data.mw.length} ingezet${open ? ` · <em>${open} open</em>` : ''}</small></button>`;
     }).join('')}</div>`;
-    const los = dagen.map((d, i) => perDag[i].filter(k => { const v = vulling(k); return v.open > 0 || v.extra > 0 || v.extraMat > 0 || (!k.medewerkers.length && !v.nodig); }));
+    const los = dagen.map((d, i) => perDag[i].filter(k => { const v = vulling(k); return v.open > 0 || v.extra > 0 || v.extraMat > 0 || (!k.medewerkers.length && !v.nodig && !zonderPloeg(k, v)); }));
     const losRij = los.some(x => x.length) ? `<div class="wkrij wklos"><div class="wkrh"><b>Te plannen</b><small>open plekken</small></div>${dagen.map((d, i) => `<div class="wkcel" data-wkd="${d}" data-mw="_none">${los[i].map(k => chip(k, '_none')).join('')}</div>`).join('')}</div>` : '';
     const rij = m => `<div class="wkrij"><div class="wkrh rh klik" data-drag="mw" data-id="${esc(m.id)}" title="${esc(m.naam)} · sleep op een klus"><b>${esc(m.naam)}</b><small>${esc(m.functie || '')}</small></div>${dagen.map((d, i) => {
       const ks = perDag[i].filter(k => k.medewerkers.includes(m.id));
@@ -2619,12 +2621,12 @@
   async function tePlannen({ request, van, tot }) {
     const orders = await request('/api/planning/planbord?from=' + van + '&to=' + tot);
     return maakKlussen(orders || []).filter(k => k.datum >= van && k.datum <= tot && klusStatus(k) !== 'voorbij')
-      .filter(k => { const v = vulling(k); return (!k.medewerkers.length && !k.inhuur.length) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; }).length;
+      .filter(k => { const v = vulling(k); return (!k.medewerkers.length && !k.inhuur.length && !zonderPloeg(k, v)) || v.open > 0 || v.openMat > 0 || v.extra > 0 || v.extraMat > 0; }).length;
   }
   window.VsvkPlanbord = {
     open,
     overzicht,
     tePlannen,
-    model: { magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
+    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, data }
   };
 }());
