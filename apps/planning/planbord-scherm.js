@@ -2459,7 +2459,7 @@
     container.addEventListener('drop', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (!z) return; e.preventDefault(); const mw = e.dataTransfer && e.dataTransfer.getData('text/plain'), k = data.klussen.find(x => x.id === ui.snel); if (k && mw) { if (z.dataset.skbev) bevestigMat(k, z.dataset.skzone, mw); else koppelBediener(k, z.dataset.skzone, mw); } });
     container.addEventListener('mouseover', e => {
       const p = e.target.closest ? e.target.closest('.pi.pimw,.pi.pimat,.pi.pih') : null;
-      if (p) { if (drag || ui.snel || p === ui.hoverEl) return; verbergHover(); ui.hoverEl = p; const x = e.clientX, y = e.clientY; hoverT = setTimeout(() => { if (!drag && ui.hoverEl === p) hoverResource(p, ui.muisX ?? x, ui.muisY ?? y); }, 350); return; }
+      if (p) { if (drag || p === ui.hoverEl) return; verbergHover(); ui.hoverEl = p; const x = e.clientX, y = e.clientY; hoverT = setTimeout(() => { if (!drag && ui.hoverEl === p) hoverResource(p, ui.muisX ?? x, ui.muisY ?? y); }, 350); return; }
       const b = e.target.closest ? e.target.closest('.blok[data-drag="blok"]') : null;
       if (!b || drag || ui.snel) return; clearTimeout(hoverT); hoverT = setTimeout(() => hoverKaart(b), 350);
     });
