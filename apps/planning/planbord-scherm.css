@@ -684,8 +684,9 @@
 #planbord-scherm .skleeg{display:inline-flex;align-items:center;min-height:26px;padding:0 9px;border:1.5px dashed var(--danger);background:var(--danger-soft,#fbe4e2);color:var(--danger);font-size:12px;font-weight:600;white-space:nowrap}
 #planbord-scherm .skrow .skleeg{justify-self:stretch}
 #planbord-scherm .skmat .leegnaam{color:var(--muted);font-weight:600}
-#planbord-scherm #snelkaart.sleept-mw .skleeg.mens,#planbord-scherm #snelkaart.sleept-mat .skleeg.mat{border-color:var(--ok);background:var(--ok-soft,#dff1e6);color:var(--ok);animation:skpuls 1s ease-in-out infinite alternate}
-@keyframes skpuls{from{box-shadow:0 0 0 0 rgba(30,122,70,.0)}to{box-shadow:0 0 0 3px rgba(30,122,70,.25)}}
+/* tijdens slepen: passende lege vakken pulseren zacht; alleen het vak onder de muis (.over) wordt groen */
+#planbord-scherm #snelkaart.sleept-mw .skleeg.mens,#planbord-scherm #snelkaart.sleept-mat .skleeg.mat{animation:skpuls 1s ease-in-out infinite alternate}
+@keyframes skpuls{from{box-shadow:0 0 0 0 rgba(179,38,30,0)}to{box-shadow:0 0 0 3px rgba(179,38,30,.22)}}
 @media (prefers-reduced-motion:reduce){#planbord-scherm #snelkaart .skleeg{animation:none!important}}
 body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:none!important}
 #planbord-scherm #snelkaart .mwchip[data-drag]{cursor:grab;touch-action:none}
@@ -753,7 +754,7 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .skextra select{font:inherit;font-size:12px;padding:3px 5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:0}
 #planbord-scherm .skextra .skleeg{grid-column:1/-1}
 #planbord-scherm .skextra .skleeg.wacht{border-color:var(--line);color:var(--muted);background:var(--surface-2)}
-#planbord-scherm #snelkaart .skleeg.over{border-color:var(--ok);background:var(--ok-soft,#dff1e6);color:var(--ok)}
+#planbord-scherm #snelkaart .skleeg.over,#planbord-scherm #snelkaart.sleept-mw .skleeg.mens.over,#planbord-scherm #snelkaart.sleept-mat .skleeg.mat.over{border-color:var(--ok);border-style:solid;background:var(--ok-soft,#dff1e6);color:var(--ok);animation:none;box-shadow:0 0 0 3px rgba(30,122,70,.25)}
 #planbord-scherm .rhcat{color:var(--muted);font-weight:600}
 #planbord-scherm #snelkaart .skleeg.skbev{display:flex;margin-bottom:6px;white-space:normal;min-height:28px}
 #planbord-scherm #snelkaart .skleeg.skbev{display:flex;margin-bottom:6px;white-space:normal;min-height:28px}
