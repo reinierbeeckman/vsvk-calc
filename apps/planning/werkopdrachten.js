@@ -148,7 +148,8 @@
     const m = (lijst || []).find(x => mwLabel(x).toLowerCase() === t) || (lijst || []).find(x => String(x.naam || '').toLowerCase() === t);
     return m ? m.id : '';
   };
-  const stukLabel = t => (t.naam || 'Materieel') + (t.kenteken && t.kenteken !== t.naam ? ' · ' + t.kenteken : '');
+  /* omschrijving met kenteken; zonder kenteken de zoeknaam */
+  const stukLabel = t => { const code = String(t.kenteken || '').trim() || String(t.zoeknaam || '').trim(); return (t.naam || 'Materieel') + (code && code !== t.naam ? ' · ' + code : ''); };
   function nieuwConcept(refs, opties) {
     const t = vandaag();
     return {

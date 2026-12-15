@@ -70,7 +70,7 @@ public sealed partial class TeamRepository
         .Select(item => item.DisplayName ?? "Onbekende medewerker").SingleAsync(cancellationToken)
       : await context.MaterieelItems.AsNoTracking()
         .Where(item => item.Id == absence.MaterieelId)
-        .Select(item => item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel")
+        .Select(item => item.Kenteken ?? item.Zoeknaam ?? item.Omschrijving ?? "Materieel")
         .SingleAsync(cancellationToken);
     return new(absenceId, who, absence.Type, FormatPeriod(absence.Van, absence.Tot), rows);
   }

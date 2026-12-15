@@ -19,6 +19,14 @@ public static class MaterieelLabel
     return new(titel, delen.Count > 0 ? string.Join(" · ", delen) : null);
   }
 
+  /// <summary>Herkenbare code van een stuk: kenteken, zonder kenteken de zoeknaam, anders het serienummer. Nooit het interne id.</summary>
+  public static string? Code(string? kenteken, string? zoeknaam, string? serienummer = null) =>
+    new[] { kenteken, zoeknaam, serienummer }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim();
+
+  /// <summary>Code voor de naam, zonder dezelfde tekst twee keer te tonen.</summary>
+  public static string MetCode(string? code, string naam) =>
+    string.IsNullOrWhiteSpace(code) || string.Equals(code, naam.Trim(), StringComparison.OrdinalIgnoreCase) ? naam : code + " " + naam;
+
   public static string Tekst(string? kenteken, string? zoeknaam, string? omschrijving)
   {
     var label = Van(kenteken, zoeknaam, omschrijving);

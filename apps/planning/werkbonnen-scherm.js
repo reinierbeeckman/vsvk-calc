@@ -1804,7 +1804,7 @@
       mensen: [...((form && form.medewerkers) || []).map(m => ({ id: m.id, label: m.naam })),
         ...((form && form.inhuurmedewerkers) || []).map(x => ({ id: 'ext:' + x.id, label: x.naam + (x.contractType === 'loondienst' ? '' : ' · ' + (x.contractType === 'zzp' ? 'zzp' : 'inhuur') + (x.leverancier ? ' ' + x.leverancier : '')) }))].sort(nl),
       functies: functies.sort(nl),
-      materieel: ((form && form.materieel) || []).map(t => ({ id: t.id, label: [t.kenteken, t.naam].filter(Boolean).join(' · ') })).sort(nl),
+      materieel: ((form && form.materieel) || []).map(t => ({ id: t.id, label: [...new Set([String(t.kenteken || '').trim() || String(t.zoeknaam || '').trim(), t.naam])].filter(Boolean).join(' · ') })).sort(nl),
       artikelen: ((form && form.artikelen) || []).map(a => ({ id: a.id, label: a.naam, eenheid: a.eenheid || '' })).sort(nl)
     };
     return data.exRefs;

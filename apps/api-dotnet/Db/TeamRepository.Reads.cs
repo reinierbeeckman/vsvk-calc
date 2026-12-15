@@ -141,7 +141,7 @@ public sealed partial class TeamRepository
           date < today ? "verlopen" : "binnenkort", date.DayNumber - today.DayNumber, count);
       });
     var inspections = equipment.Select(item => new TeamInspectionDto(
-      item.Id, item.Code ?? item.Id.ToString("D"), item.Naam, item.Type ?? "Materieel",
+      item.Id, item.Code ?? item.Naam, item.Naam, item.Type ?? "Materieel",
       item.KeuringTot, EquipmentStatus(item.KeuringTot, today, settings.SignaalDagen))).ToList();
     var attention = employeeAttention.Concat(equipmentAttention)
       .OrderBy(item => item.Vervaldatum).ThenBy(item => item.Wie).ToList();
@@ -224,7 +224,7 @@ public sealed partial class TeamRepository
         (branchId == null || item.StandplaatsId == null || item.StandplaatsId == branchId))
       .Select(item => new
       {
-        item.Id, item.Kenteken, item.Omschrijving, Type = item.MaterieelCategorie == null ? null : item.MaterieelCategorie.Naam,
+        item.Id, item.Kenteken, item.Zoeknaam, item.Omschrijving, Type = item.MaterieelCategorie == null ? null : item.MaterieelCategorie.Naam,
         item.Serienummer, item.Merk, Vestiging = item.Standplaats == null ? null : item.Standplaats.Naam,
         item.KeuringGeldigTot, item.Version
       })
@@ -244,7 +244,7 @@ public sealed partial class TeamRepository
       }, assignments, today).Count)).ToList();
     var upcoming = UpcomingJobs(assignments, equipmentId, "mat", today);
     var settings = await context.TeamInstellingen.AsNoTracking().SingleAsync(item => item.Id == 1, cancellationToken);
-    return new(equipment.Id, equipment.Kenteken ?? equipment.Serienummer, equipment.Omschrijving,
+    return new(equipment.Id, MaterieelLabel.Code(equipment.Kenteken, equipment.Zoeknaam, equipment.Serienummer), equipment.Omschrijving,
       equipment.Type, equipment.Kenteken, equipment.Serienummer, equipment.Merk, equipment.Vestiging,
       equipment.KeuringGeldigTot, EquipmentStatus(equipment.KeuringGeldigTot, today, settings.SignaalDagen),
       equipment.Version, cards, upcoming);
@@ -317,7 +317,7 @@ public sealed partial class TeamRepository
     return rows.Select(item =>
     {
       var label = MaterieelLabel.Van(item.Kenteken, item.Zoeknaam, item.Omschrijving);
-      return new EquipmentRow(item.Id, label.Titel, item.Kenteken ?? item.Serienummer,
+      return new EquipmentRow(item.Id, label.Titel, MaterieelLabel.Code(item.Kenteken, item.Zoeknaam, item.Serienummer),
         string.Join(" · ", new[] { label.Detail, item.Categorie }.Where(part => !string.IsNullOrWhiteSpace(part))) is { Length: > 0 } sub ? sub : null,
         item.Vestiging, item.Kenteken, item.Serienummer, item.Merk, item.KeuringGeldigTot, item.Version);
     }).ToList();
@@ -368,7 +368,7 @@ public sealed partial class TeamRepository
       item.Klus.Werkopdracht.Version, item.Datum, item.Klus.StartTijd, item.Klus.EindTijd,
       item.Klus.Werkopdracht.Klant.Bedrijfsnaam, item.Klus.Werkopdracht.Nummer,
       item.Klus.Omschrijving,
-      item.Materieel.Omschrijving ?? item.Materieel.Zoeknaam ?? item.Materieel.Kenteken ?? "Materieel",
+      item.Materieel.Kenteken ?? item.Materieel.Zoeknaam ?? item.Materieel.Omschrijving ?? "Materieel",
       item.MedewerkerId, null))
       .ToListAsync(cancellationToken);
     return employees.Concat(inhuur).Concat(materials).ToList();

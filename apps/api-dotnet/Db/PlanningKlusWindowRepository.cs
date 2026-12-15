@@ -18,8 +18,12 @@ public sealed class PlanningKlusWindowRepository(
   private sealed record ExternalRow(Guid Id, string Naam, string Leverancier, bool Actief, List<string> Functies);
 
   private sealed record EquipmentRow(
-    Guid Id, string Naam, string Code, Guid? GroepId, string? Type,
-    Guid? VestigingId, DateOnly? KeuringTot, bool Actief, Guid? CategorieId, string? Categorie);
+    Guid Id, string Naam, string? Code, Guid? GroepId, string? Type,
+    Guid? VestigingId, DateOnly? KeuringTot, bool Actief, Guid? CategorieId, string? Categorie)
+  {
+    /// <summary>Kenteken (of zoeknaam) met de omschrijving erachter.</summary>
+    public string Weergave => MaterieelLabel.MetCode(Code, Naam);
+  }
 
   /// <summary>Past een machine bij de behoefte? Categorie gaat voor; oude behoeften op een groep blijven op de groep.</summary>
   private static bool PastBij(PlanningJobNeedDto need, EquipmentRow item) =>
@@ -505,7 +509,7 @@ public sealed class PlanningKlusWindowRepository(
       .OrderBy(item => item.Kenteken).ThenBy(item => item.Omschrijving)
       .Select(item => new EquipmentRow(
         item.Id, item.Omschrijving ?? item.Zoeknaam ?? item.Kenteken ?? "Materieel",
-        item.Kenteken ?? item.Serienummer ?? item.Id.ToString(),
+        MaterieelLabel.Code(item.Kenteken, item.Zoeknaam, item.Serienummer),
         item.MaterieelGroepId, item.MaterieelGroep == null ? null : item.MaterieelGroep.Omschrijving,
         item.StandplaatsId, item.KeuringGeldigTot, item.IsActive,
         item.MaterieelCategorieId, item.MaterieelCategorie == null ? null : item.MaterieelCategorie.Naam))
@@ -547,7 +551,7 @@ public sealed class PlanningKlusWindowRepository(
           if (filled.Count >= count) break;
           if (!used.Add("mat:" + assignment.MaterieelId)) continue;
           var item = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
-          var naam = item is null ? assignment.Materieel ?? "Materieel" : item.Code + " " + item.Naam;
+          var naam = item is null ? assignment.Materieel ?? "Materieel" : item.Weergave;
           var categorieKlopt = item is not null && PastBij(need, item);
           var keuringGeldig = item is null || !item.KeuringTot.HasValue || item.KeuringTot.Value >= date;
           filled.Add(categorieKlopt && keuringGeldig
@@ -563,7 +567,7 @@ public sealed class PlanningKlusWindowRepository(
           var matches = PastBij(need, item);
           var inspectionValid = !item.KeuringTot.HasValue || item.KeuringTot.Value >= date;
           if (matches && inspectionValid && used.Add("mat:" + item.Id))
-            filled.Add(new(item.Id, item.Code + " " + item.Naam, item.Categorie ?? item.Type, null));
+            filled.Add(new(item.Id, item.Weergave, item.Categorie ?? item.Type, null));
         }
         var suggestions = equipment.Where(item => item.Actief &&
             (!item.KeuringTot.HasValue || item.KeuringTot.Value >= date) &&
@@ -583,7 +587,7 @@ public sealed class PlanningKlusWindowRepository(
           .OrderByDescending(item => item.Branch).ThenBy(item => item.Absence is not null)
           .ThenBy(item => item.Busy).ThenBy(item => item.Item.Code, StringComparer.Ordinal)
           .Take(100).Select(item => new PlanningKlusWindowResourceDto(
-            item.Item.Id, item.Item.Code + " " + item.Item.Naam, item.Item.Categorie ?? item.Item.Type,
+            item.Item.Id, item.Item.Weergave, item.Item.Categorie ?? item.Item.Type,
             item.Absence?.Type ?? (item.Busy ? "in gebruik" : null))).ToList();
         var regelMat = new PlanningKlusWindowNeedDto("materieel", MatLijnNaam(need, equipment), count, filled.Count, filled, suggestions);
         result.Add(regelMat); bron[regelMat] = need;
@@ -735,7 +739,7 @@ public sealed class PlanningKlusWindowRepository(
       if (line is null) break;
       var stuk = equipment.FirstOrDefault(candidate => candidate.Id == assignment.MaterieelId);
       line.Resources.Add(new(assignment.MaterieelId,
-        stuk is null ? assignment.Materieel ?? "Materieel" : stuk.Code + " " + stuk.Naam,
+        stuk is null ? assignment.Materieel ?? "Materieel" : stuk.Weergave,
         stuk?.Categorie ?? stuk?.Type, null, true, RedenMat(bron[line], stuk, equipment)));
     }
     // Mensen eerst, dan materieel, net als in het prototype.
@@ -809,7 +813,7 @@ public sealed class PlanningKlusWindowRepository(
   private static string MatLijnNaam(PlanningJobNeedDto need, List<EquipmentRow> equipment)
   {
     var stuk = need.MaterieelId.HasValue ? equipment.FirstOrDefault(item => item.Id == need.MaterieelId.Value) : null;
-    if (stuk is not null) return stuk.Code + " " + stuk.Naam;
+    if (stuk is not null) return stuk.Weergave;
     if (!string.IsNullOrWhiteSpace(need.Rol)) return need.Rol;
     var categorie = need.MaterieelCategorieId.HasValue
       ? equipment.FirstOrDefault(item => item.CategorieId == need.MaterieelCategorieId)?.Categorie : null;
