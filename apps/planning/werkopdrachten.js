@@ -104,6 +104,25 @@
     return q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '';
   }
 
+  /* Kaart naast de velden van stap Werk: GPS-coördinaten gaan voor het werkadres; zonder beide toont de kaart de vestiging van de werkopdracht. */
+  function vestigingAdres(w, refs) {
+    const v = ((refs && refs.vestigingen) || []).find(x => x.id === w.vestigingId);
+    return v ? ([v.adres, v.pc, v.plaats].filter(Boolean).join(', ') || String(v.naam || '')) : '';
+  }
+  function kaartInfo(w, refs) {
+    const c = /^(-?\d{1,2}[.,]\d+)\s*[,; ]\s*(-?\d{1,3}[.,]\d+)$/.exec(String(w.maps || '').trim());
+    if (c) return { soort: 'pin', q: c[1].replace(',', '.') + ',' + c[2].replace(',', '.') };
+    const adres = String(w.locatie || '').trim();
+    if (adres) return { soort: 'adres', q: adres };
+    return { soort: 'vestiging', q: vestigingAdres(w, refs) };
+  }
+  function kaartTekst(w, refs) {
+    const k = kaartInfo(w, refs), naam = (((refs && refs.vestigingen) || []).find(x => x.id === w.vestigingId) || {}).naam;
+    if (k.soort === 'pin') return 'De kaart toont de GPS-locatie.';
+    if (k.soort === 'adres') return 'De kaart toont het werkadres.';
+    return k.q ? 'De kaart toont ' + (naam ? 'vestiging ' + naam : 'de vestiging') + '. Vul het werkadres in om de kaart te verplaatsen.' : 'Kies een vestiging (stap 2) of vul het werkadres in om de kaart te tonen.';
+  }
+
   /* vestiging van de ingelogde gebruiker (Keycloak-claim, via /api/planning/rechten/mij): id of naam */
   let mijnVestiging = null;
   function eigenVestiging(refs) {
@@ -274,7 +293,7 @@
   const ui = { wk: null, oud: false, q: '', wtab: 'klant', edit: null, loading: false, menu: false, bericht: '', fout: '', cap: null, eerder: [], busy: false };
   let ctx = null;           // { container, request, canEdit, navigate }
   let data = { regels: [], refs: null };
-  let loadSeq = 0, capSeq = 0, capTimer = null, samenTimer = null, tijdPop = null, toastTimer = null;
+  let loadSeq = 0, capSeq = 0, capTimer = null, samenTimer = null, kaartTimer = null, tijdPop = null, toastTimer = null;
 
   const wkStand = () => ui.wk === 'alle' ? 'alle' : (ui.wk || maandag(vandaag()));
   const inWeek = (m, van, tot) => van <= addDays(m, 6) && (tot || van) >= m;
@@ -517,14 +536,22 @@
     </section>
 
     <section class="wsec wstap" id="stap_werk" data-tab="werk" ${zicht('werk')}>${kop(4, 'werk', 'Werk')}
+      <div class="wwerk">
+      <div class="wwerkvelden">
       <label class="f">Korte werkomschrijving<input id="w_kop" data-w="kop" value="${esc(w.kop || '')}"></label>
       <label class="f">Wat moet er gebeuren<span class="intveld"><textarea id="w_omschrijving" data-w="omschrijving" rows="3" aria-describedby="w_omschrijving_intern">${esc(w.omschrijving)}</textarea><span class="intlabel" id="w_omschrijving_intern" title="Alleen voor kantoor: komt niet op de werkbon en niet in het bericht aan de ploeg">Intern</span></span></label>
       <label class="f">Instructies voor de ploeg<textarea id="w_instructies" data-w="instructies" rows="2">${esc(w.instructies)}</textarea></label>
       <label class="f">Werkadres *<input id="w_locatie" data-w="locatie" data-re="1" value="${esc(w.locatie)}" class="${w._adresFout && !String(w.locatie || '').trim() && !String(w.maps || '').trim() ? 'fout' : ''}">${kl && !String(w.locatie || '').trim() ? `<button type="button" class="btn link klantadr" data-act="wklantadres">Zelfde als klantadres (${esc(klantAdresVol(kl))})</button>` : ''}</label>
       <label class="f">GPS-locatie<span class="adresrij"><input id="w_maps" data-w="maps" data-re="1" value="${esc(w.maps || '')}"><button type="button" class="btn sm" data-act="wgps" title="Gebruik de locatie van dit apparaat">📍 Hier</button></span></label>
-      <a class="btn gmaps" href="${esc(mapsLink(w.locatie, w.maps) || 'https://www.google.com/maps')}" target="_blank" rel="noopener"><span class="gm-ico">📍</span><span><b>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'Bekijk in Google Maps' : 'Zoek de locatie op in Google Maps'}</b><small>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'controleer de plek en de route' : 'kopieer daarna het adres of de coördinaten hierheen'}</small></span></a>
       <div class="fg t2"><label class="f">Contact op locatie<input id="w_contactLocatie" data-w="contactLocatie" value="${esc(w.contactLocatie)}" placeholder="naam"></label><label class="f">Telefoon<input id="w_contactLocatieTel" data-w="contactLocatieTel" value="${esc(w.contactLocatieTel || '')}" inputmode="tel"></label></div>
       <div class="f">Kleur op het planbord<div class="colors">${KLEUREN.map((c, i) => `<button type="button" data-wkleur="${c}" style="--c:${c}" aria-pressed="${String(w.kleur).toLowerCase() === c}" aria-label="Kleur ${i + 1}"></button>`).join('')}</div></div>
+      </div>
+      <aside class="wkaartkol" aria-label="Kaart van de werklocatie">
+        <div class="wkaart" data-kaart></div>
+        <p class="hint wkaarttekst"></p>
+      <a class="btn gmaps" href="${esc(mapsLink(w.locatie, w.maps) || 'https://www.google.com/maps')}" target="_blank" rel="noopener"><span class="gm-ico">📍</span><span><b>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'Bekijk in Google Maps' : 'Zoek de locatie op in Google Maps'}</b><small>${String(w.locatie || '').trim() || String(w.maps || '').trim() ? 'controleer de plek en de route' : 'kopieer daarna het adres of de coördinaten hierheen'}</small></span></a>
+      </aside>
+      </div>
       ${navHTML(3)}
     </section>
 
@@ -584,8 +611,22 @@
     const start = id && actief.selectionStart != null ? [actief.selectionStart, actief.selectionEnd] : null;
     ctx.container.innerHTML = ui.edit ? formHTML() : lijstHTML();
     if (id) { const node = document.getElementById(id); if (node) { node.focus({ preventScroll: true }); try { if (start && node.setSelectionRange) node.setSelectionRange(start[0], start[1]); } catch { /* type zonder selectie */ } } }
-    if (ui.edit) planCapaciteit();
+    if (ui.edit) { planCapaciteit(); kaartSync(); }
   }
+
+  /* kaart bij stap Werk: alleen op die tab laden, zodat een adres niet onnodig naar de kaartdienst gaat */
+  function kaartSync() {
+    const host = ctx && ctx.container.querySelector('[data-kaart]'), w = ui.edit;
+    if (!host || !w || ui.wtab !== 'werk') return;
+    const k = kaartInfo(w, data.refs), tekst = ctx.container.querySelector('.wkaarttekst');
+    if (tekst) tekst.textContent = kaartTekst(w, data.refs);
+    host.classList.toggle('leeg', !k.q);
+    if (!k.q) { host.replaceChildren(); return; }
+    let f = host.querySelector('iframe');
+    if (!f) { f = document.createElement('iframe'); f.title = 'Kaart van de werklocatie'; f.loading = 'lazy'; f.referrerPolicy = 'no-referrer'; host.append(f); }
+    if (f.dataset.q !== k.q) { f.dataset.q = k.q; f.src = 'https://www.google.com/maps?q=' + encodeURIComponent(k.q) + '&output=embed'; }
+  }
+  function kaartPlan() { clearTimeout(kaartTimer); kaartTimer = setTimeout(kaartSync, 800); }
 
   /* samenvatting en stapvinkjes bijwerken tijdens het typen, zonder het formulier opnieuw te tekenen */
   function samenVernieuw() {
@@ -715,7 +756,15 @@
       return true;
     }
     if (d.w) {
+      const adresLeeg = () => [!String(w.locatie || '').trim(), !String(w.locatie || '').trim() && !String(w.maps || '').trim()].join();
+      const adresVoor = adresLeeg();
       w[d.w] = d.num ? (parseFloat(t.value) || 0) : t.value;
+      if (d.w === 'locatie' || d.w === 'maps') {
+        // alleen hertekenen als het adres leeg of gevuld wordt (knop 'zelfde als klantadres', foutrand); anders blijft de kaart staan en volgt hij na een korte pauze
+        if (adresVoor !== adresLeeg()) return true;
+        const g = ctx.container.querySelector('.btn.gmaps'); if (g) g.href = mapsLink(w.locatie, w.maps) || 'https://www.google.com/maps';
+        kaartPlan(); return false;
+      }
       if (d.w === 'van') { if (w.tot < w.van) w.tot = w.van; }
       if (d.w === 'klantId') {
         const k = klantVan(w), c = k && (k.contacten || [])[0];
@@ -1007,6 +1056,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, klantAdresVol, kleurVoorKlant, vensters }
+    model: { isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());

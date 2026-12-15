@@ -198,3 +198,23 @@ test('opslaan stuurt de reistijd van de tijdbalk mee (voor vertrek VSVK op de we
   assert.equal(out.reisTerugMinuten, 20);
   assert.equal(m.naarApi(m.uitApi({ ...detail, klussen: [] }, refs), refs).reisHeenMinuten, 30, 'standaard 30 minuten');
 });
+
+test('kaart bij stap Werk: GPS gaat voor werkadres, zonder beide de vestiging van de werkopdracht', () => {
+  const r = { vestigingen: [{ id: 'v1', naam: 'Pijnacker', adres: 'Industrieweg 1', pc: '2641 AA', plaats: 'Pijnacker' }, { id: 'v2', naam: 'Zonder adres' }] };
+  assert.deepEqual(plain(m.kaartInfo({ vestigingId: 'v1', locatie: '', maps: '' }, r)), { soort: 'vestiging', q: 'Industrieweg 1, 2641 AA, Pijnacker' });
+  assert.deepEqual(plain(m.kaartInfo({ vestigingId: 'v2', locatie: '', maps: '' }, r)), { soort: 'vestiging', q: 'Zonder adres' });
+  assert.deepEqual(plain(m.kaartInfo({ vestigingId: 'v1', locatie: ' Dorpsstraat 5, Delft ', maps: '' }, r)), { soort: 'adres', q: 'Dorpsstraat 5, Delft' });
+  assert.deepEqual(plain(m.kaartInfo({ vestigingId: 'v1', locatie: 'Dorpsstraat 5', maps: '52,0123; 4,3567' }, r)), { soort: 'pin', q: '52.0123,4.3567' });
+  assert.deepEqual(plain(m.kaartInfo({ vestigingId: 'v1', locatie: '', maps: 'https://maps.app.goo.gl/abc' }, r)), { soort: 'vestiging', q: 'Industrieweg 1, 2641 AA, Pijnacker' });
+  assert.equal(m.kaartInfo({ vestigingId: '', locatie: '', maps: '' }, r).q, '');
+  assert.match(m.kaartTekst({ vestigingId: 'v1', locatie: '', maps: '' }, r), /vestiging Pijnacker/);
+  assert.match(m.kaartTekst({ vestigingId: '', locatie: '', maps: '' }, r), /Kies een vestiging/);
+});
+
+test('stap Werk: velden links en kaart rechts, met het label Intern behouden', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  const sectie = bron.slice(bron.indexOf('id="stap_werk"'), bron.indexOf('id="sec_mensen"'));
+  assert.ok(sectie.indexOf('class="wwerkvelden"') < sectie.indexOf('class="wkaartkol"'));
+  assert.match(sectie, /class="intlabel"[^>]*>Intern<\/span>/);
+  assert.match(sectie, /<aside class="wkaartkol"[\s\S]*data-kaart[\s\S]*btn gmaps[\s\S]*<\/aside>/);
+});
