@@ -645,3 +645,19 @@ test('alleen via Werkbonnen › Koppelen opent de klus zonder slotje', () => {
   assert.match(lees('planning.js'), /klusOpen: options\.klusOpen === true/);
   assert.doesNotMatch(lees('planning-pages.js'), /klusOpen/, 'vanuit Overzicht blijft het slotje gelden');
 });
+
+test('overzicht: dubbel geboekte inhuurmedewerker, met eigen tijden en nachtdienst', async () => {
+  const D = '2030-03-05', E = '2030-03-06';
+  const job = (id, datum, start, eind, inzet = {}) => ({ id, datum, startTijd: start, eindTijd: eind, materieelInzetten: [], behoeften: [{ aantal: 1, soort: 'mens' }],
+    inzetten: [{ datum, inhuurmedewerkerId: 'i1', inhuurmedewerker: 'Ali', werkbon: { nummer: id, status: 'uitgereikt' }, ...inzet }] });
+  const fouten = async (a, b) => {
+    const orders = [['w1', 'Gemeente', a], ['w2', 'BAM', b]].map(([id, klant, klus]) => ({ id, nummer: id, klantId: 1, klant, klussen: [klus] }));
+    const request = async url => url.startsWith('/api/planning/planbord?') ? orders : url.includes('form-referenties') ? { materieel: [] } : url.includes('beschikbaarheid') ? { afwezigheden: [], materieel: [] } : url.includes('medewerkers') ? [] : null;
+    return plain((await window.VsvkPlanbord.overzicht({ request, van: D, tot: E })).taken.filter(t => t.groep === 'fout').map(t => [t.tekst, t.sub.startsWith('ook op BAM')]));
+  };
+  const melding = [['Ali (inhuur) staat dubbel geboekt', true]];
+  assert.deepEqual(await fouten(job('k1', D, '07:00:00', '15:00:00'), job('k2', D, '10:00:00', '12:00:00')), melding, 'één melding per conflict');
+  assert.deepEqual(await fouten(job('k1', D, '07:00:00', '10:00:00'), job('k2', D, '10:00:00', '12:00:00')), [], 'aansluitend is niet dubbel');
+  assert.deepEqual(await fouten(job('k1', D, '07:00:00', '15:00:00', { startTijd: '07:00:00', eindTijd: '09:00:00' }), job('k2', D, '10:00:00', '12:00:00')), [], 'eigen kortere tijd telt');
+  assert.deepEqual(await fouten(job('k1', D, '22:00:00', '06:00:00'), job('k2', E, '05:00:00', '12:00:00')), melding, 'nachtdienst loopt door in de volgende dag');
+});

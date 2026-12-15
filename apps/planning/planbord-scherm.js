@@ -1834,7 +1834,7 @@
       <p class="hint" style="margin:4px 0">De rest van de ploeg: ${tijd(T.aanwezig % 24)}–${tijdD(T.eindLoc)}.</p>${tp.startTijd || tp.eindTijd ? `<button type="button" class="btn sm" data-kw-otreset="1" ${dis}>Terug naar de tijd van de ploeg</button>` : ''}</div>` : '';
     const ihVan = soort => draft.hire.map((x, i) => x.soort === soort ? ihRijHTML(x, i, draft, locked) : '').join('');
     const matRows = draft.equipment.map((x, i) => `<div class="mrow"><select data-kw-matsel="${i}" aria-label="Materieel" ${dis}>${data.mat.filter(t => t.id === x.materieelId || !draft.equipment.some(e => e.materieelId === t.id)).map(t => `<option value="${t.id}" ${t.id === x.materieelId ? 'selected' : ''}>${drawerEsc(kwMatNaam(t.id))}${t.id !== x.materieelId && (bz.t.has(t.id) || bz.afw(t.id)) ? ' (bezet)' : ''}</option>`).join('')}</select>
-      <div class="matzone ${kwSleutel(x) ? 'vol' : ''} ${drawer.pick ? 'wacht' : ''}" ${locked ? '' : `data-kw-zone="${i}" role="button" tabindex="0"`} aria-label="Medewerker voor dit stuk">${kwSleutel(x) ? `<span class="mwchip in">${drawerEsc(kwBedienerNaam(drawer, x))}${locked ? '' : `<button type="button" class="x" data-kw-matlos="${i}" aria-label="Loskoppelen">✕</button>`}</span>` : `<span class="leegz">${drawer.pick ? 'klik om ' + drawerEsc(String(kwPickNaam(drawer, drawer.pick)).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div>
+      <div class="matzone ${kwSleutel(x) ? 'vol' : ''} ${drawer.pick ? 'wacht' : ''}" ${locked ? '' : `data-kw-zone="${i}" role="button" tabindex="0"`} aria-label="Medewerker voor dit stuk">${kwSleutel(x) ? `<span class="mwchip in"><span class="mwnaam" title="${drawerEsc(kwBedienerNaam(drawer, x))}">${drawerEsc(kwBedienerNaam(drawer, x))}</span>${locked ? '' : `<button type="button" class="x" data-kw-matlos="${i}" aria-label="Loskoppelen">✕</button>`}</span>` : `<span class="leegz">${drawer.pick ? 'klik om ' + drawerEsc(String(kwPickNaam(drawer, drawer.pick)).split(' ')[0]) + ' te koppelen' : 'sleep medewerker hierheen'}</span>`}</div>
       <button type="button" class="btn ghost" data-kw-remove-equipment="${i}" aria-label="Verwijder" ${dis}>✕</button></div>`).join('');
     const besteller = order.bestellerNaam ? { naam: order.bestellerNaam, telefoon: order.bestellerTelefoon, email: order.bestellerEmail, eigen: true } : klant.standaardBesteller;
     const kinfo = besteller || klant.adres || klant.opmerkingen ? `<div class="kinfo">${besteller ? `<div>${besteller.eigen ? 'Besteller: ' : ''}${drawerEsc(besteller.naam)}${besteller.telefoon ? ' · ' + drawerEsc(besteller.telefoon) : ''}${besteller.email ? ' · ' + drawerEsc(besteller.email) : ''}</div>` : ''}${klant.adres ? `<span>${drawerEsc(klant.adres)}</span>` : ''}${klant.opmerkingen ? `<span>${drawerEsc(klant.opmerkingen)}</span>` : ''}</div>` : '';
@@ -2571,6 +2571,10 @@
         for (const m of k.medewerkers.filter(m => o.medewerkers.includes(m) && raakt(kVoor(k, m), kVoor(o, m)))) {
           const key = [k.id, o.id].sort().join('|') + m; if (dub.has(key)) continue; dub.add(key);
           out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
+        }
+        for (const x of k.inhuur.filter(x => o.inhuur.some(y => y.id === x.id) && raakt(kVoor(k, 'ext:' + x.id), kVoor(o, 'ext:' + x.id)))) {
+          const key = [k.id, o.id].sort().join('|') + 'ext:' + x.id; if (dub.has(key)) continue; dub.add(key);
+          out.push({ ...base, groep: 'fout', tekst: `${x.naam} (inhuur) staat dubbel geboekt`, sub: `ook op ${o.klant} ${datumKort(o.datum)}`, acties: [['Klus openen', 'klus']] });
         }
         if (raakt(k, o)) for (const x of k.materieel.filter(x => o.materieel.some(y => y.id === x.id))) {
           const key = [k.id, o.id].sort().join('|') + x.id; if (dub.has(key)) continue; dub.add(key);
