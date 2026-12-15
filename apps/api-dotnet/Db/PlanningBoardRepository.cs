@@ -294,6 +294,7 @@ public sealed class PlanningBoardRepository(
     await context.SaveChangesAsync(cancellationToken);
     await SchrijfVoorraadBehoeftenAsync(order.Id, request, cancellationToken);
     if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(order.Id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekMaterieelAsync(order.Id, request, cancellationToken);
     var saved = await GetAsync(order.Id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -443,6 +444,7 @@ public sealed class PlanningBoardRepository(
         """, cancellationToken);
     await SchrijfVoorraadBehoeftenAsync(id, request, cancellationToken);
     if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekMaterieelAsync(id, request, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -683,6 +685,48 @@ public sealed class PlanningBoardRepository(
         {
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = job.Datum, InhuurmedewerkerId = need.InhuurmedewerkerId,
           StartTijd = job.StartTijd, EindTijd = job.EindTijd, Behoefte = BehoefteSleutel(sleutel), Actief = true
+        });
+      }
+    }
+    await context.SaveChangesAsync(cancellationToken);
+  }
+
+  /// <summary>
+  /// Wie &amp; wat nodig › Specifiek maken: een specifiek gekozen materieelstuk staat meteen op elke (komende) klus van de
+  /// werkopdracht, vastgezet op zijn behoefteregel, en is daarmee op het planbord bezet, ook zonder medewerker die het bedient.
+  /// Een stuk dat niet meer specifiek gevraagd wordt en nog geen bediener heeft, gaat er weer af.
+  /// </summary>
+  private async Task ZetSpecifiekMaterieelAsync(Guid orderId, PlanningBoardWorkOrderWriteDto request, CancellationToken cancellationToken)
+  {
+    if (request.Werkvoorraad) return;
+    var gevraagd = (request.Materieel ?? []).Where(need => need.Aantal > 0 && need.MaterieelId.HasValue)
+      .GroupBy(need => need.MaterieelId!.Value).Select(group => group.First()).ToList();
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
+      .Select(job => new { job.Id, Datum = job.Datum ?? job.StartDatum })
+      .ToListAsync(cancellationToken);
+    if (jobs.Count == 0) return;
+    var jobIds = jobs.Select(job => job.Id).ToList();
+    var gevraagdeIds = gevraagd.Select(need => need.MaterieelId!.Value).ToList();
+    var bestaand = await context.MaterieelInzetten.Where(item => jobIds.Contains(item.KlusId)).ToListAsync(cancellationToken);
+    // eerder automatisch gezet (vastgezet op een regel met dit stuk), nu niet meer specifiek gevraagd en zonder bediener: weghalen
+    var weg = bestaand.Where(item => !gevraagdeIds.Contains(item.MaterieelId) && item.MedewerkerId == null &&
+        item.InhuurmedewerkerId == null && item.Behoefte != null && item.Behoefte.StartsWith("materieel|", StringComparison.Ordinal) &&
+        item.Behoefte.Split('|').ElementAtOrDefault(3) == item.MaterieelId.ToString()).ToList();
+    context.MaterieelInzetten.RemoveRange(weg);
+    bestaand = bestaand.Where(item => !weg.Contains(item)).ToList();
+    foreach (var job in jobs)
+    {
+      var volgorde = bestaand.Where(item => item.KlusId == job.Id).Select(item => item.Sorteervolgorde).DefaultIfEmpty(-1).Max() + 1;
+      foreach (var need in gevraagd)
+      {
+        if (bestaand.Any(item => item.KlusId == job.Id && item.MaterieelId == need.MaterieelId!.Value)) continue;
+        var sleutel = PlanningKlusWindowRepository.RegelSleutel(new PlanningJobNeedDto(
+          need.Aantal, need.Type, null, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, "materieel", need.MaterieelCategorieId));
+        context.MaterieelInzetten.Add(new MaterieelInzet
+        {
+          Id = Guid.NewGuid(), KlusId = job.Id, Datum = job.Datum, MaterieelId = need.MaterieelId!.Value,
+          Sorteervolgorde = volgorde++, Behoefte = BehoefteSleutel(sleutel)
         });
       }
     }

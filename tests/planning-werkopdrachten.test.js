@@ -228,3 +228,10 @@ test('samenvatting (inhoud van tab 6) staat op tab 1 t/m 5 in de kolom rechts en
   assert.match(bron, /class="wform2\$\{tab === 'opslaan' \? '' : ' metzij'\}"/);
   assert.match(bron, /\$\{tab === 'opslaan' \? '<button type="button" class="btn wvorige"/); // Vorige alleen op tab 6
 });
+
+test('opslaan mag met alleen materieel (geen medewerker): tab 5 is dan ook ingevuld', () => {
+  const bron = fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8');
+  assert.match(bron, /if \(!som\(w\.mensen\) && !som\(w\.materieel\)\) \{ w\._mensFout = true;/);
+  assert.match(bron, /nodig: nMens > 0 \|\| nMat > 0 \}/);
+  assert.match(bron, /Minstens 1 persoon of 1 materieelstuk nodig\./);
+});

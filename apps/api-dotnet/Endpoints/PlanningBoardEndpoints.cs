@@ -634,7 +634,8 @@ public static class PlanningBoardEndpoints
       var richCreate = request.KorteWerkomschrijving is not null || request.Behoeften is not null ||
         request.Materialen is not null || request.NieuweKlant is not null;
       if (richCreate && string.IsNullOrWhiteSpace(request.Werkadres) && string.IsNullOrWhiteSpace(request.GpsLocatie)) return "Vul een werkadres of gps-locatie in.";
-      if (richCreate && (request.Behoeften ?? []).Sum(item => item.Aantal) < 1) return "Geef minstens één benodigde medewerker op.";
+      if (richCreate && (request.Behoeften ?? []).Sum(item => item.Aantal) + (request.Materieel ?? []).Sum(item => item.Aantal) < 1)
+        return "Geef minstens één benodigde medewerker of één materieelstuk op.";
     }
     foreach (var job in request.Klussen ?? [])
     {

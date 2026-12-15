@@ -442,7 +442,7 @@
     const nMens = som(w.mensen), nMat = som(w.materieel);
     const allDays = []; if (w.van) { const tot = w.tot && w.tot >= w.van ? w.tot : w.van; for (let d = w.van; d <= tot && allDays.length < 120; d = addDays(d, 1)) allDays.push(d); }
     const adresOk = !!(String(w.locatie || '').trim() || String(w.maps || '').trim());
-    const ok = { klant: !!(w.klantId || (nk && String(nk.bedrijf || '').trim())), vsvk: (!refs.vestigingen.length || !!w.vestigingId) && (w.soort !== 'aangenomen' || !!String(w.internNr || '').trim()), wanneer: w.voorraad || (!!w.van && dagen.length > 0), werk: !!String(w.kop || w.omschrijving || '').trim() && adresOk, nodig: nMens > 0 };
+    const ok = { klant: !!(w.klantId || (nk && String(nk.bedrijf || '').trim())), vsvk: (!refs.vestigingen.length || !!w.vestigingId) && (w.soort !== 'aangenomen' || !!String(w.internNr || '').trim()), wanneer: w.voorraad || (!!w.van && dagen.length > 0), werk: !!String(w.kop || w.omschrijving || '').trim() && adresOk, nodig: nMens > 0 || nMat > 0 };
     const STAP = [['klant', 'Klant'], ['vsvk', 'Opdracht VSVK'], ['wanneer', 'Wanneer'], ['werk', 'Werk'], ['nodig', 'Wie & wat nodig']];
     const bevestigd = ui.wklaar || new Set(), groen = key => ok[key] && bevestigd.has(key);
     const kop = (i, key, titel, sub) => `<h2><span class="wstapnr ${groen(key) ? 'ok' : ''}">${groen(key) ? '✓' : i}</span>${titel}${sub ? `<small>${sub}</small>` : ''}</h2>`;
@@ -574,8 +574,8 @@
       ${navHTML(3)}
     </section>
 
-    <section class="wsec wstap ${w._mensFout && !nMens ? 'fout' : ''}" id="sec_mensen" data-tab="nodig" ${zicht('nodig')}>${kop(5, 'nodig', 'Wie &amp; wat nodig')}
-      ${w._mensFout && !nMens ? '<p class="foutmelding">Minstens 1 persoon nodig.</p>' : ''}
+    <section class="wsec wstap ${w._mensFout && !nMens && !nMat ? 'fout' : ''}" id="sec_mensen" data-tab="nodig" ${zicht('nodig')}>${kop(5, 'nodig', 'Wie &amp; wat nodig')}
+      ${w._mensFout && !nMens && !nMat ? '<p class="foutmelding">Minstens 1 persoon of 1 materieelstuk nodig.</p>' : ''}
       <div class="capkolom"><div class="capgroep"><h3>Mensen <span>${nMens}</span><em class="captot" title="${esc(cap.mensTot.uitleg)}">${cap.mensTot.cap ? `${cap.mensTot.gevraagd} van ${cap.mensTot.cap} mensen gevraagd` : `${nMens} ${nMens === 1 ? 'mens' : 'mensen'} gevraagd`}</em></h3><div class="capgrid">${cap.mens.map(c => tegel('mens', c.key, c.lbl, c)).join('')}</div></div>
       <div class="capgroep"><h3>Materieel <span>${nMat}</span><em class="captot" title="${esc(cap.matTot.uitleg)}">${cap.matTot.cap ? `${cap.matTot.gevraagd} van ${cap.matTot.cap} stuks gevraagd` : `${nMat} ${nMat === 1 ? 'stuk' : 'stuks'} gevraagd`}</em></h3><div class="capgrid">${cap.mat.map(c => tegel('mat', c.key, c.lbl, c)).join('') || '<span class="hint">Nog geen materieel in de lijsten.</span>'}</div></div></div>
       <details class="wnodig weisen" ${w._eisenOpen ? 'open' : ''}><summary><h3>Specifiek maken</h3><span class="hint">${nSpec ? nSpec + ' gekozen · ' : ''}optioneel: kies per plek een medewerker of één bepaald stuk</span></summary>
@@ -827,7 +827,7 @@
     if (!w.voorraad && !werkDagen(w).length) return naarVeld('w_van', 'Er valt geen werkdag in deze periode.');
     if (!String(w.kop || w.omschrijving || '').trim()) return naarVeld('w_kop', 'Vul een korte werkomschrijving in.');
     if (!String(w.locatie || '').trim() && !String(w.maps || '').trim()) { w._adresFout = true; render(); return naarVeld('w_locatie', 'Vul het werkadres of de GPS-locatie in.'); }
-    if (!som(w.mensen)) { w._mensFout = true; ui.wtab = 'nodig'; render(); setTimeout(() => document.getElementById('sec_mensen')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); return toast('Vul bij 5 · Wie & wat nodig in hoeveel mensen er nodig zijn (minstens 1).', true); }
+    if (!som(w.mensen) && !som(w.materieel)) { w._mensFout = true; ui.wtab = 'nodig'; render(); setTimeout(() => document.getElementById('sec_mensen')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); return toast('Vul bij 5 · Wie & wat nodig in hoeveel mensen of materieel er nodig zijn (minstens 1).', true); }
     w._adresFout = false; w._mensFout = false;
     if (w._isNew && !w.kleur) w.kleur = kleurVoorKlant(w.klantId);
     ui.busy = true; ui.bericht = ''; ui.conflict = false; samenVernieuw();
