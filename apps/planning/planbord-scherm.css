@@ -842,3 +842,10 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .blok .tags .kslot:hover{color:var(--ink);border-color:var(--ink)}
 #planbord-scherm .blok .tags .kslot[aria-pressed="true"]{background:var(--signal);border-color:var(--signal);color:#fff}
 #planbord-scherm .blok .tags .kslot:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+/* snelkaart: de gekoppelde medewerker vult het hele vakje achter het materieel */
+#planbord-scherm #snelkaart .matzone.vol{padding:0;border-color:transparent;align-items:stretch;flex-wrap:wrap}
+#planbord-scherm #snelkaart .matzone.vol .mwchip.in{flex:1 1 100%;min-width:0;min-height:36px;box-sizing:border-box;margin:-1.5px;padding:4px 6px 4px 8px}
+#planbord-scherm #snelkaart .matzone.vol .mwnaam{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#planbord-scherm #snelkaart .matzone.vol .leegz{padding:4px 8px}
+#planbord-scherm #snelkaart .matzone.vol.over{border-color:var(--ok)}
+#planbord-scherm #snelkaart .matzone.vol.over .mwchip.in{border-color:var(--ok);background:var(--ok-soft)}
