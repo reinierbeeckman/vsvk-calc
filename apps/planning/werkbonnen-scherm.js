@@ -55,7 +55,7 @@
     view: 'alle', dag: null, filter: { status: '', mw: '', q: '' }, sel: new Set(), printSel: new Set(), printSelDag: '',
     scanLog: [], busy: false, modal: null, fout: '', loading: false, wk: {}, ikWO: null, ikConflict: null
   };
-  const data = { slips: [], nieuw: [], orders: new Map(), dig: new Map(), groepen: new Map(), mist: new Map(), bonKlus: new Map(), afw: [], tel: new Map() };
+  const data = { vestigingen: [], slips: [], nieuw: [], orders: new Map(), dig: new Map(), groepen: new Map(), mist: new Map(), bonKlus: new Map(), afw: [], tel: new Map() };
   /* bediener bij materieel: zonder bediener geen werkbonnen voor die klus (zie planning/bediener.js) */
   function bedienerStand(orders) {
     data.mist = new Map(); data.bonKlus = new Map();
@@ -226,6 +226,7 @@
       const vest = window.VsvkVestiging ? window.VsvkVestiging.get() : 'alle';
       data.orders = new Map((orders || []).filter(o => !vest || vest === 'alle' || o.vestigingId === vest).map(o => [o.id, o]));
       data.groepen = window.VsvkBediener.groepVan(refs);
+      data.vestigingen = (refs && refs.vestigingen) || [];
       data.afw = await ctx.request('/api/planning/planbord/beschikbaarheid?from=' + van + '&to=' + tot).then(r => (r && r.afwezigheden) || []).catch(() => []);
       if (seq !== loadSeq) return;
       bedienerStand(orders || []);
@@ -355,6 +356,13 @@
     const f = rol ? ((data.vkRefs && data.vkRefs.functies) || []).find(y => String(y.naam || '').trim().toLowerCase() === rol) : null;
     return (f && f.code) || '';
   }
+  /* vestiging van de werkopdracht, kort ('VSVK Rilland BV' → 'Rilland'): VSVK staat er al als logo boven */
+  function vestigingVan(order) {
+    const id = order && order.vestigingId; if (!id) return '';
+    const lijst = data.vestigingen.length ? data.vestigingen : (window.VsvkVestiging ? window.VsvkVestiging.lijst() : []);
+    const naam = String((lijst.find(v => v.id === id) || {}).naam || '').trim();
+    return naam.replace(/^VSVK\s+/i, '').replace(/\s+B\.?V\.?$/i, '') || naam;
+  }
   function paperHTML(w, order, invul) {
     const hit = order ? inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer) : null;
     const j = hit ? hit.j : null, i = hit ? hit.i : null;
@@ -381,7 +389,7 @@
     // op het planbord extra op deze klus gesleept materiaal staat bij de geplande materialen
     // (extra buiten de planning leg je vast bij digitaliseren, in 'Extra buiten de planning')
     materialen.push(...gesleept.map(x => ({ omschrijving: x.omschr, aantal: x.aantal, eenheid: x.eenheid })));
-    const o = order || {};
+    const o = order || {}, vestiging = vestigingVan(order);
     const rg = (invul && ui.modal && ui.modal.reg) || regVan(w) || {};
     const IV = (id, v, ph, t) => `<input class="pin" id="${id}" type="${t || 'text'}" value="${esc(v ?? '')}" placeholder="${ph || ''}">`;
     const opgeslagen = regVan(w);
@@ -390,7 +398,7 @@
     while (extra.length < regels) extra.push({});
     const tel = t => t ? `<a href="tel:${esc(t.replace(/\s+/g, ''))}">${esc(t)}</a>` : '<span class="geen">geen nummer</span>';
     return `<div class="paper">
-    <div class="ph"><div class="phl">${logo()}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span><b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.nummer)}</b></span><br><span>${esc(langeDatum(w.datum))}</span></div></div>
+    <div class="ph"><div class="phl">${logo()}${vestiging ? `<div class="phvest"><span>Vestiging</span> <b>${esc(vestiging)}</b></div>` : ''}${o.internProjectnummer ? `<div class="phord"><span>Projectnummer VSVK</span><b>${esc(o.internProjectnummer)}</b></div>` : ''}</div><div class="bcw">${barcodeSvg(w.nummer)}<span>${esc(w.nummer)}</span></div><div class="t"><b>WERKBON</b><span><b style="display:inline;font:600 12.5px var(--f-mono)">${esc(w.nummer)}</b></span><br><span>${esc(langeDatum(w.datum))}</span></div></div>
     <div class="wbkop"><span class="wbnaam">${esc(w.mw)}</span></div>
     <div class="wbtop">
       <div class="box wbplan"><span class="lbl">Klant &amp; planning</span>
