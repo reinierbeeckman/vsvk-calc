@@ -10,7 +10,7 @@ namespace Vsvk.Api.Endpoints;
 
 /// <summary>
 /// Bevindingen uit het testen. Iedere ingelogde gebruiker leest, meldt en reageert binnen de eigen vestiging; developer en
-/// directie zien alle vestigingen. Elke status zetten mag alleen met de Keycloak-rol development; de melder mag een eigen
+/// directie zien alle vestigingen. Elke status zetten mag de developer (Keycloak-rol development) en de beheerder uit Rollen &amp; rechten; de melder mag een eigen
 /// bevinding sluiten, heropenen of na een mislukte test terugzetten (zie <see cref="MelderMag"/>).
 /// </summary>
 public static class BevindingEndpoints
@@ -33,7 +33,7 @@ public static class BevindingEndpoints
       var gekozen = bereik.Alles ? vestigingId : bereik.Eigen;
       var doel = gekozen ?? bereik.Eigen;
       var naam = doel is null ? null : await db.Vestigingen.AsNoTracking().Where(item => item.Id == doel).Select(item => item.Naam).FirstOrDefaultAsync(cancellationToken);
-      return Results.Ok(new BevindingenLijstDto(MagStatus(user), naam, await repository.LijstAsync(bereik, gekozen, cancellationToken)));
+      return Results.Ok(new BevindingenLijstDto(MagStatus(user), naam, await repository.LijstAsync(bereik, gekozen, cancellationToken), IsDeveloper(user)));
     }).WithSummary("Bevindingen van de eigen vestiging (developer en directie: gekozen of alle vestigingen)")
       .Produces<BevindingenLijstDto>(200).Produces(401).Produces(403);
 
@@ -106,13 +106,15 @@ public static class BevindingEndpoints
       if (!await repository.StatusAsync(id, match.Version!.Value, request.Status!, Naam(user), cancellationToken))
         return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
       return Antwoord(http, await repository.GetAsync(id, bereik, cancellationToken));
-    }).WithSummary("Status wijzigen (rol development, of de melder voor sluiten en heropenen; If-Match)")
+    }).WithSummary("Status wijzigen (rol development of beheerder, of de melder voor sluiten en heropenen; If-Match)")
       .Produces<BevindingDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
     return app;
   }
 
-  public static bool MagStatus(ClaimsPrincipal user) => VsvkRoles.IsApplicationUser(user) && user.IsInRole(VsvkRoles.Development);
+  public static bool MagStatus(ClaimsPrincipal user) => IsDeveloper(user) || VsvkRoles.IsPlanningBeheerder(user);
+
+  private static bool IsDeveloper(ClaimsPrincipal user) => VsvkRoles.IsApplicationUser(user) && user.IsInRole(VsvkRoles.Development);
 
   /// <summary>Wat de melder met een eigen bevinding mag: sluiten zolang die open is, en na testen of sluiten terug naar de developer.</summary>
   public static bool MelderMag(string van, string naar) => (van, naar) switch
@@ -124,7 +126,7 @@ public static class BevindingEndpoints
   };
 
   private static IResult GeenStatus() =>
-    Results.Problem("Alleen de developer kan deze status zetten. De melder kan een eigen bevinding sluiten of heropenen.", statusCode: StatusCodes.Status403Forbidden);
+    Results.Problem("Alleen de developer of beheerder kan deze status zetten. De melder kan een eigen bevinding sluiten of heropenen.", statusCode: StatusCodes.Status403Forbidden);
 
   /// <summary>Bepaalt het type uit de eerste bytes, niet uit wat de browser zegt. Null = geen geldige afbeelding of te groot.</summary>
   public static (byte[] Inhoud, string Type)? LeesAfbeelding(string base64)
@@ -158,7 +160,8 @@ public static class BevindingEndpoints
       var lower = claim.ToLower();
       eigen = await db.Vestigingen.AsNoTracking().Where(item => item.Naam.ToLower() == lower).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
     }
-    var alles = MagStatus(user) || VsvkRoles.HasOrganizationWideAccess(user);
+    // Alle statussen mogen zetten geeft de beheerder geen inzage in andere vestigingen.
+    var alles = IsDeveloper(user) || VsvkRoles.HasOrganizationWideAccess(user);
     return alles || eigen is not null ? new(alles, eigen, ik) : null;
   }
 

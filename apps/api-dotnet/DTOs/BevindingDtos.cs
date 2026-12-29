@@ -12,7 +12,7 @@ public sealed record BevindingRegelDto(long Id, string Soort, string Tekst, stri
 public sealed record BevindingDetailDto(BevindingDto Bevinding, List<BevindingRegelDto> Verloop);
 
 /// <summary>Vestiging: waar een nieuwe bevinding terechtkomt; leeg als er eerst een vestiging gekozen moet worden.</summary>
-public sealed record BevindingenLijstDto(bool MagStatus, string? Vestiging, List<BevindingDto> Bevindingen);
+public sealed record BevindingenLijstDto(bool MagStatus, string? Vestiging, List<BevindingDto> Bevindingen, bool Developer = false);
 
 /// <summary>Afbeelding: base64 (png, jpeg of webp), maximaal 1 MB.</summary>
 public sealed record BevindingMaakRequest(

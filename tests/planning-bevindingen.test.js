@@ -21,8 +21,9 @@ test('bevindingen filteren op tekst, status en alleen van mij', () => {
   assert.deepEqual(nummers({ status: 'vraag', mijn: true }), [3]);
 });
 
-test('menuteller: developer ziet nieuwe, een melder alleen wat op hem wacht', () => {
-  assert.equal(m.teller({ magStatus: true, bevindingen: lijst }).n, 1);
+test('menuteller: developer ziet nieuwe, een melder of beheerder alleen wat op hem wacht', () => {
+  assert.equal(m.teller({ magStatus: true, developer: true, bevindingen: lijst }).n, 1);
+  assert.equal(m.teller({ magStatus: true, developer: false, bevindingen: lijst }).n, 2);
   assert.equal(m.teller({ magStatus: false, bevindingen: lijst }).n, 2);
   assert.equal(m.teller(null).n, 0);
 });

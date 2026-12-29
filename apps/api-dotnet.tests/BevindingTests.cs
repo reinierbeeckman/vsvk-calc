@@ -108,6 +108,26 @@ public sealed class BevindingTests
     Assert.Equal(new[] { "reactie:Ook op vrijdag:anna", "status:vraag:dev" }, detail.Verloop.Select(r => $"{r.Soort}:{r.Tekst}:{r.Door}").ToArray());
   }
 
+  [Fact]
+  public async Task Bevinding_beheerder_zet_elke_status_binnen_de_eigen_vestiging()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await using var app = await StartAsync(postgres);
+    using var anna = Client(app, "basis", "Noord", "anna");
+    using var beheer = Client(app, "basis", "Noord", "beheer");
+    using var ver = Client(app, "basis", "Zuid", "ver");
+    foreach (var client in new[] { beheer, ver }) client.DefaultRequestHeaders.Add("X-Test-Beheerder", "true");
+    var bevinding = (await (await anna.PostAsJsonAsync(Pad, Nieuw())).Content.ReadFromJsonAsync<BevindingDetailDto>())!.Bevinding;
+    var url = $"{Pad}/{bevinding.Id}/status";
+
+    var lijst = (await beheer.GetFromJsonAsync<BevindingenLijstDto>(Pad))!;
+    Assert.Equal((true, false), (lijst.MagStatus, lijst.Developer));
+    var versie = 1;
+    foreach (var status in new[] { "behandeling", "vraag", "testen", "afgerond", "afgewezen", "nieuw" })
+      Assert.Equal(HttpStatusCode.OK, (await beheer.SendAsync(Status(url, status, $"\"{versie++}\""))).StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await ver.SendAsync(Status(url, "vraag", $"\"{versie}\""))).StatusCode);
+  }
+
   [Theory]
   [InlineData("nieuw", "afgerond", true)]
   [InlineData("testen", "afgerond", true)]
@@ -190,6 +210,8 @@ public sealed class BevindingTests
     {
       var sub = context.Request.Headers["X-Test-Sub"].ToString();
       ((ClaimsIdentity)context.User.Identity!).AddClaims([new Claim("sub", sub), new Claim("name", sub)]);
+      if (context.Request.Headers.ContainsKey("X-Test-Beheerder"))
+        ((ClaimsIdentity)context.User.Identity!).AddClaim(new Claim(PlanningRechten.BeheerderClaimType, "true", ClaimValueTypes.String, PlanningRechten.Issuer));
       return next();
     });
     app.UseAuthorization();

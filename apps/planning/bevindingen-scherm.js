@@ -1,5 +1,5 @@
 /* Bevindingen uit het testen (menu Bevindingen): links de lijst, rechts de bevinding met het verloop en de reacties.
-   Iedereen meldt en reageert binnen de eigen vestiging; elke status zetten kan alleen als de API magStatus geeft (rol development).
+   Iedereen meldt en reageert binnen de eigen vestiging; elke status zetten kan alleen als de API magStatus geeft (developer of beheerder).
    De melder sluit een eigen bevinding na het testen, of zet hem terug; de API bewaakt dat ook. */
 (function () {
   'use strict';
@@ -31,10 +31,10 @@
     return lijst.filter(b => (!keuze.status || (keuze.status === 'open' ? !GESLOTEN.includes(b.status) : b.status === keuze.status)) && (!keuze.mijn || b.vanMij)
       && (!q || [nummer(b.nummer), b.titel, b.omschrijving, b.scherm, b.melder, b.vestiging].join(' ').toLowerCase().includes(q)));
   }
-  /* Getal in het menu: wat jij moet doen. Developer: nieuwe bevindingen. Melder: eigen bevindingen met een vraag of om te testen. */
+  /* Getal in het menu: wat jij moet doen. Developer: nieuwe bevindingen. Ieder ander, ook de beheerder: eigen bevindingen met een vraag of om te testen. */
   function teller(antwoord) {
     const lijst = (antwoord && antwoord.bevindingen) || [];
-    if (antwoord && antwoord.magStatus) { const n = lijst.filter(b => b.status === 'nieuw').length; return { n, tekst: n + (n === 1 ? ' nieuwe bevinding' : ' nieuwe bevindingen') }; }
+    if (antwoord && antwoord.developer) { const n = lijst.filter(b => b.status === 'nieuw').length; return { n, tekst: n + (n === 1 ? ' nieuwe bevinding' : ' nieuwe bevindingen') }; }
     const n = lijst.filter(b => b.vanMij && (b.status === 'vraag' || b.status === 'testen')).length;
     return { n, tekst: n + (n === 1 ? ' bevinding van jou wacht' : ' bevindingen van jou wachten') + ' op antwoord of op een test' };
   }
