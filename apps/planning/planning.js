@@ -62,16 +62,18 @@
       Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.afwinh', 'team.cert', 'team.loon'],
       Lijsten: ['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.materieeltarieven', 'l.instellingen']
     };
+    /* Bevindingen (testen): voor iedereen die is ingelogd, los van de rechtenmatrix; de API bewaakt de vestiging en de status. */
+    const VOOR_IEDEREEN = 'Bevindingen';
     const BEHEER = ['instellingen', 'huisstijl', 'rollen'];
     /* Huisstijl is naslag (altijd binnen Lijsten); Rollen & rechten alleen voor de beheerder. */
     const lijstZichtbaar = (rechten, list) => list === 'huisstijl' ? true : list === 'rollen' ? rechten?.beheerder === true : recht(rechten, 'l.' + list) !== 'geen';
     /* Hoofdmenu: alleen tonen als de rol op minstens één onderdeel ervan Bekijken of Bewerken heeft. */
-    const sectieZichtbaar = (rechten, section) => !!SECTIE_ONDERDELEN[section] && (rechten?.beheerder === true || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen'));
+    const sectieZichtbaar = (rechten, section) => (section === VOOR_IEDEREEN && !!rechten) || !!SECTIE_ONDERDELEN[section] && (rechten?.beheerder === true || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen'));
     /* Tot de rechten binnen zijn geen menu tonen (geen knoppen die daarna verdwijnen). */
     document.querySelectorAll('[data-section]').forEach(button => { button.hidden = true; });
     document.querySelectorAll('[data-list]').forEach(button => { button.hidden = true; });
     function geenToegang(mislukt) {
-      ['#list-nav', '#list-panel', '#beheer-panel', '#planbord-panel', '#werkopdrachten-panel', '#planbord-scherm', '#werkbonnen-scherm', '#team-scherm', '#planning-pages-panel', '#robalk']
+      ['#list-nav', '#list-panel', '#beheer-panel', '#planbord-panel', '#werkopdrachten-panel', '#planbord-scherm', '#werkbonnen-scherm', '#team-scherm', '#bevindingen-scherm', '#planning-pages-panel', '#robalk']
         .forEach(sel => { const node = document.querySelector(sel); if (node) node.hidden = true; });
       document.querySelector('#global-pagehead').hidden = false;
       document.querySelector('#title').textContent = 'Geen toegang';
@@ -207,6 +209,10 @@
     }
     /* de overzichtspagina meldt haar telling zelf (zelfde periode), zodat tab en pagina altijd gelijk lopen */
     if (typeof document.addEventListener === 'function') document.addEventListener('vsvk-overzicht-taken', e => ovTeller(e.detail));
+    /* Bevindingen: wat jij moet doen (developer: nieuwe; melder: eigen bevindingen met een vraag of om te testen) */
+    const zetBevindingen = t => zetTeller('Bevindingen', t.n, t.tekst);
+    const bevindingTeller = antwoord => zetBevindingen(window.VsvkBevindingen.teller(antwoord));
+    if (typeof document.addEventListener === 'function') document.addEventListener('vsvk-bevindingen', e => zetBevindingen(e.detail));
     async function navTellers(force) {
       if (tellersBezig || (!force && Date.now() - tellersOp < 60000)) return;
       const rechten = await mijnRechten; if (!rechten) return;
@@ -243,6 +249,8 @@
           const n = ((sg && sg.botsingen) || []).length + ((sg && sg.certVerlopen) || 0);
           zetTeller('Team', n, n + ' probleem' + (n === 1 ? '' : 'en') + ' met mensen of materieel: dubbel gepland, certificaat of keuring verlopen');
         }).catch(() => {}));
+      if (window.VsvkBevindingen)
+        taken.push(request('/api/planning/bevindingen').then(bevindingTeller).catch(() => {}));
       await Promise.all(taken); tellersBezig = false;
     }
     if (typeof setInterval === 'function') setInterval(() => navTellers(true), 5 * 60000);
@@ -253,6 +261,7 @@
         if (!toegestaan) return geenToegang(false);
         section = toegestaan;
       }
+      const vorigeSectie = currentSection;
       currentSection = section;
       alleenLezenBalk(section, current);
       document.querySelectorAll('[data-section]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.section === section)));
@@ -261,10 +270,14 @@
       const showsWorkBoard = section === 'Planbord';
       const showsWorkSlips = section === 'Werkbonnen';
       const showsTeam = section === 'Team';
+      const showsBevindingen = section === VOOR_IEDEREEN;
       document.querySelector('#werkopdrachten-panel').hidden = !showsWorkOrders;
       document.querySelector('#planbord-scherm').hidden = !showsWorkBoard;
       document.querySelector('#werkbonnen-scherm').hidden = !showsWorkSlips;
       document.querySelector('#team-scherm').hidden = !showsTeam;
+      const bevindingen = document.querySelector('#bevindingen-scherm');
+      if (bevindingen) bevindingen.hidden = !showsBevindingen;
+      if (!showsBevindingen) window.VsvkBevindingen?.stop();
       document.querySelector('#beheer-panel').hidden = true;
       if (!showsTeam) window.VsvkTeam?.stop();
       document.querySelector('#global-pagehead').hidden = showsWorkOrders;
@@ -310,6 +323,11 @@
           navigate: (target, extra) => showSection(target, extra || {}),
           permissions: teamPermissions
         });
+        return;
+      }
+      if (showsBevindingen) {
+        document.querySelector('#description').textContent = 'Meld wat er tijdens het testen misgaat of anders moet, en volg wat ermee gebeurt.';
+        window.VsvkBevindingen.open({ container: bevindingen, request, vanaf: vorigeSectie });
         return;
       }
       if (showsPlanningPage) {

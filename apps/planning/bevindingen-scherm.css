@@ -1,0 +1,53 @@
+/* Bevindingen: lijst links, bevinding met verloop rechts. Kleuren uit planning.css; statuskleuren alleen hier. */
+#bevindingen-scherm{--bv-nieuw:#ffe3d6;--bv-nieuw-i:#8f2b00;--bv-beh:#e3edf8;--bv-beh-i:#1d4f86;--bv-vraag:#fbefd5;--bv-vraag-i:#7a4f00;--bv-test:#ece5f7;--bv-test-i:#5a3695;--bv-ok:#dff1e6;--bv-ok-i:#176238;--bv-nee:#edebe6;--bv-nee-i:#55524c;--bv-kies:#fff1eb;min-width:0;position:relative}
+@media(prefers-color-scheme:dark){#bevindingen-scherm{--bv-nieuw:#3a1d10;--bv-nieuw-i:#ffb899;--bv-beh:#1c2a38;--bv-beh-i:#a9c9ec;--bv-vraag:#3a2d10;--bv-vraag-i:#f0c878;--bv-test:#2a2238;--bv-test-i:#cbb9f3;--bv-ok:#163223;--bv-ok-i:#8bd8ac;--bv-nee:#2c2a26;--bv-nee-i:#c4c0b8;--bv-kies:#2e1c13}}
+#bevindingen-scherm .bvpaneel{display:grid;grid-template-columns:minmax(300px,440px) minmax(0,1fr);background:var(--surface);border:1px solid var(--line);height:max(480px,calc(100vh - 280px))}
+#bevindingen-scherm .bvlinks,#bevindingen-scherm .bvrechts{display:flex;flex-direction:column;min-height:0;min-width:0}
+#bevindingen-scherm .bvlinks{border-right:1px solid var(--line)}
+#bevindingen-scherm .bvtool{padding:12px;display:grid;gap:8px;border-bottom:1px solid var(--line)}
+#bevindingen-scherm .bvknop{display:flex;flex-wrap:wrap;gap:8px}
+#bevindingen-scherm .btn[aria-pressed=true]{border-color:var(--signal);background:var(--bv-kies);color:var(--ink)}
+#bevindingen-scherm .bvzoek{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:8px}
+#bevindingen-scherm :is(input,select,textarea){font:inherit;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:0;padding:7px 9px;width:100%;min-width:0}
+#bevindingen-scherm :is(input,select,textarea,.bvkies):focus{outline:2px solid var(--signal);outline-offset:1px}
+#bevindingen-scherm textarea{resize:vertical}
+#bevindingen-scherm .bvlijst{flex:1;min-height:0;overflow-y:auto}
+#bevindingen-scherm .bvrij{width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:left;padding:10px 14px;cursor:pointer;display:grid;gap:5px}
+#bevindingen-scherm .bvrij:hover{background:var(--surface-2)}
+#bevindingen-scherm .bvrij[aria-pressed=true]{background:var(--bv-kies);box-shadow:inset 4px 0 0 var(--signal)}
+#bevindingen-scherm .bvrij:focus-visible{outline-offset:-2px}
+#bevindingen-scherm .bvkop,#bevindingen-scherm .bvsub{display:flex;gap:8px;align-items:baseline;min-width:0}
+#bevindingen-scherm .bvkop b,#bevindingen-scherm .bvmeta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bevindingen-scherm .bvmeta{flex:1}#bevindingen-scherm .bvkop .num{flex:none;white-space:nowrap}
+#bevindingen-scherm .bvsub,#bevindingen-scherm .bvkop .num,#bevindingen-scherm .bvhoofd .num{color:var(--muted);font-size:12.5px}
+#bevindingen-scherm .bvreac{flex:none;font-weight:600}
+#bevindingen-scherm .bvst{display:inline-block;font:700 11px var(--f-body);padding:3px 8px;white-space:nowrap;flex:none}
+#bevindingen-scherm .bvst-nieuw{background:var(--bv-nieuw);color:var(--bv-nieuw-i)}#bevindingen-scherm .bvst-behandeling{background:var(--bv-beh);color:var(--bv-beh-i)}
+#bevindingen-scherm .bvst-vraag{background:var(--bv-vraag);color:var(--bv-vraag-i)}#bevindingen-scherm .bvst-testen{background:var(--bv-test);color:var(--bv-test-i)}
+#bevindingen-scherm .bvst-afgerond{background:var(--bv-ok);color:var(--bv-ok-i)}#bevindingen-scherm .bvst-afgewezen{background:var(--bv-nee);color:var(--bv-nee-i)}
+#bevindingen-scherm #bv_status{font-weight:700}#bevindingen-scherm #bv_status option{background:var(--surface);color:var(--ink)}
+#bevindingen-scherm .bvrechts>.bvform,#bevindingen-scherm .bvdetail{padding:18px 22px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;flex:1;min-height:0}
+#bevindingen-scherm :is(.bvform,.bvdetail)>*{flex:none}
+#bevindingen-scherm .bvdrie{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+#bevindingen-scherm .bvf{display:grid;gap:4px}
+#bevindingen-scherm .bvf>span,#bevindingen-scherm .bvlabel{font:700 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+#bevindingen-scherm .bvkies{border:1.5px dashed var(--muted);padding:12px;font-weight:600;color:var(--muted);cursor:pointer}
+#bevindingen-scherm .bvkies:hover{color:var(--ink);border-color:var(--signal)}
+#bevindingen-scherm .bvbeeld{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+#bevindingen-scherm .bvbeeld img{max-width:min(100%,360px);max-height:180px;border:1px solid var(--line)}
+#bevindingen-scherm .bvfout{margin:0;color:var(--danger);font-weight:600}#bevindingen-scherm .bvfout:empty{display:none}
+#bevindingen-scherm .bvhoofd{display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:start}
+#bevindingen-scherm .bvhoofd>div:first-child{flex:1 1 300px;min-width:0;display:grid;gap:6px;overflow-wrap:anywhere}
+#bevindingen-scherm .bvstatus{flex:0 0 220px;display:grid;gap:4px;justify-items:start}#bevindingen-scherm .bvstatus .bvf{width:100%}
+#bevindingen-scherm .bvinfo,#bevindingen-scherm .bvtekst{margin:0}#bevindingen-scherm .bvinfo{color:var(--muted);font-size:13px}
+#bevindingen-scherm .bvinfo .erg{color:var(--danger);font-weight:700}#bevindingen-scherm .chip.fout{color:var(--danger);border-color:var(--danger)}
+#bevindingen-scherm .bvtekst{font-size:15px;max-width:75ch;white-space:pre-wrap;overflow-wrap:anywhere}
+#bevindingen-scherm .bvfoto{justify-self:start;align-self:flex-start;border:1px solid var(--line);line-height:0}#bevindingen-scherm .bvfoto img{max-width:100%;max-height:320px}
+#bevindingen-scherm .bvregel{border:1px solid var(--line);padding:8px 12px;display:grid;gap:3px;justify-items:start;overflow-wrap:anywhere}
+#bevindingen-scherm .bvregel.status{background:var(--surface-2)}#bevindingen-scherm .bvregel small{color:var(--muted)}#bevindingen-scherm .bvregel small b{color:var(--ink)}
+#bevindingen-scherm .bvregel p{margin:0;white-space:pre-wrap}
+#bevindingen-scherm .bvreageer{padding:12px 22px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:end}#bevindingen-scherm .bvreageer .btn{flex:none}
+#bevindingen-scherm .empty{border:0}#bevindingen-scherm .bvleeg{margin:auto}
+#bevindingen-scherm .bvtoast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:#1e7a46;color:#fff;font-weight:700;padding:10px 16px;max-width:calc(100vw - 32px)}#bevindingen-scherm .bvtoast.slecht{background:#b3261e}
+@media(max-width:900px){#bevindingen-scherm .bvrechts{scroll-margin-top:190px}#bevindingen-scherm .bvpaneel{grid-template-columns:minmax(0,1fr);height:auto}#bevindingen-scherm .bvlinks{border-right:0;border-bottom:1px solid var(--line)}#bevindingen-scherm .bvlijst{max-height:45vh}#bevindingen-scherm .bvstatus{flex:1 1 220px}}
+@media(max-width:480px){#bevindingen-scherm .bvzoek{grid-template-columns:minmax(0,1fr)}}

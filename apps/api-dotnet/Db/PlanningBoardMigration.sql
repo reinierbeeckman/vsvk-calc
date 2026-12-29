@@ -918,3 +918,42 @@ alter table ploeg_materieel add column if not exists inhuurmedewerker_id uuid re
 alter table ploeg_materieel drop constraint if exists ck_ploeg_materieel_bediener;
 alter table ploeg_materieel add constraint ck_ploeg_materieel_bediener
   check (medewerker_id is null or inhuurmedewerker_id is null);
+
+-- Bevindingen uit het testen: per vestiging gemeld, met reacties en een verloop. Alleen de developer wijzigt de status.
+create table if not exists bevindingen (
+  id uuid primary key default gen_random_uuid(),
+  nummer bigint generated always as identity,
+  vestiging_id uuid references vestigingen(id) on delete set null,
+  titel varchar(120) not null check (length(btrim(titel)) > 0),
+  omschrijving varchar(4000) not null default '',
+  soort varchar(20) not null,
+  scherm varchar(40) not null,
+  ernst varchar(20) not null,
+  status varchar(20) not null default 'nieuw',
+  melder_id varchar(255) not null,
+  melder varchar(255) not null,
+  aangemaakt_op timestamptz not null default now(),
+  version bigint not null default 1,
+  constraint uq_bevindingen_nummer unique (nummer),
+  constraint ck_bevindingen_soort check (soort in ('fout', 'wens', 'vraag')),
+  constraint ck_bevindingen_ernst check (ernst in ('blokkeert', 'vervelend', 'klein')),
+  constraint ck_bevindingen_status check (status in ('nieuw', 'behandeling', 'vraag', 'testen', 'afgerond', 'afgewezen'))
+);
+create index if not exists ix_bevindingen_vestiging on bevindingen(vestiging_id, nummer desc);
+create table if not exists bevinding_regels (
+  id bigint generated always as identity primary key,
+  bevinding_id uuid not null references bevindingen(id) on delete cascade,
+  soort varchar(20) not null,
+  tekst varchar(2000) not null,
+  door varchar(255) not null,
+  op timestamptz not null default now(),
+  constraint ck_bevinding_regels_soort check (soort in ('reactie', 'status'))
+);
+create index if not exists ix_bevinding_regels_bevinding on bevinding_regels(bevinding_id, id);
+create table if not exists bevinding_afbeeldingen (
+  bevinding_id uuid primary key references bevindingen(id) on delete cascade,
+  inhoud bytea not null,
+  type varchar(20) not null,
+  constraint ck_bevinding_afbeeldingen_type check (type in ('image/png', 'image/jpeg', 'image/webp')),
+  constraint ck_bevinding_afbeeldingen_grootte check (octet_length(inhoud) between 1 and 1048576)
+);

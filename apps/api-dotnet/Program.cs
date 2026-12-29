@@ -45,6 +45,7 @@ builder.Services.AddSingleton<MaterieelTariefRepository>();
 builder.Services.AddSingleton<ProformaRepository>();
 builder.Services.AddSingleton<OrdernummerRepository>();
 builder.Services.AddSingleton<PlanbordMemoRepository>();
+builder.Services.AddSingleton<BevindingRepository>();
 builder.Services.AddSingleton<SelfbillRepository>();
 builder.Services.AddScoped<PlanningBoardRepository>();
 builder.Services.AddScoped<PlanningKlusWindowRepository>();
@@ -400,6 +401,7 @@ app.MapVerkoopEndpoints();
 app.MapFacturatieEndpoints();
 app.MapOrdernummerEndpoints();
 app.MapPlanbordMemoEndpoints();
+app.MapBevindingEndpoints();
 app.MapDeployStatusEndpoints();
 app.MapUserProfileEndpoints();
 
