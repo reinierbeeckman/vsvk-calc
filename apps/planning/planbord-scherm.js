@@ -1100,7 +1100,8 @@
     const body = sk.querySelector('.skbody'), st = body ? body.scrollTop : 0;
     sk.classList.add('pnieuw'); sk.setAttribute('aria-label', 'Nieuwe ploeg'); sk.innerHTML = pnHTML(c); sk.hidden = !!(ui.oc || ui.drawer);
     sk.querySelector('.skbody').scrollTop = st;
-    const p = ui.skPos || { left: window.innerWidth - sk.offsetWidth - 32, top: 150 };
+    // opent midden op het scherm en blijft daarna staan: het venster verspringt niet als er iets bij komt
+    const p = ui.skPos = ui.skPos || { left: (window.innerWidth - sk.offsetWidth) / 2, top: (window.innerHeight - sk.offsetHeight) / 2 };
     sk.style.left = Math.min(Math.max(8, p.left), Math.max(8, window.innerWidth - sk.offsetWidth - 8)) + 'px';
     sk.style.top = Math.max(8, Math.min(p.top, window.innerHeight - sk.offsetHeight - 8)) + 'px';
     markeerPn();
