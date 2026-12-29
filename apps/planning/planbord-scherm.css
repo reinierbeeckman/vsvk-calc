@@ -853,3 +853,8 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm :is(#snelkaart,.drawer) .matzone.vol .leegz{padding:4px 8px}
 #planbord-scherm :is(#snelkaart,.drawer) .matzone.vol.over{border-color:var(--ok)}
 #planbord-scherm :is(#snelkaart,.drawer) .matzone.vol.over .mwchip.in{border-color:var(--ok);background:var(--ok-soft)}
+
+/* Afwezigheid: eigen kleuren, los van dag (oker) en nacht/gepland (blauw). Zelfde waarden in team-scherm.css en planbord-scherm.css. */
+#planbord-scherm{--afw-verlof:#2b842b; --afw-bijzonder:#c4268f; --afw-onderhoud:#7a4412; --afw-verhuurd:#1a1a1a; --afw-reparatie:#d95f00; --afw-keuring:#6b1070}
+@media (prefers-color-scheme:dark){#planbord-scherm:not([data-theme="light"]){--afw-onderhoud:#8f3f1a; --afw-verhuurd:#4420b5}}
+#planbord-scherm[data-theme="dark"]{--afw-onderhoud:#8f3f1a; --afw-verhuurd:#4420b5}
