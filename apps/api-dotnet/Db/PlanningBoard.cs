@@ -164,6 +164,7 @@ public sealed class Ploeg
   public Vestiging? Vestiging { get; set; }
   public long Version { get; set; } = 1;
   public ICollection<PloegLid> Leden { get; set; } = new List<PloegLid>();
+  public ICollection<PloegInhuurlid> Inhuurleden { get; set; } = new List<PloegInhuurlid>();
   public ICollection<PloegMaterieel> Materieel { get; set; } = new List<PloegMaterieel>();
 }
 
@@ -176,6 +177,16 @@ public sealed class PloegLid
   public int Sorteervolgorde { get; set; }
 }
 
+/// <summary>Ploeglid uit inhuurmedewerkers (loondienst, zzp of extern); deelt de volgorde met <see cref="PloegLid"/>.</summary>
+public sealed class PloegInhuurlid
+{
+  public Guid PloegId { get; set; }
+  public Ploeg Ploeg { get; set; } = null!;
+  public Guid InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker Inhuurmedewerker { get; set; } = null!;
+  public int Sorteervolgorde { get; set; }
+}
+
 public sealed class PloegMaterieel
 {
   public Guid PloegId { get; set; }
@@ -185,6 +196,9 @@ public sealed class PloegMaterieel
   /// <summary>Ploeglid dat dit materieelstuk standaard bedient.</summary>
   public Guid? MedewerkerId { get; set; }
   public UserInformation? Medewerker { get; set; }
+  /// <summary>Hetzelfde voor een ploeglid uit inhuurmedewerkers; nooit samen met MedewerkerId.</summary>
+  public Guid? InhuurmedewerkerId { get; set; }
+  public Inhuurmedewerker? Inhuurmedewerker { get; set; }
   public int Sorteervolgorde { get; set; }
 }
 

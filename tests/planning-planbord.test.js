@@ -215,8 +215,10 @@ test('ploeg op klus: nieuwe mensen en materieel, wie er al op staat en dubbele b
   const klussen = m.maakKlussen([order, andere]);
   m.data.klussen = klussen;
   const k1 = klussen.find(x => x.id === 'k1');
-  const v = plain(m.ploegVoorstel(ploeg, k1, klussen.filter(x => x.datum === '2026-12-01'), new Set(['m1', 'm2', 'm3'])));
-  assert.deepEqual(v.nieuw, ['m3']); // m4 is niet (meer) actief
+  const v = plain(m.ploegVoorstel(ploeg, k1, klussen.filter(x => x.datum === '2026-12-01'), id => id === 'm4' ? 'afwezig' : ''));
+  assert.deepEqual(v.nieuw, ['m3']);
+  assert.equal(v.niet.length, 1); // m4 kan niet mee, met de reden erbij
+  assert.match(v.niet[0], /\(afwezig\)/);
   assert.deepEqual(v.al, ['m1']);
   assert.deepEqual(v.mats.map(x => x.materieelId), ['x2']); // x1 staat al op de klus
   assert.equal(v.waar.length, 2); // m3 en x2 zijn al bezet op een overlappende klus
@@ -662,4 +664,20 @@ test('overzicht: dubbel geboekte inhuurmedewerker, met eigen tijden en nachtdien
   assert.deepEqual(await fouten(job('k1', D, '07:00:00', '10:00:00'), job('k2', D, '10:00:00', '12:00:00')), [], 'aansluitend is niet dubbel');
   assert.deepEqual(await fouten(job('k1', D, '07:00:00', '15:00:00', { startTijd: '07:00:00', eindTijd: '09:00:00' }), job('k2', D, '10:00:00', '12:00:00')), [], 'eigen kortere tijd telt');
   assert.deepEqual(await fouten(job('k1', D, '22:00:00', '06:00:00'), job('k2', E, '05:00:00', '12:00:00')), melding, 'nachtdienst loopt door in de volgende dag');
+});
+
+test('ploeg met inhuur: herkend uit de API, terug zonder voorvoegsel, en mee op de klus', () => {
+  const p = plain(m.ploegIn({ id: 'p1', naam: 'Gemengd', leden: ['h1', 'm1'], materieel: [{ materieelId: 'x5', medewerkerId: 'h1' }, { materieelId: 'x6', medewerkerId: 'm1' }],
+    personen: [{ id: 'h1', naam: 'Leo Loondienst', inhuur: true }, { id: 'm1', naam: 'Anna', inhuur: false }] }));
+  assert.deepEqual(p.leden, ['ext:h1', 'm1']);
+  assert.deepEqual(p.materieel.map(x => x.medewerkerId), ['ext:h1', 'm1']);
+  assert.deepEqual(plain(m.ploegBody(p)), { naam: 'Gemengd', leden: ['h1', 'm1'], materieel: [{ materieelId: 'x5', medewerkerId: 'h1' }, { materieelId: 'x6', medewerkerId: 'm1' }] });
+
+  const bezet = { ...order, id: 'w3', klussen: [{ id: 'k8', datum: '2026-12-01', startTijd: '12:00:00', eindTijd: '14:00:00', inzetten: [{ datum: '2026-12-01', inhuurmedewerkerId: 'h1' }], materieelInzetten: [] }] };
+  const klussen = m.maakKlussen([order, bezet]), k1 = klussen.find(x => x.id === 'k1');
+  const v = plain(m.ploegVoorstel(p, k1, klussen.filter(x => x.datum === '2026-12-01'), () => ''));
+  assert.deepEqual(v.nieuw, ['ext:h1']);
+  assert.deepEqual(v.al, ['m1']);
+  assert.deepEqual(v.waar, ['Leo Loondienst dubbel geboekt']);
+  assert.deepEqual(plain(m.ploegVoorstel(p, k1, [], id => id === 'ext:h1' ? 'afwezig' : '')).niet, ['Leo Loondienst (afwezig)']);
 });

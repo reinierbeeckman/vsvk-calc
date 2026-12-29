@@ -42,6 +42,7 @@ public sealed class VsvkDbContext : DbContext
   public DbSet<Werkbon> Werkbonnen => Set<Werkbon>();
   public DbSet<Ploeg> Ploegen => Set<Ploeg>();
   public DbSet<PloegLid> PloegLeden => Set<PloegLid>();
+  public DbSet<PloegInhuurlid> PloegInhuurleden => Set<PloegInhuurlid>();
   public DbSet<PloegMaterieel> PloegMaterieelItems => Set<PloegMaterieel>();
   public DbSet<Afwezigheid> Afwezigheden => Set<Afwezigheid>();
   public DbSet<TeamInstelling> TeamInstellingen => Set<TeamInstelling>();
@@ -308,12 +309,27 @@ public sealed class VsvkDbContext : DbContext
     crewMember.HasOne(item => item.Medewerker).WithMany()
       .HasForeignKey(item => item.MedewerkerId).OnDelete(DeleteBehavior.Cascade);
 
+    var hiredCrewMember = modelBuilder.Entity<PloegInhuurlid>();
+    hiredCrewMember.ToTable("ploeg_inhuurleden");
+    hiredCrewMember.HasKey(item => new { item.PloegId, item.InhuurmedewerkerId });
+    hiredCrewMember.Property(item => item.PloegId).HasColumnName("ploeg_id");
+    hiredCrewMember.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
+    hiredCrewMember.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
+    hiredCrewMember.HasIndex(item => item.InhuurmedewerkerId);
+    hiredCrewMember.HasOne(item => item.Ploeg).WithMany(item => item.Inhuurleden)
+      .HasForeignKey(item => item.PloegId).OnDelete(DeleteBehavior.Cascade);
+    hiredCrewMember.HasOne(item => item.Inhuurmedewerker).WithMany()
+      .HasForeignKey(item => item.InhuurmedewerkerId).OnDelete(DeleteBehavior.Cascade);
+
     var crewEquipment = modelBuilder.Entity<PloegMaterieel>();
     crewEquipment.ToTable("ploeg_materieel");
     crewEquipment.HasKey(item => new { item.PloegId, item.MaterieelId });
     crewEquipment.Property(item => item.PloegId).HasColumnName("ploeg_id");
     crewEquipment.Property(item => item.MaterieelId).HasColumnName("materieel_id");
     crewEquipment.Property(item => item.MedewerkerId).HasColumnName("medewerker_id");
+    crewEquipment.Property(item => item.InhuurmedewerkerId).HasColumnName("inhuurmedewerker_id");
+    crewEquipment.HasOne(item => item.Inhuurmedewerker).WithMany()
+      .HasForeignKey(item => item.InhuurmedewerkerId).OnDelete(DeleteBehavior.SetNull);
     crewEquipment.Property(item => item.Sorteervolgorde).HasColumnName("sorteervolgorde");
     crewEquipment.HasIndex(item => item.MaterieelId);
     crewEquipment.HasOne(item => item.Ploeg).WithMany(item => item.Materieel)

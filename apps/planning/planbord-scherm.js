@@ -227,7 +227,8 @@
   function sluitMagazijn() { ctx && ctx.container.querySelectorAll('[data-maglaag]').forEach(x => x.remove()); }
 
   const mwNaam = id => (data.mw.find(m => m.id === id) || {}).naam || (data.alleMw || []).find(m => m.id === id)?.naam || mwNamen.get(id) || 'Onbekend';
-  const ihNaam = id => (data.ihPool.find(x => x.id === id) || {}).naam || 'Inhuur';
+  const ihNamen = new Map(); // namen van inhuur in ploegen, ook als die niet (meer) in de inhuurlijst staan
+  const ihNaam = id => (data.ihPool.find(x => x.id === id) || {}).naam || ihNamen.get(id) || 'Inhuur';
   /* Bediener van een materieelstuk: eigen medewerker (id) of inhuur ('ext:' + id) */
   const isExt = v => String(v || '').startsWith('ext:');
   const bedienerNaam = v => isExt(v) ? ihNaam(String(v).slice(4)) : mwNaam(v);
@@ -632,7 +633,7 @@
       data.alleKlussen = maakKlussen(orders || []);
       data.alleVoorraad = voorraad || [];
       pasVestigingToe();
-      if (ploegen) { data.ploegen = ploegen; data.ploegFout = ''; } else data.ploegFout = 'De ploegen konden niet geladen worden.';
+      if (ploegen) { data.ploegen = ploegen.map(ploegIn); data.ploegFout = ''; } else data.ploegFout = 'De ploegen konden niet geladen worden.';
     } catch (error) {
       if (seq === loadSeq) ui.fout = 'Planbord laden mislukt: ' + error.message;
     } finally { if (seq === loadSeq) ui.loading = false; eind(); }
@@ -736,7 +737,7 @@
   }
 
   /* ---------- wijzigen via de werkopdracht (If-Match, geen automatische herhaling) ---------- */
-  async function wijzig(orderId, verander, melding) {
+  async function wijzig(orderId, verander, melding, letOp = false) {
     if (ui.busy || !ctx.canEdit) return false;
     ui.busy = true;
     let order = null;
@@ -747,7 +748,7 @@
       await ctx.request('/api/planning/werkopdrachten/' + orderId, {
         method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': order.eTag }, body: JSON.stringify(window.VsvkPlanBoard.writeValue(order, true))
       });
-      if (melding) toast(melding);
+      if (melding) toast(melding, letOp);
       return true;
     } catch (error) {
       toast(error.status === 412 ? 'De werkopdracht is intussen door iemand anders gewijzigd. Het bord is ververst; probeer het opnieuw.' : foutTekst(error, 'Opslaan mislukt', order), true);
@@ -976,19 +977,38 @@
 
   /* ---------- ploegen: eigen record met If-Match, geen automatische herhaling ---------- */
   const ploegVan = id => data.ploegen.find(p => p.id === id);
+  /* Leden uit inhuurmedewerkers (loondienst, zzp, extern) heten op het bord 'ext:' + id; de API kent alleen het id. */
+  function ploegIn(p) {
+    const inhuur = new Set();
+    for (const x of p.personen || []) { if (x.inhuur) { inhuur.add(x.id); ihNamen.set(x.id, x.naam); } else mwNamen.set(x.id, x.naam); }
+    const sleutel = id => inhuur.has(id) ? 'ext:' + id : id;
+    return { ...p, leden: (p.leden || []).map(sleutel), materieel: (p.materieel || []).map(x => ({ ...x, medewerkerId: x.medewerkerId ? sleutel(x.medewerkerId) : null })) };
+  }
+  const kaalId = v => isExt(v) ? String(v).slice(4) : v;
   const ploegBody = p => ({
-    naam: p.naam, leden: p.leden || [],
-    materieel: (p.materieel || []).map(x => ({ materieelId: x.materieelId, medewerkerId: x.medewerkerId || null }))
+    naam: p.naam, leden: (p.leden || []).map(kaalId),
+    materieel: (p.materieel || []).map(x => ({ materieelId: x.materieelId, medewerkerId: x.medewerkerId ? kaalId(x.medewerkerId) : null }))
   });
-  /* Wat er gebeurt als ploeg p op klus k valt: wie en wat erbij komt, wie er al op staat en waar je op moet letten. */
-  function ploegVoorstel(p, k, dag, actieveMw) {
-    const leden = (p.leden || []).filter(m => !actieveMw || actieveMw.has(m));
-    const nieuw = leden.filter(m => !k.medewerkers.includes(m)), al = leden.filter(m => k.medewerkers.includes(m));
-    const mats = (p.materieel || []).filter(x => !k.materieel.some(y => y.id === x.materieelId));
+  const opKlusIds = k => [...k.medewerkers, ...k.inhuur.map(x => 'ext:' + x.id)];
+  /* Waarom een ploeglid of materieelstuk op dag d niet mee kan; '' = kan mee */
+  function nietMee(id, d, mat = false) {
+    if (afwOp(id, d).length) return mat ? 'niet beschikbaar' : 'afwezig';
+    if (mat) return '';
+    const kaal = kaalId(id), [zicht, alle] = isExt(id) ? [data.ihZicht || data.ihPool, data.ihPool] : [data.mw, data.alleMw || data.mw];
+    if (zicht.some(x => x.id === kaal)) return '';
+    return alle.some(x => x.id === kaal) ? 'andere vestiging' : 'niet declarabel of niet meer actief';
+  }
+  /* Wat er gebeurt als ploeg p op klus k valt: wie en wat erbij komt, wie er al op staat, wie niet mee kan (met reden)
+     en waar je op moet letten. */
+  function ploegVoorstel(p, k, dag, waaromNiet = nietMee) {
+    const op = opKlusIds(k), leden = p.leden || [], al = leden.filter(m => op.includes(m)), niet = [];
+    const mee = (id, mat, naam) => { const reden = waaromNiet(id, k.datum, mat); if (reden) niet.push(naam + ' (' + reden + ')'); return !reden; };
+    const nieuw = leden.filter(m => !op.includes(m) && mee(m, false, bedienerNaam(m)));
+    const mats = (p.materieel || []).filter(x => !k.materieel.some(y => y.id === x.materieelId) && mee(x.materieelId, true, matNaam(x.materieelId)));
     const ander = dag.filter(o => o.id !== k.id), waar = [];
-    nieuw.forEach(m => { if (ander.some(o => o.medewerkers.includes(m) && overlap(kVoor(o, m), k))) waar.push(mwNaam(m) + ' dubbel geboekt'); });
+    nieuw.forEach(m => { if (ander.some(o => opKlusIds(o).includes(m) && overlap(kVoor(o, m), k))) waar.push(bedienerNaam(m) + ' dubbel geboekt'); });
     mats.forEach(x => { if (ander.some(o => o.materieel.some(y => y.id === x.materieelId) && overlap(o, k))) waar.push(matNaam(x.materieelId) + ' al in gebruik'); });
-    return { nieuw, al, mats, waar };
+    return { nieuw, al, mats, waar, niet };
   }
   async function ploegSchrijf(pad, opties, melding) {
     if (ui.busy || !ctx.canEdit) return null;
@@ -1025,44 +1045,51 @@
   function ploegVoegToe(id, soort, itemId) {
     const p = ploegVan(id); if (!p) return;
     if (soort === 'mw') {
-      if ((p.leden || []).includes(itemId)) return toast(mwNaam(itemId) + ' zit al in ' + p.naam + '.', true);
-      return ploegWijzig(id, x => { x.leden.push(itemId); return ''; }, mwNaam(itemId) + ' toegevoegd aan ' + p.naam + '.');
+      if ((p.leden || []).includes(itemId)) return toast(bedienerNaam(itemId) + ' zit al in ' + p.naam + '.', true);
+      return ploegWijzig(id, x => { x.leden.push(itemId); return ''; }, bedienerNaam(itemId) + ' toegevoegd aan ' + p.naam + '.');
     }
     if ((p.materieel || []).some(x => x.materieelId === itemId)) return toast(matNaam(itemId) + ' zit al in ' + p.naam + '.', true);
     const bediener = (p.leden || [])[0] || null;
     return ploegWijzig(id, x => { x.materieel.push({ materieelId: itemId, medewerkerId: bediener }); return ''; },
-      matNaam(itemId) + ' toegevoegd aan ' + p.naam + (bediener ? ' · bij ' + mwNaam(bediener) : '') + '.');
+      matNaam(itemId) + ' toegevoegd aan ' + p.naam + (bediener ? ' · bij ' + bedienerNaam(bediener) : '') + '.');
   }
   function ploegOpKlus(id, k) {
     const p = ploegVan(id); if (!p) return;
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
-    const v = ploegVoorstel(p, k, dagKlussen(k.datum), new Set(data.mw.map(m => m.id)));
-    if (!v.nieuw.length && !v.mats.length) return toast('Iedereen uit ' + p.naam + ' staat al op deze klus.', true);
+    const v = ploegVoorstel(p, k, dagKlussen(k.datum));
+    const niet = v.niet.length ? ' · niet mee: ' + v.niet.join(', ') : '';
+    if (!v.nieuw.length && !v.mats.length) return toast(v.niet.length ? 'Er kan niemand uit ' + p.naam + ' op deze klus' + niet + '.' : !(p.leden || []).length && !(p.materieel || []).length ? p.naam + ' is nog leeg.' : 'Iedereen uit ' + p.naam + ' staat al op deze klus.', true);
     const melding = p.naam + ': ' + v.nieuw.length + (v.nieuw.length === 1 ? ' persoon' : ' personen') + (v.mats.length ? ' en ' + v.mats.length + ' materieel' : '') + ' op ' + k.klant +
-      (v.al.length ? ' · al op de klus: ' + v.al.map(mwNaam).join(', ') : '') + (v.waar.length ? ' · let op: ' + v.waar.join('; ') : '') + '.';
+      (v.al.length ? ' · al op de klus: ' + v.al.map(bedienerNaam).join(', ') : '') + niet + (v.waar.length ? ' · let op: ' + v.waar.join('; ') : '') + '.';
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
       const datum = job.datum || k.datum;
       job.inzetten = job.inzetten || []; job.materieelInzetten = job.materieelInzetten || [];
-      const op = new Set(job.inzetten.filter(i => !i.datum || i.datum === datum).map(i => i.medewerkerId).filter(Boolean));
-      v.nieuw.forEach(m => { if (!op.has(m)) { job.inzetten.push({ datum, medewerkerId: m, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null }); op.add(m); } });
+      const op = new Set(job.inzetten.filter(i => !i.datum || i.datum === datum).map(bedienerVan).filter(Boolean));
+      v.nieuw.forEach(m => {
+        if (op.has(m)) return; op.add(m);
+        if (isExt(m)) inhuurInzet(job, k, kaalId(m));
+        else job.inzetten.push({ datum, medewerkerId: m, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null });
+      });
       v.mats.forEach(x => {
         if (job.materieelInzetten.some(y => y.materieelId === x.materieelId && (!y.datum || y.datum === datum))) return;
-        job.materieelInzetten.push({ datum, materieelId: x.materieelId, medewerkerId: x.medewerkerId && op.has(x.medewerkerId) ? x.medewerkerId : null });
+        const item = { datum, materieelId: x.materieelId };
+        bedienerZet(item, x.medewerkerId && op.has(x.medewerkerId) ? x.medewerkerId : null);
+        job.materieelInzetten.push(item);
       });
       return '';
-    }, melding);
+    }, melding, v.niet.length > 0);
   }
   function ploegVanKlus(k) {
-    const leden = k.medewerkers.slice(), naam = 'Ploeg ' + (leden[0] ? mwNaam(leden[0]).split(' ')[0] : k.klant);
+    const leden = opKlusIds(k), naam = 'Ploeg ' + (leden[0] ? bedienerNaam(leden[0]).split(' ')[0] : k.klant);
     return ploegNieuw({ naam: naam.slice(0, 200), leden, materieel: k.materieel.map(x => ({ materieelId: x.id, medewerkerId: x.mw && leden.includes(x.mw) ? x.mw : null })) },
       naam + ' bewaard · geef de ploeg eventueel een andere naam.');
   }
   function ploegHTML(p, bezet, d) {
     const edit = ctx.canEdit && ui.plEdit === p.id, leden = p.leden || [], mats = p.materieel || [];
-    const nBezig = leden.filter(m => bezet.has(m)).length, voor = m => mwNaam(m).split(' ')[0];
-    const lid = m => `<span class="plchip ${bezet.has(m) ? 'bezet' : ''}" title="${esc(mwNaam(m))} · ${bezet.has(m) ? 'al ingepland op ' + esc(datumKort(d)) : 'beschikbaar'}"><span class="pltekst">${esc(mwNaam(m))}</span>${edit ? `<button type="button" data-act="plweg" data-id="${esc(p.id)}" data-m="${esc(m)}" aria-label="${esc(mwNaam(m))} uit de ploeg">✕</button>` : ''}</span>`;
-    const mat = x => `<span class="plchip mat" title="${esc(matNaam(x.materieelId))}${x.medewerkerId ? ' · bij ' + esc(mwNaam(x.medewerkerId)) : ''}"><span class="pltekst">${esc(matNaam(x.materieelId))}</span>${x.medewerkerId && !edit ? ` <small>${esc(voor(x.medewerkerId))}</small>` : ''}${edit ? `<select data-plmatmw="${esc(p.id)}|${esc(x.materieelId)}" aria-label="Bediener ${esc(matNaam(x.materieelId))}"><option value="">geen</option>${leden.map(m => `<option value="${esc(m)}" ${x.medewerkerId === m ? 'selected' : ''}>${esc(voor(m))}</option>`).join('')}</select><button type="button" data-act="plmatweg" data-id="${esc(p.id)}" data-m="${esc(x.materieelId)}" aria-label="${esc(matNaam(x.materieelId))} uit de ploeg">✕</button>` : ''}</span>`;
+    const nBezig = leden.filter(m => bezet.has(m)).length, voor = m => bedienerNaam(m).split(' ')[0];
+    const lid = m => `<span class="plchip ${bezet.has(m) ? 'bezet' : ''}" title="${esc(bedienerNaam(m))} · ${afwOp(m, d).length ? 'afwezig op ' + esc(datumKort(d)) : bezet.has(m) ? 'al ingepland op ' + esc(datumKort(d)) : 'beschikbaar'}"><span class="pltekst">${esc(bedienerNaam(m))}</span>${edit ? `<button type="button" data-act="plweg" data-id="${esc(p.id)}" data-m="${esc(m)}" aria-label="${esc(bedienerNaam(m))} uit de ploeg">✕</button>` : ''}</span>`;
+    const mat = x => `<span class="plchip mat" title="${esc(matNaam(x.materieelId))}${x.medewerkerId ? ' · bij ' + esc(bedienerNaam(x.medewerkerId)) : ''}"><span class="pltekst">${esc(matNaam(x.materieelId))}</span>${x.medewerkerId && !edit ? ` <small>${esc(voor(x.medewerkerId))}</small>` : ''}${edit ? `<select data-plmatmw="${esc(p.id)}|${esc(x.materieelId)}" aria-label="Bediener ${esc(matNaam(x.materieelId))}"><option value="">geen</option>${leden.map(m => `<option value="${esc(m)}" ${x.medewerkerId === m ? 'selected' : ''}>${esc(voor(m))}</option>`).join('')}</select><button type="button" data-act="plmatweg" data-id="${esc(p.id)}" data-m="${esc(x.materieelId)}" aria-label="${esc(matNaam(x.materieelId))} uit de ploeg">✕</button>` : ''}</span>`;
     return `<div class="pi ploeg ${edit ? 'pledit' : ''}" data-drag="ploeg" data-id="${esc(p.id)}" data-plzone="${esc(p.id)}"><div class="plkop">${edit ? `<input class="plnaam" id="plnaam-${esc(p.id)}" data-plnaam="${esc(p.id)}" value="${esc(p.naam)}" maxlength="200" placeholder="Naam ploeg" aria-label="Naam ploeg">` : `<b>${esc(p.naam || 'Ploeg')}</b>`}<span class="plteller">${leden.length} p${mats.length ? ' · ' + mats.length + ' m' : ''}${nBezig ? ` · <em>${nBezig} al gepland</em>` : ''}</span>${ctx.canEdit ? `<button type="button" class="btn link plbew" data-act="plbew" data-id="${esc(p.id)}">${edit ? 'Klaar' : 'Wijzig'}</button>` : ''}</div>
       <div class="plleden">${leden.map(lid).join('')}${mats.map(mat).join('')}${!leden.length && !mats.length ? '<span class="hint">Leeg · sleep namen of materieel uit het planbord hierop</span>' : ''}</div>
       ${edit ? `<div class="plvoet"><span class="hint">Sleep namen of materieel uit de rijen van het planbord op deze ploeg</span><button type="button" class="btn sm ghost" data-act="pldel" data-id="${esc(p.id)}">${ui.plDel === p.id ? 'Zeker? Klik nogmaals' : 'Ploeg verwijderen'}</button></div>` : ''}</div>`;
@@ -1153,8 +1180,8 @@
           ${nodig ? `<small class="vrnodig">${esc(nodig)}</small>` : ''}</div>`;
       }).join('') || `<div class="empty">${data.voorraad.length ? 'Niets gevonden.' : 'Geen werkvoorraad. Een werkopdracht zonder datum komt hier te staan.'}</div>`;
     } else if (ui.pool === 'ploegen') {
-      const bezet = new Set(ks.flatMap(k => k.medewerkers));
-      const lijst = data.ploegen.slice().sort(byName).filter(p => match([p.naam, ...(p.leden || []).map(mwNaam), ...(p.materieel || []).map(x => matNaam(x.materieelId))].join(' ')));
+      const bezet = new Set(ks.flatMap(opKlusIds));
+      const lijst = data.ploegen.slice().sort(byName).filter(p => match([p.naam, ...(p.leden || []).map(bedienerNaam), ...(p.materieel || []).map(x => matNaam(x.materieelId))].join(' ')));
       items = (ctx.canEdit ? '<button type="button" class="btn sm plnieuw" data-act="plnieuw">+ Nieuwe ploeg</button>' : '') +
         (data.ploegFout ? `<p class="hint">${esc(data.ploegFout)}</p>` : '') + lijst.map(p => ploegHTML(p, bezet, d)).join('') +
         (lijst.length || data.ploegFout ? '' : `<div class="empty">${data.ploegen.length ? 'Niets gevonden.' : 'Nog geen ploegen. Maak er een met “+ Nieuwe ploeg”, of klik een klus en kies “Bewaar als ploeg”.'}</div>`);
@@ -1577,7 +1604,7 @@
         ${extraMens}<h4>Koppel medewerker aan materieel</h4>${(rijen + plekMat) || (kan ? '<div class="skrow"><span class="skmat"><b class="leegnaam">Materieel</b></span><span class="skleeg mat">+ sleep materieel hierheen</span></div>' : '<p class="hint" style="margin:0">Geen materieel op deze klus.</p>')}
       </div>
       ${skMorgenHTML(k)}
-      <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && k.medewerkers.length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
+      <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && opKlusIds(k).length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
   }
   /* ---------- morgen ook: dezelfde werkopdracht een dag verlengen met dezelfde tijden, ploeg en materieel (1-op-1 het prototype) ---------- */
   function morgenDatum(k) { let d = addDays(k.datum, 1); const nu = vandaag(); if (d < nu) d = nu; return d; }
@@ -2162,8 +2189,8 @@
       drag.target = { kind: 'verplaats', h }; return dropTip(e, past ? 'dit tijdstip is voorbij' : 'verplaatsen naar ' + tijd(h), !past && ctx.canEdit);
     }
     const plz = t.closest('[data-plzone]');
-    if ((drag.type === 'mw' || drag.type === 'mat') && plz) {
-      const p = ploegVan(plz.dataset.plzone) || {}, al = drag.type === 'mw' ? (p.leden || []).includes(drag.id) : (p.materieel || []).some(x => x.materieelId === drag.id);
+    if (['mw', 'ih', 'mat'].includes(drag.type) && plz) {
+      const p = ploegVan(plz.dataset.plzone) || {}, al = drag.type !== 'mat' ? (p.leden || []).includes(drag.type === 'ih' ? 'ext:' + drag.id : drag.id) : (p.materieel || []).some(x => x.materieelId === drag.id);
       plz.classList.add('target'); drag.target = al ? null : { kind: 'ploeg', id: plz.dataset.plzone };
       return dropTip(e, al ? wat + ' zit al in ' + (p.naam || 'deze ploeg') : wat + ' → ' + (p.naam || 'ploeg'), !al && ctx.canEdit);
     }
@@ -2182,7 +2209,7 @@
       if (d.type === 'resize') { if (k && d.gewijzigd) { if (d.per) zetMwTijden(k, d.per, d.ns, d.ne); else zetTijden(k, d.ns, d.ne - d.ns); } else render(); return; }
       const t = d.target; if (!t) return;
       if (t.kind === 'pool') { if (d.type === 'blok') { if (isExt(d.from)) haalInhuur(k, String(d.from).slice(4)); else haalMens(k, d.from); } else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
-      if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type, d.id); return; }
+      if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type === 'ih' ? 'mw' : d.type, d.type === 'ih' ? 'ext:' + d.id : d.id); return; }
       if (t.kind === 'skextra') { const doel = data.klussen.find(x => x.id === t.id); if (doel) behoefteErbij(doel, t.soort, t.waarde, d.id); return; }
       if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id), pid = d.type === 'ih' ? 'ext:' + d.id : d.id; if (doel) { if (t.bev) bevestigMat(doel, t.mat, pid); else plaatsMensOpMat(doel, pid, t.mat); } return; }
       if (t.kind === 'vak') { const doel = data.klussen.find(x => x.id === t.id); if (doel) verplaatsNaarVak(doel, d.type, d.id, t.lijn, t.vak); return; }
@@ -2332,7 +2359,7 @@
     if (a === 'plnieuw') { ploegNieuw({ naam: 'Ploeg ' + (data.ploegen.length + 1), leden: [], materieel: [] }, ''); return true; }
     if (a === 'plbew') { ui.plEdit = ui.plEdit === d.id ? null : d.id; ui.plDel = null; render(); return true; }
     if (a === 'plweg') {
-      ploegWijzig(d.id, x => { x.leden = x.leden.filter(m => m !== d.m); x.materieel.forEach(y => { if (y.medewerkerId === d.m) y.medewerkerId = null; }); return ''; }, mwNaam(d.m) + ' uit de ploeg gehaald.');
+      ploegWijzig(d.id, x => { x.leden = x.leden.filter(m => m !== d.m); x.materieel.forEach(y => { if (y.medewerkerId === d.m) y.medewerkerId = null; }); return ''; }, bedienerNaam(d.m) + ' uit de ploeg gehaald.');
       return true;
     }
     if (a === 'plmatweg') { ploegWijzig(d.id, x => { x.materieel = x.materieel.filter(y => y.materieelId !== d.m); return ''; }, matNaam(d.m) + ' uit de ploeg gehaald.'); return true; }
@@ -2422,7 +2449,7 @@
       if (t.dataset.plmatmw) {
         const [pid, mid] = t.dataset.plmatmw.split('|'), mw = t.value || null;
         ploegWijzig(pid, x => { const item = x.materieel.find(y => y.materieelId === mid); if (!item) return 'Dit materieel zit niet meer in de ploeg.'; item.medewerkerId = mw; return ''; },
-          mw ? mwNaam(mw) + ' bedient ' + matNaam(mid) + '.' : matNaam(mid) + ' zonder vaste bediener.');
+          mw ? bedienerNaam(mw) + ' bedient ' + matNaam(mid) + '.' : matNaam(mid) + ' zonder vaste bediener.');
       }
     });
     container.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.plnaam) { e.preventDefault(); e.target.blur(); } });
@@ -2456,7 +2483,8 @@
       drag = { type: rz ? 'resize' : el.dataset.drag, rz: rz ? rz.dataset.resize : null, id: el.dataset.id, t: el.dataset.t, from: blokEl ? blokEl.dataset.mw : null, el: blokEl || el, x0: e.clientX, y0: e.clientY, started: false };
       if (blokEl) { const r = blokEl.getBoundingClientRect(); drag.grabX = e.clientX - r.left; }
       if (!['mw', 'mat', 'art', 'ih'].includes(drag.type)) e.preventDefault();
-      if (['mw', 'mat', 'ih'].includes(drag.type)) { const rid = drag.type === 'ih' ? 'ext:' + drag.id : drag.id; if (afwOp(rid, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(rid, el.dataset.d || ui.datum); }
+      // wie vandaag afwezig is kan niet op een klus, maar mag wel in een ploeg (tab Ploegen open): de klus weigert hem zelf
+      if (ui.pool !== 'ploegen' && ['mw', 'mat', 'ih'].includes(drag.type)) { const rid = drag.type === 'ih' ? 'ext:' + drag.id : drag.id; if (afwOp(rid, el.dataset.d || ui.datum).length) drag.geblokt = afwezigTekst(rid, el.dataset.d || ui.datum); }
     });
     container.addEventListener('dragstart', e => { const c = e.target.closest ? e.target.closest('[data-skchip]') : null; if (c && e.dataTransfer) { e.dataTransfer.setData('text/plain', c.dataset.skchip); e.dataTransfer.effectAllowed = 'move'; ui.pick = null; } });
     container.addEventListener('dragover', e => { const z = e.target.closest ? e.target.closest('[data-skzone]') : null; if (z) { e.preventDefault(); z.classList.add('over'); } });
@@ -2643,6 +2671,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, vensterConcept, windowWrite, herberekenWrite, data }
+    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, ploegIn, nietMee, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, vensterConcept, windowWrite, herberekenWrite, data }
   };
 }());

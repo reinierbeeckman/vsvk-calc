@@ -905,3 +905,16 @@ alter table werkbon_registraties add constraint ck_werkbon_registraties_reis_ter
 -- Een werkopdracht met alleen materieel (geen medewerkers) mag klussen hebben zonder benodigde medewerker: 0 is toegestaan.
 alter table klussen drop constraint if exists ck_klussen_benodigd;
 alter table klussen add constraint ck_klussen_benodigd check (benodigde_medewerkers >= 0);
+
+-- Een ploeg kan ook mensen uit inhuurmedewerkers bevatten (loondienst, zzp, extern) en die kunnen het materieel bedienen.
+create table if not exists ploeg_inhuurleden (
+  ploeg_id uuid not null references ploegen(id) on delete cascade,
+  inhuurmedewerker_id uuid not null references inhuurmedewerkers(id) on delete cascade,
+  sorteervolgorde integer not null default 0,
+  primary key (ploeg_id, inhuurmedewerker_id)
+);
+create index if not exists ix_ploeg_inhuurleden_inhuurmedewerker on ploeg_inhuurleden(inhuurmedewerker_id);
+alter table ploeg_materieel add column if not exists inhuurmedewerker_id uuid references inhuurmedewerkers(id) on delete set null;
+alter table ploeg_materieel drop constraint if exists ck_ploeg_materieel_bediener;
+alter table ploeg_materieel add constraint ck_ploeg_materieel_bediener
+  check (medewerker_id is null or inhuurmedewerker_id is null);

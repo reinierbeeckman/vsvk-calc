@@ -107,6 +107,44 @@ public sealed class PlanningCrewTests
   }
 
   [Fact]
+  public async Task Hired_people_can_join_a_crew_and_operate_its_equipment()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    await SeedAsync(source);
+    Guid leo = Guid.NewGuid(), eva = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into leveranciers(id, debiteurnummer, bedrijfsnaam) values (1, 'L1', 'Inhuur BV');
+      insert into inhuurmedewerkers(id, leverancier_id, naam, contract_type)
+      values ('{leo}', 1, 'Leo Loondienst', 'loondienst'), ('{eva}', 1, 'Eva Extern', 'extern');
+      """))
+      await seed.ExecuteNonQueryAsync();
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Ploegvestiging");
+
+    using var response = await client.PostAsJsonAsync("/api/planning/ploegen",
+      new PlanningCrewWriteDto("Gemengd", [leo, Anna, eva], [new(Graver, leo), new(Bus, Anna)]));
+    Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    var created = (await response.Content.ReadFromJsonAsync<PlanningCrewDto>())!;
+    Assert.Equal(new[] { leo, Anna, eva }, created.Leden); // volgorde blijft, ook door elkaar
+    Assert.Equal(new[] { new PlanningCrewMemberDto(leo, "Leo Loondienst", true), new(Anna, "Anna de Graaf", false), new(eva, "Eva Extern", true) }, created.Personen);
+    Assert.Equal(new[] { new PlanningCrewEquipmentDto(Graver, leo), new PlanningCrewEquipmentDto(Bus, Anna) }, created.Materieel);
+
+    var url = $"/api/planning/ploegen/{created.Id}";
+    Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(
+      Put(url, new PlanningCrewWriteDto("Gemengd", [leo, Guid.NewGuid()], []), "\"1\""))).StatusCode);
+    using var saved = await client.SendAsync(Put(url, new PlanningCrewWriteDto("Gemengd", [eva], [new(Graver, eva)]), "\"1\""));
+    Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    var stored = Assert.Single((await client.GetFromJsonAsync<List<PlanningCrewDto>>("/api/planning/ploegen"))!);
+    Assert.Equal(new[] { eva }, stored.Leden);
+    Assert.Equal(new[] { new PlanningCrewEquipmentDto(Graver, eva) }, stored.Materieel);
+  }
+
+  [Fact]
   public async Task Crews_of_another_branch_are_hidden_and_cannot_be_changed()
   {
     await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
