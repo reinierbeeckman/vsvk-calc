@@ -1,5 +1,6 @@
 /* Bevindingen uit het testen (menu Bevindingen): links de lijst, rechts de bevinding met het verloop en de reacties.
-   Iedereen meldt en reageert binnen de eigen vestiging; de status wijzigen kan alleen als de API magStatus geeft (rol development). */
+   Iedereen meldt en reageert binnen de eigen vestiging; elke status zetten kan alleen als de API magStatus geeft (rol development).
+   De melder sluit een eigen bevinding na het testen, of zet hem terug; de API bewaakt dat ook. */
 (function () {
   'use strict';
   const PAD = '/api/planning/bevindingen';
@@ -13,12 +14,21 @@
   const wanneer = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   const leeg = scherm => ({ titel: '', tekst: '', soort: 'fout', scherm: SCHERMEN.includes(scherm) ? scherm : '', ernst: 'vervelend', beeld: '' });
 
-  const ui = { q: '', status: '', mijn: false, id: null, form: null, fout: '', reactie: '', bezig: false, melding: '', slecht: false };
+  const GESLOTEN = ['afgerond', 'afgewezen'];
+  /* Knoppen onder de status: [nieuwe status, tekst, hoofdknop]. Zelfde regels als MelderMag in de API. */
+  function acties(b, magStatus) {
+    if (!magStatus && !b.vanMij) return [];
+    if (b.status === 'afgerond' || (b.status === 'afgewezen' && magStatus)) return [['behandeling', 'Heropenen', false]];
+    if (b.status === 'afgewezen') return [];
+    return [...(b.status === 'testen' ? [['behandeling', 'Werkt nog niet', false]] : []), ['afgerond', 'Opgelost, sluiten', b.status === 'testen']];
+  }
+
+  const ui = { q: '', status: 'open', mijn: false, id: null, form: null, fout: '', reactie: '', bezig: false, melding: '', slecht: false };
   let ctx = null, data = null, detail = null, laadFout = '', beurt = 0, timer = null, gekoppeld = null;
 
   function filter(lijst, keuze) {
     const q = keuze.q.trim().toLowerCase();
-    return lijst.filter(b => (!keuze.status || b.status === keuze.status) && (!keuze.mijn || b.vanMij)
+    return lijst.filter(b => (!keuze.status || (keuze.status === 'open' ? !GESLOTEN.includes(b.status) : b.status === keuze.status)) && (!keuze.mijn || b.vanMij)
       && (!q || [nummer(b.nummer), b.titel, b.omschrijving, b.scherm, b.melder, b.vestiging].join(' ').toLowerCase().includes(q)));
   }
   /* Getal in het menu: wat jij moet doen. Developer: nieuwe bevindingen. Melder: eigen bevindingen met een vraag of om te testen. */
@@ -37,7 +47,7 @@
     if (laadFout) return `<div class="empty">${esc(laadFout)}</div>`;
     if (!data) return '<div class="empty">Bevindingen laden…</div>';
     const lijst = filter(data.bevindingen, ui), v = veel();
-    if (!lijst.length) return `<div class="empty">${data.bevindingen.length ? 'Geen bevindingen gevonden. Pas het filter of de zoektekst aan.' : 'Nog geen bevindingen. Meld de eerste met + Bevinding.'}</div>`;
+    if (!lijst.length) return `<div class="empty">${data.bevindingen.length ? ui.status === 'open' && !ui.mijn && !ui.q.trim() ? 'Geen open bevindingen. Kies Alle statussen om gesloten bevindingen te zien.' : 'Geen bevindingen gevonden. Pas het filter of de zoektekst aan.' : 'Nog geen bevindingen. Meld de eerste met + Bevinding.'}</div>`;
     return lijst.map(b => `<button type="button" class="bvrij" data-bv="open" data-id="${esc(b.id)}" aria-pressed="${!ui.form && ui.id === b.id}" title="${esc(b.titel)}"><span class="bvkop"><span class="num">${nummer(b.nummer)}</span><b>${esc(b.titel)}</b></span><span class="bvsub">${st(b.status)}<span class="bvmeta">${esc([b.scherm, b.melder, v ? b.vestiging : ''].filter(Boolean).join(' · '))}</span>${b.reacties ? `<span class="bvreac">${b.reacties === 1 ? '1 reactie' : b.reacties + ' reacties'}</span>` : ''}</span></button>`).join('');
   }
   /* Zelfde keuzelijst als bij Werkopdrachten en Werkbonnen: openen toont altijd alle schermen, ook als er al iets staat; eigen tekst mag */
@@ -66,7 +76,7 @@
     const b = detail.bevinding, mag = data && data.magStatus;
     const regel = r => `<div class="bvregel ${r.soort}"><small><b>${esc(r.door)}</b> · ${esc(wanneer(r.op))}</small>${r.soort === 'status' ? `<span>Status gewijzigd naar ${st(r.tekst)}</span>` : `<p>${esc(r.tekst)}</p>`}</div>`;
     return `<div class="bvdetail"><div class="bvhoofd"><div><span class="num">Bevinding ${nummer(b.nummer)}</span><h2>${esc(b.titel)}</h2></div>
-        <div class="bvstatus">${mag ? `<label class="bvf"><span>Status aanpassen</span><select id="bv_status" class="bvst-${esc(b.status)}" ${ui.bezig ? 'disabled' : ''}>${opties(STATUS, b.status)}</select></label>` : `<span class="bvlabel">Status</span>${st(b.status)}`}</div></div>
+        <div class="bvstatus">${mag ? `<label class="bvf"><span>Status aanpassen</span><select id="bv_status" class="bvst-${esc(b.status)}" ${ui.bezig ? 'disabled' : ''}>${opties(STATUS, b.status)}</select></label>` : `<span class="bvlabel">Status</span>${st(b.status)}`}${acties(b, mag).map(([s, tekst, hoofd]) => `<button type="button" class="btn sm ${hoofd ? 'primary' : ''}" data-bv="status" data-status="${s}" ${ui.bezig ? 'disabled' : ''}>${tekst}</button>`).join('')}</div></div>
       <p class="bvinfo"><span class="chip ${b.soort === 'fout' ? 'fout' : ''}">${esc(SOORT[b.soort] || b.soort)}</span> ${esc(b.scherm)} · <span class="${b.ernst === 'blokkeert' ? 'erg' : ''}">${esc(ERNST[b.ernst] || b.ernst)}</span> · ${esc(b.melder)}, ${esc(wanneer(b.aangemaaktOp))}${b.vestiging ? ' · ' + esc(b.vestiging) : ''}</p>
       <p class="bvtekst">${esc(b.omschrijving) || '<span class="hint">Geen uitleg ingevuld.</span>'}</p>
       ${b.heeftAfbeelding ? `<a class="bvfoto" href="${PAD}/${esc(b.id)}/afbeelding" target="_blank" rel="noopener" title="Openen op ware grootte"><img src="${PAD}/${esc(b.id)}/afbeelding" alt="Schermafbeelding bij deze bevinding"></a>` : ''}
@@ -75,7 +85,7 @@
   }
   function paginaHTML() {
     return `<div class="bvpaneel"><div class="bvlinks"><div class="bvtool"><div class="bvknop"><button type="button" class="btn primary" data-bv="nieuw" ${data ? '' : 'disabled'}>+ Bevinding</button><button type="button" class="btn" data-bv="mijn" aria-pressed="${ui.mijn}">Alleen van mij</button></div>
-        <div class="bvzoek"><input type="search" id="bv_q" value="${esc(ui.q)}" aria-label="Zoeken in bevindingen" placeholder="Zoek op tekst, scherm of naam"><select id="bv_filter" aria-label="Filter op status"><option value="">Alle statussen</option>${opties(STATUS, ui.status)}</select></div></div>
+        <div class="bvzoek"><input type="search" id="bv_q" value="${esc(ui.q)}" aria-label="Zoeken in bevindingen" placeholder="Zoek op tekst, scherm of naam"><select id="bv_filter" aria-label="Filter op status"><option value="open" ${ui.status === 'open' ? 'selected' : ''}>Alle open</option><option value="" ${ui.status ? '' : 'selected'}>Alle statussen</option>${opties(STATUS, ui.status)}</select></div></div>
         <div class="bvlijst">${rijenHTML()}</div></div>
       <div class="bvrechts">${ui.form ? formHTML(ui.form) : laadFout ? '' : detailHTML()}</div></div><div class="bvtoast ${ui.slecht ? 'slecht' : ''}" role="status" ${ui.melding ? '' : 'hidden'}>${esc(ui.melding)}</div>`;
   }
@@ -143,7 +153,7 @@
     const vest = window.VsvkVestiging && window.VsvkVestiging.get();
     try {
       const d = await schrijf(PAD, 'POST', { titel: f.titel, omschrijving: f.tekst, soort: f.soort, scherm, ernst: f.ernst, afbeelding: f.beeld ? f.beeld.split(',')[1] : null, vestigingId: vest && vest !== 'alle' ? vest : null });
-      ui.form = null; ui.id = d.bevinding.id; ui.q = ''; ui.status = ''; ui.reactie = ''; verwerk(d); render(); toast(nummer(d.bevinding.nummer) + ' is toegevoegd.');
+      ui.form = null; ui.id = d.bevinding.id; ui.q = ''; ui.status = 'open'; ui.reactie = ''; verwerk(d); render(); toast(nummer(d.bevinding.nummer) + ' is toegevoegd.');
     } catch (error) { ui.fout = 'Toevoegen mislukt: ' + error.message; render(); } // het formulier blijft ingevuld
   }
   async function reageer() {
@@ -153,7 +163,7 @@
   }
   async function zetStatus(status) {
     const b = detail && detail.bevinding; if (!b || status === b.status || ui.bezig) return render();
-    try { const d = await schrijf(`${PAD}/${b.id}/status`, 'PUT', { status }, b.eTag); verwerk(d); render(); toast(nummer(b.nummer) + ' staat op ' + STATUS[status] + '.'); }
+    try { const d = await schrijf(`${PAD}/${b.id}/status`, 'PUT', { status }, b.eTag); verwerk(d); render(); toast(status === 'afgerond' ? nummer(b.nummer) + ' is gesloten.' : nummer(b.nummer) + ' staat op ' + STATUS[status] + '.'); }
     catch (error) {
       if (error.status === 412) { await laad(true); toast('Deze bevinding is intussen gewijzigd. Je ziet nu de nieuwste stand; kies de status zo nodig opnieuw.', true); }
       else { render(); toast('Status aanpassen mislukt: ' + error.message, true); }
@@ -229,6 +239,7 @@
       const a = b.dataset.bv;
       if (a === 'open') { if (ui.id !== b.dataset.id || ui.form) kiesVeilig(b.dataset.id); }
       else if (a === 'nieuw') { if (!ui.form) { ui.form = leeg(ctx.vanaf); ui.fout = ''; } render(); c.querySelector('#bv_titel')?.focus(); }
+      else if (a === 'status') zetStatus(b.dataset.status).then(() => { if (b.dataset.status === 'behandeling') c.querySelector('#bv_reactie')?.focus(); });
       else if (a === 'mijn') { ui.mijn = !ui.mijn; render(); }
       else if (a === 'annuleer') { if (magWeg()) { ui.form = null; ui.fout = ''; render(); } }
       else if (a === 'beeldweg') { ui.form.beeld = ''; render(); }
@@ -270,5 +281,5 @@
   }
   function stop() { clearInterval(timer); timer = null; beurt++; }
 
-  window.VsvkBevindingen = { open, stop, teller, model: { filter, teller, nummer, leeg, STATUS, SCHERMEN, schermHTML, schermVan, zet(d) { data = d; }, rijenHTML } };
+  window.VsvkBevindingen = { open, stop, teller, model: { filter, acties, teller, nummer, leeg, STATUS, SCHERMEN, schermHTML, schermVan, zet(d) { data = d; }, rijenHTML } };
 })();

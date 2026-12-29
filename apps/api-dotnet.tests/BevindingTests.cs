@@ -80,7 +80,7 @@ public sealed class BevindingTests
   }
 
   [Fact]
-  public async Task Bevinding_status_alleen_door_developer_en_met_versie()
+  public async Task Bevinding_status_door_developer_met_versie()
   {
     await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
     await using var app = await StartAsync(postgres);
@@ -90,7 +90,7 @@ public sealed class BevindingTests
     var bevinding = (await (await anna.PostAsJsonAsync(Pad, Nieuw())).Content.ReadFromJsonAsync<BevindingDetailDto>())!.Bevinding;
     var url = $"{Pad}/{bevinding.Id}/status";
 
-    Assert.Equal(HttpStatusCode.Forbidden, (await anna.SendAsync(Status(url, "afgerond", "\"1\""))).StatusCode);
+    Assert.Equal(HttpStatusCode.Forbidden, (await anna.SendAsync(Status(url, "testen", "\"1\""))).StatusCode);
     Assert.Equal(HttpStatusCode.Forbidden, (await directie.SendAsync(Status(url, "afgerond", "\"1\""))).StatusCode);
     Assert.Equal((HttpStatusCode)428, (await dev.SendAsync(Status(url, "vraag", null))).StatusCode);
     Assert.Equal(HttpStatusCode.BadRequest, (await dev.SendAsync(Status(url, "vraag", "1"))).StatusCode);
@@ -106,6 +106,41 @@ public sealed class BevindingTests
     var detail = (await anna.GetFromJsonAsync<BevindingDetailDto>($"{Pad}/{bevinding.Id}"))!;
     Assert.Equal(("vraag", "\"2\"", 1), (detail.Bevinding.Status, detail.Bevinding.ETag, detail.Bevinding.Reacties));
     Assert.Equal(new[] { "reactie:Ook op vrijdag:anna", "status:vraag:dev" }, detail.Verloop.Select(r => $"{r.Soort}:{r.Tekst}:{r.Door}").ToArray());
+  }
+
+  [Theory]
+  [InlineData("nieuw", "afgerond", true)]
+  [InlineData("testen", "afgerond", true)]
+  [InlineData("testen", "behandeling", true)]
+  [InlineData("afgerond", "behandeling", true)]
+  [InlineData("nieuw", "behandeling", false)]
+  [InlineData("behandeling", "testen", false)]
+  [InlineData("afgewezen", "afgerond", false)]
+  [InlineData("afgewezen", "behandeling", false)]
+  public void Bevinding_melder_mag_sluiten_en_heropenen(string van, string naar, bool mag) => Assert.Equal(mag, BevindingEndpoints.MelderMag(van, naar));
+
+  [Fact]
+  public async Task Bevinding_melder_sluit_na_testen()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await using var app = await StartAsync(postgres);
+    using var anna = Client(app, "basis", "Noord", "anna");
+    using var bram = Client(app, "basis", "Noord", "bram");
+    using var zoe = Client(app, "basis", "Zuid", "zoe");
+    using var dev = Client(app, VsvkRoles.Development, null, "dev");
+    var bevinding = (await (await anna.PostAsJsonAsync(Pad, Nieuw())).Content.ReadFromJsonAsync<BevindingDetailDto>())!.Bevinding;
+    var url = $"{Pad}/{bevinding.Id}/status";
+    Assert.Equal(HttpStatusCode.OK, (await dev.SendAsync(Status(url, "testen", "\"1\""))).StatusCode);
+
+    Assert.Equal(HttpStatusCode.Forbidden, (await bram.SendAsync(Status(url, "afgerond", "\"2\""))).StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await zoe.SendAsync(Status(url, "afgerond", "\"2\""))).StatusCode);
+    Assert.Equal((HttpStatusCode)428, (await anna.SendAsync(Status(url, "afgerond", null))).StatusCode);
+    Assert.Equal(HttpStatusCode.PreconditionFailed, (await anna.SendAsync(Status(url, "afgerond", "\"1\""))).StatusCode);
+    Assert.Equal(HttpStatusCode.OK, (await anna.SendAsync(Status(url, "behandeling", "\"2\""))).StatusCode);
+    Assert.Equal(HttpStatusCode.OK, (await anna.SendAsync(Status(url, "afgerond", "\"3\""))).StatusCode);
+    Assert.Equal(HttpStatusCode.OK, (await anna.SendAsync(Status(url, "behandeling", "\"4\""))).StatusCode);
+    var detail = (await bram.GetFromJsonAsync<BevindingDetailDto>($"{Pad}/{bevinding.Id}"))!;
+    Assert.Equal(new[] { "testen:dev", "behandeling:anna", "afgerond:anna", "behandeling:anna" }, detail.Verloop.Select(r => $"{r.Tekst}:{r.Door}").ToArray());
   }
 
   [Fact]
