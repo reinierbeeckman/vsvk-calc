@@ -55,7 +55,7 @@
   }
 
   /* ---------- toestand ---------- */
-  const ui = { view: 'afw', start: null, nietDecl: false };
+  const ui = { view: 'afw', start: null, nietDecl: false, q: '' };
   const model = { signals: null, roster: null, certs: null };
   let ctx = null, perms = {}, loadSeq = 0, toastTimer = null, timer = null, onFocus = null;
   let kaart = null, afw = null, verv = null, tsel = null, impactSeq = 0, impactTimer = null;
@@ -126,13 +126,25 @@
   function render() {
     const el = app(); if (!el) return;
     const keep = el.querySelector('.tgrid') ? el.querySelector('.tgrid').parentElement.scrollLeft : 0;
+    const actief = document.activeElement, zoekt = actief && actief.id === 'team_zoek' ? [actief.selectionStart, actief.selectionEnd] : null;
     el.innerHTML = teamHTML();
+    if (zoekt) { const veld = document.getElementById('team_zoek'); if (veld) { veld.focus({ preventScroll: true }); veld.setSelectionRange(zoekt[0], zoekt[1]); } }
     const sc = el.querySelector('.tgrid'); if (sc && keep) sc.parentElement.scrollLeft = keep;
+  }
+
+  /* zoeken op medewerker: elk getypt woord moet in de naam staan; hoofdletters en accenten tellen niet mee */
+  const plat = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const zoekWoorden = () => plat(ui.q).split(/\s+/).filter(Boolean);
+  const zoekActief = () => zoekWoorden().length > 0;
+  function naamPast(naam) { const n = plat(naam); return zoekWoorden().every(w => n.includes(w)); }
+  const geenTreffer = () => `Geen medewerker gevonden voor “${esc(ui.q.trim())}”.`;
+  function zoekHTML() {
+    return `<span style="position:relative;display:block;width:100%"><input type="text" id="team_zoek" data-teamzoek value="${esc(ui.q)}" placeholder="Zoek medewerker…" aria-label="Zoek medewerker" autocomplete="off" style="height:28px;padding:3px 26px 3px 7px;font:400 13px var(--f-body);text-transform:none;letter-spacing:0">${ui.q ? '<button type="button" data-act="zoekwis" aria-label="Zoeken wissen, toon iedereen" style="position:absolute;right:0;top:0;width:26px;height:28px;border:0;background:none;color:var(--muted);font-size:14px;cursor:pointer">✕</button>' : ''}</span>`;
   }
 
   function teamHTML() {
     const sg = model.signals || {};
-    const cV = sg.certVerlopen || 0, cB = sg.certBinnenkort || 0, ziek = sg.ziek || 0, bots = sg.botsingen || [];
+    const cV = sg.certVerlopen || 0, cB = sg.certBinnenkort || 0, ziek = sg.ziek || 0, bots = (sg.botsingen || []).filter(g => !zoekActief() || (g.soort !== 'mat' && naamPast(g.wie)));
     const tiles = `<div class="tiles">
     ${can.afw ? `<button class="tile" data-act="teamview" data-v="afw"><small>Nu afwezig</small><b>${sg.nuAfwezig || 0}</b></button>
     <button class="tile ${ziek ? 'attn' : ''}" data-act="teamview" data-v="afw"><small>Ziek</small><b>${ziek}</b></button>
@@ -149,7 +161,7 @@
   }
 
   function afwGridHTML() {
-    const r = model.roster;
+    const r = model.roster, zoek = zoekActief();
     if (!r) return '<div class="empty">Roostergegevens ontbreken.</div>';
     const nu = vandaag(), days = r.dagen.map(d => d.datum);
     const kort = d => parseD(d).getDate() + ' ' + MAAND[parseD(d).getMonth()].slice(0, 3);
@@ -171,15 +183,15 @@
       <span class="swl" style="margin-left:auto"><button type="button" class="sw" role="switch" aria-checked="${ui.nietDecl}" data-act="nietdecltoon" aria-label="Niet declarabel tonen"></button><b>Niet declarabel tonen</b></span>
     </div>
     <p class="hint">Sleep over de dagen in een rij om een periode te melden. Klik op een gekleurd vak om het te wijzigen. Een oranje driehoek linksboven = overdag ingepland, een donkere driehoek rechtsonder = 's nachts (meeste uren tussen 18:00 en 06:00, op de dag dat de dienst begint). Een rode rand betekent dat het botst met afwezigheid.</p>
-    <div class="scroll"><table class="tgrid" style="width:calc(180px + 36px * ${days.length})"><colgroup><col style="width:180px">${days.map(() => '<col style="width:36px">').join('')}</colgroup><thead><tr><th class="nm" style="cursor:default"></th>${weeks.join('')}</tr><tr><th class="nm" style="cursor:default;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Medewerkers</th>${head}</tr></thead><tbody>
-      ${zichtbareMedewerkers(r).map(m => row('mw', m)).join('')}
-      ${(r.materieel || []).length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${r.materieel.map(t => row('mat', t)).join('')}` : ''}
+    <div class="scroll"><table class="tgrid" style="width:calc(180px + 36px * ${days.length})"><colgroup><col style="width:180px">${days.map(() => '<col style="width:36px">').join('')}</colgroup><thead><tr><th class="nm" rowspan="2" style="cursor:default;vertical-align:bottom;padding:4px 8px 5px 10px"><span style="display:block;margin-bottom:3px;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Medewerkers</span>${zoekHTML()}</th>${weeks.join('')}</tr><tr>${head}</tr></thead><tbody>
+      ${zichtbareMedewerkers(r).map(m => row('mw', m)).join('') || (zoek ? `<tr><td colspan="${days.length + 1}" class="empty">${geenTreffer()}</td></tr>` : '')}
+      ${!zoek && (r.materieel || []).length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${r.materieel.map(t => row('mat', t)).join('')}` : ''}
     </tbody></table></div>
     <div class="tlegend"><span><i class="dnleg"><b class="dag"></b></i>Dag ingepland</span><span><i class="dnleg"><b class="nacht"></b></i>Nacht ingepland</span><span><i class="dnleg"><b class="dag"></b><b class="nacht"></b></i>Dag én nacht</span>${[...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
   }
 
-  /* niet declarabel = niet op het planbord; standaard verborgen in het rooster */
-  function zichtbareMedewerkers(r) { return (r.medewerkers || []).filter(m => ui.nietDecl || m.opPlanbord !== false); }
+  /* niet declarabel = niet op het planbord; standaard verborgen in het rooster, maar wie je zoekt vind je altijd */
+  function zichtbareMedewerkers(r) { return (r.medewerkers || []).filter(m => zoekActief() ? naamPast(m.naam) : ui.nietDecl || m.opPlanbord !== false); }
   const CONTRACT_LABEL = { intern: 'Intern', loondienst: 'Loondienst (inhuur)', zzp: 'ZZP' };
 
   /* hoverkaartje bij een naam in het rooster (geen title-attribuut) */
@@ -223,19 +235,22 @@
   function certViewHTML() {
     const data = model.certs;
     if (!data) return '<div class="empty">Certificaatgegevens ontbreken.</div>';
-    const items = data.aandachtspunten || [], sk = data.skills || [], mws = data.rijen || [], mats = data.keuringen || [];
+    const zoek = zoekActief(), sk = data.skills || [], mats = data.keuringen || [];
+    const items = (data.aandachtspunten || []).filter(it => !zoek || (it.soort === 'mw' && naamPast(it.wie)));
+    const mws = (data.rijen || []).filter(m => !zoek || naamPast(m.naam));
     const dd = dt => { const x = parseD(dt); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + String(x.getFullYear()).slice(2); };
-    return `<div class="row" style="justify-content:space-between"><h2>Aandachtspunten</h2><label class="swl">Waarschuwen vanaf <input type="number" class="num" id="set_sig" data-setnum="signaalDagen" min="7" max="365" value="${esc(data.signaalDagen)}" style="width:70px" ${can.certEdit ? '' : 'disabled'}> dagen voor de vervaldatum</label></div>
+    return `<div style="width:260px;max-width:100%">${zoekHTML()}</div>
+  <div class="row" style="justify-content:space-between"><h2>Aandachtspunten</h2><label class="swl">Waarschuwen vanaf <input type="number" class="num" id="set_sig" data-setnum="signaalDagen" min="7" max="365" value="${esc(data.signaalDagen)}" style="width:70px" ${can.certEdit ? '' : 'disabled'}> dagen voor de vervaldatum</label></div>
   ${items.length ? `<div class="scroll"><table class="list"><thead><tr><th>Wie</th><th>Certificaat</th><th>Vervaldatum</th><th>Status</th><th>Gepland na vervaldatum</th><th></th></tr></thead><tbody>
     ${items.map(it => { const n = it.klussenNaVerval || 0; return `<tr><td><b>${esc(it.wie)}</b></td><td>${esc(it.wat)}</td><td class="num">${korteDatum(it.vervaldatum)}</td><td><span class="cd ${esc(it.status)}">${it.status === 'verlopen' ? 'verlopen' : 'verloopt over ' + (it.dagenTot ?? '') + ' dagen'}</span></td><td>${n ? `<span class="chip ws-open">${meervoud(n, 'klus', 'klussen')}</span>` : '—'}</td><td><button class="btn sm" data-kaart="${esc(it.soort)}:${esc(it.id)}">Bijwerken</button></td></tr>`; }).join('')}
-  </tbody></table></div>` : `<div class="empty">Alles is geldig. Er verloopt niets in de komende ${esc(data.signaalDagen)} dagen.</div>`}
+  </tbody></table></div>` : zoek ? '<div class="empty">Geen aandachtspunten voor deze zoekopdracht.</div>' : `<div class="empty">Alles is geldig. Er verloopt niets in de komende ${esc(data.signaalDagen)} dagen.</div>`}
   <h2>Certificaten per medewerker</h2>
   <p class="hint">Klik op een naam om vervaldata in te vullen. Een verlopen certificaat telt niet mee bij het plannen van een werkopdracht.</p>
   ${mws.length ? `<div class="scroll"><table class="list" style="width:auto"><thead><tr><th>Medewerker</th>${sk.map(s => `<th class="c sk"><span>${esc(s)}</span></th>`).join('')}</tr></thead><tbody>
     ${mws.map(m => `<tr><td><button class="btn ghost" style="padding:2px 0;color:var(--ink);text-transform:none;letter-spacing:0;font-size:13.5px" data-kaart="mw:${esc(m.id)}">${esc(m.naam)}</button></td>${sk.map(s => { const c = (m.cellen || {})[s] || {}; return `<td class="c" style="min-width:64px">${c.heeft ? (c.geldigTot ? `<span class="cd ${esc(c.status)}" title="${esc(s)} geldig tot ${korteDatum(c.geldigTot)}">${dd(c.geldigTot)}</span>` : '<span class="cd geen" title="Geen vervaldatum">✓</span>') : ''}</td>`; }).join('')}</tr>`).join('')}
-  </tbody></table></div>` : '<p class="hint">Geen actieve medewerkers.</p>'}
-  <h2>Keuringen materieel</h2>
-  ${mats.length ? `<div class="scroll"><table class="list"><thead><tr><th>ID</th><th>Omschrijving</th><th>Type</th><th>Keuring tot</th><th>Status</th><th></th></tr></thead><tbody>
+  </tbody></table></div>` : `<p class="hint">${zoek ? geenTreffer() : 'Geen actieve medewerkers.'}</p>`}
+  ${zoek ? '' : '<h2>Keuringen materieel</h2>'}
+  ${!zoek && mats.length ? `<div class="scroll"><table class="list"><thead><tr><th>ID</th><th>Omschrijving</th><th>Type</th><th>Keuring tot</th><th>Status</th><th></th></tr></thead><tbody>
     ${mats.map(t => { const st = keurStatus(t.status); return `<tr><td class="num">${esc(t.code)}</td><td>${esc(t.naam)}</td><td>${esc(t.type || '')}</td><td class="num">${t.keuringTot ? korteDatum(t.keuringTot) : '—'}</td><td><span class="cd ${st}">${CERT_LABEL[st]}</span></td><td><button class="btn sm" data-kaart="mat:${esc(t.id)}">Bijwerken</button></td></tr>`; }).join('')}
   </tbody></table></div>` : ''}`;
   }
@@ -550,6 +565,7 @@
   function actie(b) {
     const a = b.dataset.act, d = b.dataset;
     if (a === 'teamview') { ui.view = d.v; render(); return; }
+    if (a === 'zoekwis') { ui.q = ''; render(); document.getElementById('team_zoek')?.focus(); return; }
     if (a === 'nietdecltoon') { ui.nietDecl = !ui.nietDecl; render(); return; }
     if (a === 'kaartnietdecl' && kaart) { kaartPlanbordOpslaan(kaart.card.opPlanbord !== false); return; }
     if (a === 'teamweek') { ui.start = addDays(ui.start, +d.n); loadRoster(); return; }
@@ -596,7 +612,10 @@
     }
     if (verv && d.vk != null) verv.rows[+d.vk].keuze = t.value;
   }
-  function onInput(e) { if (afw && e.target.dataset.af === 'opm') afw.opm = e.target.value; }
+  function onInput(e) {
+    if (e.target.dataset.teamzoek != null) { ui.q = e.target.value; render(); return; }
+    if (afw && e.target.dataset.af === 'opm') afw.opm = e.target.value;
+  }
   function onKeyDown(e) {
     if (e.key === 'Escape' && modalOpen()) { e.preventDefault(); if (afw && afw._terug) afwTerug(); else closeModal(); return; }
     const t = e.target;
@@ -631,7 +650,7 @@
     stop();
     ctx = { navigate: () => {}, ...config };
     perms = await Promise.resolve(config.permissions || {}) || {};
-    kaart = null; afw = null; verv = null; tsel = null;
+    kaart = null; afw = null; verv = null; tsel = null; ui.q = '';
     if (!ui.start) ui.start = maandag(vandaag());
     if (ui.view === 'afw' && !can.afw) ui.view = 'cert';
     if (ui.view === 'cert' && !can.cert) ui.view = 'afw';

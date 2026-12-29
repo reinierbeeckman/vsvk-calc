@@ -147,3 +147,34 @@ test('hoverkaartje toont materieel en contract zonder title-attribuut', async ()
   assert.match(m.hoverKaartHTML('mw', 'z1'), /Contract: ZZP.*Planbord: Niet declarabel/);
   assert.doesNotMatch(t.app.innerHTML, /data-kaart="mat:x1"[^>]*title=/);
 });
+
+test('zoeken op medewerker toont in rooster en certificaten alleen wie past', async () => {
+  const t = setup(alles); await t.open();
+  const typ = q => t.handlers.input({ target: { dataset: { teamzoek: '' }, value: q } });
+  assert.match(t.app.innerHTML, /<thead><tr><th class="nm" rowspan="2"[^>]*>.*?id="team_zoek"/); // linksboven in de matrix
+
+  typ('JÁN');
+  assert.match(t.app.innerHTML, /data-kaart="mw:m1"/);
+  assert.match(t.app.innerHTML, /Botst met de planning<\/h2>/);
+  assert.doesNotMatch(t.app.innerHTML, /data-kaart="mat:x1"|data-kaart="mw:z1"/);
+
+  typ('zzp piet'); // woorden in elke volgorde; ook wie niet declarabel is, is te vinden
+  assert.match(t.app.innerHTML, /data-kaart="mw:z1"/);
+  assert.doesNotMatch(t.app.innerHTML, /data-kaart="mw:m1"|<h2>Botst met de planning/);
+
+  typ('<b>');
+  assert.match(t.app.innerHTML, /Geen medewerker gevonden voor “&lt;b&gt;”/);
+
+  typ('jan');
+  t.window.VsvkTeam.model.ui.view = 'cert';
+  let html = t.window.VsvkTeam.model.teamHTML();
+  assert.match(html, /data-kaart="mw:m1">Jan/);
+  assert.doesNotMatch(html, /Keuringen materieel|data-kaart="mat:x1"/);
+  typ('niemand');
+  assert.doesNotMatch(t.app.innerHTML, /data-kaart="mw:m1"/);
+
+  t.window.VsvkTeam.model.ui.view = 'afw';
+  typ('');
+  assert.match(t.app.innerHTML, /data-kaart="mw:m1"/);
+  assert.match(t.app.innerHTML, /data-kaart="mat:x1"/);
+});
