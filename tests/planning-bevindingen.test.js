@@ -50,6 +50,22 @@ test('schermkeuze toont alle schermen, ook als er al een scherm is ingevuld, en 
   assert.equal(m.schermVan('  '), '');
 });
 
+test('gesloten bevindingen vallen buiten Alle open', () => {
+  const alle = [b(1), b(2, { status: 'afgerond' }), b(3, { status: 'afgewezen' }), b(4, { status: 'testen' })];
+  assert.deepEqual(Array.from(m.filter(alle, keuze({ status: 'open' })), x => x.nummer), [1, 4]);
+  assert.deepEqual(Array.from(m.filter(alle, keuze({ status: 'afgerond' })), x => x.nummer), [2]);
+});
+
+test('de melder kan na het testen sluiten, terugzetten en heropenen; een ander niet', () => {
+  const naar = (status, vanMij, mag) => Array.from(m.acties(b(1, { status, vanMij }), mag), a => a[0]);
+  assert.deepEqual(naar('testen', true, false), ['behandeling', 'afgerond']);
+  assert.deepEqual(naar('nieuw', true, false), ['afgerond']);
+  assert.deepEqual(naar('afgerond', true, false), ['behandeling']);
+  assert.deepEqual(naar('afgewezen', true, false), []);
+  assert.deepEqual(naar('testen', false, false), []);
+  assert.deepEqual(naar('afgewezen', false, true), ['behandeling']);
+});
+
 test('Bevindingen is een eigen menuoptie met scherm, script en stijl', () => {
   const html = lees('planning/index.html');
   for (const deel of ['data-section="Bevindingen"', 'id="bevindingen-scherm"', '/planning/bevindingen-scherm.js', '/planning/bevindingen-scherm.css']) assert.ok(html.includes(deel), deel);

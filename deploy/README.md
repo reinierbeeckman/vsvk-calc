@@ -174,7 +174,7 @@ De VSVK-realm gebruikt de rollen `development`, `directie`, `finance`, `operatio
 | Team: afwezigheid en beschikbaarheid | Bekijken: `directie`, `planning`, `operationeel`; wijzigen: `directie`, `planning` |
 | Team: certificaten en materieelkeuringen | Bekijken: `directie`, `planning`, `operationeel`; wijzigen: `directie` |
 | Bevindingen: lezen, melden en reageren | Iedere ingelogde gebruiker binnen de eigen vestiging; `development` en `directie` alle vestigingen |
-| Bevindingen: status aanpassen | Alleen de Keycloak-realmrol `development` |
+| Bevindingen: status aanpassen | Keycloak-realmrol `development`: elke status; de melder: eigen bevinding sluiten, heropenen of na een mislukte test terugzetten |
 | Team: loon | Buiten scope; geen Team-scherm of loonexport |
 
 De vestiging van een gebruiker komt uit het Keycloak-attribuut `vestiging` (claim `vestiging`). Ontbreekt dat attribuut, dan kijkt de API naar groepslidmaatschap: is de gebruiker lid van een Keycloak-groep waarvan de naam gelijk is aan de naam van een vestiging (bijv. `VSVK Pijnacker B.V.`, hoofdletters genegeerd, ook als subgroep zoals `/Vestigingen/VSVK Pijnacker B.V.`), dan geldt die vestiging. Hiervoor heeft de client `vsvk-bff` een mapper van het type *Group Membership* nodig met claimnaam `groups` en *Add to access token* aan (staat in de realm-import). Lid van meerdere vestigingsgroepen telt als geen vestiging.

@@ -10,7 +10,8 @@ namespace Vsvk.Api.Endpoints;
 
 /// <summary>
 /// Bevindingen uit het testen. Iedere ingelogde gebruiker leest, meldt en reageert binnen de eigen vestiging; developer en
-/// directie zien alle vestigingen. De status wijzigen mag alleen met de Keycloak-rol development.
+/// directie zien alle vestigingen. Elke status zetten mag alleen met de Keycloak-rol development; de melder mag een eigen
+/// bevinding sluiten, heropenen of na een mislukte test terugzetten (zie <see cref="MelderMag"/>).
 /// </summary>
 public static class BevindingEndpoints
 {
@@ -92,23 +93,38 @@ public static class BevindingEndpoints
     group.MapPut("/{id:guid}/status", async (Guid id, BevindingStatusRequest request, ClaimsPrincipal user, VsvkDbContext db, HttpContext http,
       BevindingRepository repository, CancellationToken cancellationToken) =>
     {
-      if (!MagStatus(user)) return Results.Problem("Alleen de developer kan de status aanpassen.", statusCode: StatusCodes.Status403Forbidden);
       var match = IfMatchParser.Parse(http.Request.Headers.TryGetValue("If-Match", out var value) ? value.ToString() : null);
       if (!match.IsValid) return Results.StatusCode(match.StatusCode);
       if (!Statussen.Contains(request.Status)) return Results.BadRequest("Onbekende status.");
       var bereik = await BereikAsync(user, db, cancellationToken);
       if (bereik is null) return GeenVestiging();
-      if (await repository.GetAsync(id, bereik, cancellationToken) is null) return Results.NotFound();
+      if (await repository.GetAsync(id, bereik, cancellationToken) is not { Bevinding: var huidig }) return Results.NotFound();
+      if (!MagStatus(user) && !huidig.VanMij) return GeenStatus();
+      // Eerst de versie: of de melder deze stap mag zetten hangt af van de status die hij op zijn scherm zag.
+      if (huidig.Version != match.Version!.Value) return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      if (!MagStatus(user) && !MelderMag(huidig.Status, request.Status!)) return GeenStatus();
       if (!await repository.StatusAsync(id, match.Version!.Value, request.Status!, Naam(user), cancellationToken))
         return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
       return Antwoord(http, await repository.GetAsync(id, bereik, cancellationToken));
-    }).WithSummary("Status wijzigen (rol development, If-Match)")
+    }).WithSummary("Status wijzigen (rol development, of de melder voor sluiten en heropenen; If-Match)")
       .Produces<BevindingDetailDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
 
     return app;
   }
 
   public static bool MagStatus(ClaimsPrincipal user) => VsvkRoles.IsApplicationUser(user) && user.IsInRole(VsvkRoles.Development);
+
+  /// <summary>Wat de melder met een eigen bevinding mag: sluiten zolang die open is, en na testen of sluiten terug naar de developer.</summary>
+  public static bool MelderMag(string van, string naar) => (van, naar) switch
+  {
+    ("afgerond" or "afgewezen", "afgerond") => false,
+    (_, "afgerond") => true,
+    ("testen" or "afgerond", "behandeling") => true,
+    _ => false
+  };
+
+  private static IResult GeenStatus() =>
+    Results.Problem("Alleen de developer kan deze status zetten. De melder kan een eigen bevinding sluiten of heropenen.", statusCode: StatusCodes.Status403Forbidden);
 
   /// <summary>Bepaalt het type uit de eerste bytes, niet uit wat de browser zegt. Null = geen geldige afbeelding of te groot.</summary>
   public static (byte[] Inhoud, string Type)? LeesAfbeelding(string base64)
