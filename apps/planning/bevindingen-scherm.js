@@ -40,13 +40,19 @@
     if (!lijst.length) return `<div class="empty">${data.bevindingen.length ? 'Geen bevindingen gevonden. Pas het filter of de zoektekst aan.' : 'Nog geen bevindingen. Meld de eerste met + Bevinding.'}</div>`;
     return lijst.map(b => `<button type="button" class="bvrij" data-bv="open" data-id="${esc(b.id)}" aria-pressed="${!ui.form && ui.id === b.id}" title="${esc(b.titel)}"><span class="bvkop"><span class="num">${nummer(b.nummer)}</span><b>${esc(b.titel)}</b></span><span class="bvsub">${st(b.status)}<span class="bvmeta">${esc([b.scherm, b.melder, v ? b.vestiging : ''].filter(Boolean).join(' · '))}</span>${b.reacties ? `<span class="bvreac">${b.reacties === 1 ? '1 reactie' : b.reacties + ' reacties'}</span>` : ''}</span></button>`).join('');
   }
+  /* Zelfde keuzelijst als bij Werkopdrachten en Werkbonnen: openen toont altijd alle schermen, ook als er al iets staat; eigen tekst mag */
+  function schermHTML(waarde) {
+    return `<span class="kcombo"><input id="bv_scherm" data-f="scherm" role="combobox" aria-expanded="false" aria-controls="bv_schermen" aria-autocomplete="list" autocomplete="off" maxlength="40" placeholder="Kies of typ een scherm" value="${esc(waarde)}"><button type="button" class="kcombo-knop" data-kcombo="open" tabindex="-1" aria-label="Alle schermen tonen">▾</button><ul id="bv_schermen" class="kcombo-lijst" role="listbox" aria-label="Schermen" hidden>${SCHERMEN.map(s => `<li role="option" data-kwaarde="${esc(s)}" aria-selected="${s === waarde}">${esc(s)}</li>`).join('')}<li class="kcombo-leeg" hidden>Niet in de lijst: wordt opgeslagen zoals getypt</li></ul></span>`;
+  }
+  /* Schrijfwijze uit de lijst als het scherm daarin staat, anders de getypte tekst */
+  const schermVan = tekst => { const t = String(tekst || '').trim(); return SCHERMEN.find(s => s.toLowerCase() === t.toLowerCase()) || t; };
   function formHTML(f) {
     const waar = data && data.vestiging;
     return `<form class="bvform" data-bvform novalidate><h2>Nieuwe bevinding</h2>
       <p class="hint">${waar ? 'Zichtbaar voor iedereen van <b>' + esc(waar) + '</b>. ' : 'Kies eerst bovenin een vestiging. '}Je naam en de datum worden vanzelf ingevuld.</p>
       <label class="bvf"><span>Wat gaat er mis of wat wil je anders?</span><input id="bv_titel" data-f="titel" value="${esc(f.titel)}" maxlength="120" placeholder="Bijvoorbeeld: datum verspringt na opslaan" autocomplete="off"></label>
       <div class="bvdrie"><label class="bvf"><span>Soort</span><select id="bv_soort" data-f="soort">${opties(SOORT, f.soort)}</select></label>
-        <label class="bvf"><span>Scherm</span><input id="bv_scherm" data-f="scherm" list="bv_schermen" value="${esc(f.scherm)}" placeholder="Kies een scherm" autocomplete="off"><datalist id="bv_schermen">${SCHERMEN.map(s => `<option value="${s}"></option>`).join('')}</datalist></label>
+        <label class="bvf"><span>Scherm</span>${schermHTML(f.scherm)}</label>
         <label class="bvf"><span>Hoe erg is het?</span><select id="bv_ernst" data-f="ernst">${opties(ERNST, f.ernst)}</select></label></div>
       <label class="bvf"><span>Uitleg</span><textarea id="bv_tekst" data-f="tekst" rows="5" maxlength="4000" placeholder="Wat deed je, wat gebeurde er en wat had je verwacht?">${esc(f.tekst)}</textarea></label>
       ${f.beeld ? `<div class="bvbeeld"><img src="${esc(f.beeld)}" alt="Gekozen schermafbeelding"><button type="button" class="btn sm" data-bv="beeldweg">Afbeelding verwijderen</button></div>`
@@ -131,8 +137,8 @@
   }
   async function verstuur() {
     const f = ui.form; if (!f || ui.bezig) return;
-    const scherm = SCHERMEN.find(s => s.toLowerCase() === f.scherm.trim().toLowerCase());
-    ui.fout = !f.titel.trim() ? 'Vul in wat er misgaat of wat je anders wilt.' : !scherm ? 'Kies het scherm uit de lijst.' : '';
+    const scherm = schermVan(f.scherm);
+    ui.fout = !f.titel.trim() ? 'Vul in wat er misgaat of wat je anders wilt.' : !scherm ? 'Kies of typ het scherm waar het om gaat.' : '';
     if (ui.fout) { render(); ctx.container.querySelector(f.titel.trim() ? '#bv_scherm' : '#bv_titel')?.focus(); return; }
     const vest = window.VsvkVestiging && window.VsvkVestiging.get();
     try {
@@ -177,8 +183,47 @@
     render();
   }
 
+  const comboVan = el => el && el.closest ? el.closest('.kcombo') : null;
+  const comboOpties = c => [...c.querySelectorAll('li[data-kwaarde]')];
+  function comboToon(c, alles) {
+    const inp = c.querySelector('input'), waarde = inp.value.trim().toLowerCase(), q = alles ? '' : waarde;
+    let n = 0, actief = null;
+    for (const li of comboOpties(c)) {
+      const w = li.dataset.kwaarde.toLowerCase(), zie = !q || w.includes(q);
+      li.hidden = !zie; li.classList.remove('actief'); li.setAttribute('aria-selected', String(w === waarde));
+      if (zie) { n++; if (w === waarde) actief = li; }
+    }
+    c.querySelector('.kcombo-leeg').hidden = n > 0; c.querySelector('ul').hidden = false; inp.setAttribute('aria-expanded', 'true');
+    if (actief) actief.classList.add('actief');
+    c.querySelector('ul').scrollIntoView({ block: 'nearest' });
+  }
+  function comboDicht(c) { if (!c || !c.isConnected) return; c.querySelector('ul').hidden = true; c.querySelector('input').setAttribute('aria-expanded', 'false'); }
+  function comboKies(c, li) { const inp = c.querySelector('input'); inp.value = li.dataset.kwaarde; comboDicht(c); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+  function koppelCombo(container) {
+    const veld = e => e.target.matches && e.target.matches('.kcombo input') ? comboVan(e.target) : null;
+    container.addEventListener('mousedown', e => {
+      const li = e.target.closest && e.target.closest('.kcombo li[data-kwaarde]'); if (li) { e.preventDefault(); comboKies(comboVan(li), li); return; }
+      const knop = e.target.closest && e.target.closest('[data-kcombo]');
+      if (knop) { e.preventDefault(); const c = comboVan(knop); if (c.querySelector('ul').hidden) { c.querySelector('input').focus(); comboToon(c, true); } else comboDicht(c); return; }
+      const c = veld(e); if (c && c.querySelector('ul').hidden) comboToon(c, true);
+    });
+    container.addEventListener('input', e => { const c = veld(e); if (c) comboToon(c, false); });
+    container.addEventListener('keydown', e => {
+      const c = veld(e); if (!c) return;
+      const dicht = c.querySelector('ul').hidden, zicht = comboOpties(c).filter(li => !li.hidden), i = zicht.findIndex(li => li.classList.contains('actief'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); if (dicht) { comboToon(c, true); return; }
+        const j = Math.max(0, Math.min(zicht.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+        zicht.forEach(li => li.classList.remove('actief')); if (zicht[j]) { zicht[j].classList.add('actief'); zicht[j].scrollIntoView({ block: 'nearest' }); }
+      } else if (e.key === 'Enter' && !dicht) { // kiest de gemarkeerde optie; zonder markering blijft de getypte tekst staan
+        e.preventDefault(); if (zicht[i]) comboKies(c, zicht[i]); else comboDicht(c);
+      } else if (e.key === 'Escape' && !dicht) { e.preventDefault(); comboDicht(c); }
+    });
+    container.addEventListener('focusout', e => { const c = veld(e); if (c) setTimeout(() => { if (document.activeElement !== c.querySelector('input')) comboDicht(c); }, 120); });
+  }
+
   function koppel(c) {
-    if (gekoppeld === c) return; gekoppeld = c;
+    if (gekoppeld === c) return; gekoppeld = c; koppelCombo(c);
     c.addEventListener('click', e => {
       const b = e.target.closest ? e.target.closest('[data-bv]') : null; if (!b || b.disabled) return;
       const a = b.dataset.bv;
@@ -225,5 +270,5 @@
   }
   function stop() { clearInterval(timer); timer = null; beurt++; }
 
-  window.VsvkBevindingen = { open, stop, teller, model: { filter, teller, nummer, leeg, STATUS, SCHERMEN, zet(d) { data = d; }, rijenHTML } };
+  window.VsvkBevindingen = { open, stop, teller, model: { filter, teller, nummer, leeg, STATUS, SCHERMEN, schermHTML, schermVan, zet(d) { data = d; }, rijenHTML } };
 })();

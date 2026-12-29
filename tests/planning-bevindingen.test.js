@@ -39,6 +39,17 @@ test('nieuwe bevinding krijgt het scherm waar je vandaan komt', () => {
   assert.equal(m.leeg('Bevindingen').scherm, '');
 });
 
+test('schermkeuze toont alle schermen, ook als er al een scherm is ingevuld, en accepteert eigen tekst', () => {
+  for (const waarde of ['', 'Planbord', 'Rollen']) {
+    const html = m.schermHTML(waarde);
+    for (const s of m.SCHERMEN) assert.ok(html.includes(`data-kwaarde="${s}"`), s);
+  }
+  assert.doesNotMatch(m.schermHTML('"><img src=x>'), /<img/);
+  assert.equal(m.schermVan(' planbord '), 'Planbord');
+  assert.equal(m.schermVan(' Rollen & rechten '), 'Rollen & rechten');
+  assert.equal(m.schermVan('  '), '');
+});
+
 test('Bevindingen is een eigen menuoptie met scherm, script en stijl', () => {
   const html = lees('planning/index.html');
   for (const deel of ['data-section="Bevindingen"', 'id="bevindingen-scherm"', '/planning/bevindingen-scherm.js', '/planning/bevindingen-scherm.css']) assert.ok(html.includes(deel), deel);
