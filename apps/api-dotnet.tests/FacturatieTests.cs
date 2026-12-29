@@ -6,8 +6,8 @@ namespace Vsvk.Api.Tests;
 
 public sealed class FacturatieTests
 {
-  private static UrenstaatRegelDto Regel(string soort, decimal aantal, decimal bedrag, bool extern = false, string naam = "Jan") =>
-    new(Guid.NewGuid(), soort, null, "WB-1", null, null, null, null, soort == "mat" ? "MG-01" : null, naam, 2, "Grondwerker", "loondienst", extern,
+  private static UrenstaatRegelDto Regel(string soort, decimal aantal, decimal bedrag, bool @extern = false, string naam = "Jan") =>
+    new(Guid.NewGuid(), soort, null, "WB-1", null, null, null, null, soort == "mat" ? "MG-01" : null, naam, 2, "Grondwerker", "loondienst", @extern,
       null, null, null, null, aantal, soort == "uren" ? "uur" : "st", 50, 0, null, bedrag, false, null, null, null, null, null, null, null, null, null, null);
 
   private static ProformaDagDto Dag(params UrenstaatRegelDto[] regels) =>
@@ -16,7 +16,7 @@ public sealed class FacturatieTests
   [Fact]
   public void LijnenSlaanInhuurEnNulregelsOverMaarHoudenUren()
   {
-    var lijnen = ProformaVerdeler.Lijnen([Dag(Regel("uren", 480, 400), Regel("uren", 480, 0, extern: true), Regel("mat", 1, 0), Regel("extra", 1, 25))],
+    var lijnen = ProformaVerdeler.Lijnen([Dag(Regel("uren", 480, 400), Regel("uren", 480, 0, @extern: true), Regel("mat", 1, 0), Regel("extra", 1, 25))],
       btwVerlegd: true, new Dictionary<Guid, string>());
     Assert.Equal(2, lijnen.Count);
     Assert.All(lijnen, l => Assert.Equal("PO-9", l.Ordernummer));
@@ -67,7 +67,7 @@ public sealed class FacturatieTests
   [Fact]
   public void GoedkeurenControleertTotaalTegenDeRegels()
   {
-    var regels = new List<UrenstaatRegelDto> { Regel("uren", 480, 400), Regel("mat", 1, 175), Regel("uren", 480, 300, extern: true) };
+    var regels = new List<UrenstaatRegelDto> { Regel("uren", 480, 400), Regel("mat", 1, 175), Regel("uren", 480, 300, @extern: true) };
     Assert.True(VerkoopRepository.GeldigeRegels(new(0, regels, 575, 0, true)));
     Assert.False(VerkoopRepository.GeldigeRegels(new(0, regels, 875, 0, true)));
     Assert.False(VerkoopRepository.GeldigeRegels(new(0, [Regel("onzin", 1, 0)], 0, 0, true)));

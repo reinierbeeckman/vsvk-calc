@@ -327,10 +327,11 @@ public sealed partial class TeamRepository
     DateOnly from, DateOnly to, Guid? branchId, CancellationToken cancellationToken,
     Guid? resourceId = null, string? resourceKind = null)
   {
+    // Geannuleerd werk houdt niemand bezet, ook niet als er van vóór het loskoppelen nog inzet aan hangt.
     var employeeQuery = context.Inzetten.AsNoTracking()
-      .Where(item => item.Actief && item.MedewerkerId != null && item.Datum >= from && item.Datum <= to);
+      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && item.Actief && item.MedewerkerId != null && item.Datum >= from && item.Datum <= to);
     var materialQuery = context.MaterieelInzetten.AsNoTracking()
-      .Where(item => item.Datum >= from && item.Datum <= to);
+      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && item.Datum >= from && item.Datum <= to);
     if (resourceKind == "mw") employeeQuery = employeeQuery.Where(item => item.MedewerkerId == resourceId);
     if (resourceKind == "mat") materialQuery = materialQuery.Where(item => item.MaterieelId == resourceId);
     if (branchId.HasValue)
@@ -342,7 +343,7 @@ public sealed partial class TeamRepository
     }
 
     var inhuurQuery = context.Inzetten.AsNoTracking()
-      .Where(item => item.Actief && item.MedewerkerId == null && item.InhuurmedewerkerId != null && item.Datum >= from && item.Datum <= to);
+      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && item.Actief && item.MedewerkerId == null && item.InhuurmedewerkerId != null && item.Datum >= from && item.Datum <= to);
     if (resourceKind == "mw") inhuurQuery = inhuurQuery.Where(item => item.InhuurmedewerkerId == resourceId);
     if (resourceKind == "mat") inhuurQuery = inhuurQuery.Where(item => false);
     if (branchId.HasValue)

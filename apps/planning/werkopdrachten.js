@@ -509,7 +509,7 @@
     ${verhuurFout ? '<p class="foutmelding" role="alert">Geen mensen nodig: vink bij 4 · Wie &amp; wat nodig bij elk materieel <b>losse verhuur</b> aan. Eerder kun je niet opslaan.</p>' : ''}
     ${ontbreekt.length ? `<p class="wnog">Nog invullen: ${ontbreekt.map(esc).join(', ')}</p>` : '<p class="wklaar">✓ Alles ingevuld</p>'}
     ${ui.bericht ? `<p class="foutmelding" role="alert">${esc(ui.bericht)}${ui.conflict ? ' <button class="btn sm" data-act="nieuwste">Nieuwste versie ophalen</button>' : ''}</p>` : ''}
-    <div class="wfoot2">${tab === 'opslaan' ? '<button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>' : ''}${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} ${w._confirm ? 'data-confirm="1"' : ''}>${w._confirm ? 'Zeker? Annuleren en uit de planning halen' : 'Werkopdracht annuleren'}</button>` : ''}<span class="wspacer"></span>
+    <div class="wfoot2">${tab === 'opslaan' ? '<button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>' : ''}${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''}>Werkopdracht annuleren</button>` : ''}<span class="wspacer"></span>
     ${ctx.canEdit && !w._isNew && !w.voorraad ? `<button class="btn" data-act="wterug" ${ui.busy ? 'disabled' : ''} title="Niet af? De opdracht gaat terug naar de werkvoorraad">↩ Terug naar werkvoorraad</button>` : ''}
     <button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>${ctx.canEdit ? `<button class="btn ${tab === 'opslaan' || !w._isNew ? 'primary' : ''}" data-act="werksave" ${ui.busy ? 'disabled' : ''}>${w.voorraad ? 'Opslaan in werkvoorraad' : 'Opslaan'}</button>` : ''}${navKnoppen.join('')}</div>
    </div>`;
@@ -877,6 +877,30 @@
     } catch (error) { ui.bericht = 'Ophalen mislukt: ' + error.message; render(); }
   }
 
+  /* Annuleren kan niet per ongeluk: een venster vraagt het expliciet. "Nee" heeft de focus; Escape is ook nee. */
+  function vraagAnnuleren() {
+    const w = ui.edit; if (!w || ui.busy) return;
+    const venster = document.createElement('dialog');
+    venster.className = 'wo-annuleer';
+    venster.setAttribute('aria-labelledby', 'wo_annuleer_kop');
+    venster.setAttribute('aria-describedby', 'wo_annuleer_tekst');
+    venster.innerHTML = `<h2 id="wo_annuleer_kop">Werkopdracht ${esc(w.nummer || '')} annuleren?</h2>
+      <div id="wo_annuleer_tekst"><p>Weet je zeker dat je deze werkopdracht wilt annuleren?</p>
+      <ul><li>Alle mensen, materieel en materiaal worden van de klussen losgekoppeld.</li>
+      <li>Werkbonnen die nog niet binnen zijn, vervallen.</li>
+      <li>De opdracht verdwijnt uit de planning. Het nummer blijft bewaard.</li></ul>
+      <p><b>Dit kun je niet ongedaan maken.</b></p></div>
+      <div class="wo-annuleer-knoppen"><button type="button" class="btn" data-annuleer="nee" autofocus>Nee, niet annuleren</button><button type="button" class="btn danger" data-annuleer="ja">Ja, opdracht annuleren</button></div>`;
+    venster.addEventListener('click', e => {
+      const knop = e.target.closest ? e.target.closest('[data-annuleer]') : null; if (!knop) return;
+      venster.close();
+      if (knop.dataset.annuleer === 'ja' && ui.edit === w) levenscyclus('annuleren');
+    });
+    venster.addEventListener('close', () => venster.remove());
+    document.body.append(venster); // buiten het paneel: het formulier tekent zichzelf intussen soms opnieuw
+    venster.showModal();
+  }
+
   async function levenscyclus(soort) {
     const w = ui.edit; if (!w || ui.busy) return; ui.busy = true; samenVernieuw();
     try {
@@ -884,7 +908,7 @@
       toast(w.nummer + (soort === 'annuleren' ? ' geannuleerd · het nummer blijft bewaard' : ' staat weer in de werkvoorraad') + '.');
       ui.busy = false; sluitFormulier(true);
     } catch (error) {
-      ui.busy = false; w._confirm = false;
+      ui.busy = false;
       if (error.status === 412) { ui.bericht = 'Deze werkopdracht is intussen gewijzigd. Haal de nieuwste versie op en probeer het opnieuw.'; ui.conflict = true; }
       else ui.bericht = (soort === 'annuleren' ? 'Annuleren' : 'Terugzetten') + ' mislukt: ' + error.message;
       render();
@@ -942,7 +966,7 @@
     if (a === 'werkcancel') { sluitFormulier(false); return true; }
     if (a === 'werksave') { opslaan(); return true; }
     if (a === 'wterug') { levenscyclus('voorraad'); return true; }
-    if (a === 'werkdel') { if (!w._confirm) { w._confirm = true; render(); return true; } levenscyclus('annuleren'); return true; }
+    if (a === 'werkdel') { vraagAnnuleren(); return true; }
     return false;
   }
 

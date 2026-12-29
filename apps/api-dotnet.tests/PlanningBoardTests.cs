@@ -690,6 +690,83 @@ public sealed class PlanningBoardTests
     Assert.Equal(true, await verifySkippedDay.ExecuteScalarAsync());
   }
 
+  [Fact]
+  public async Task Cancel_work_order_requires_if_match_and_releases_people_equipment_and_materials()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    Guid employeeId = Guid.NewGuid(), colleagueId = Guid.NewGuid(), branchId = Guid.NewGuid(), equipmentId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Annuleervestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'cancel@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active)
+      values ('{employeeId}', 'Medewerker', true), ('{colleagueId}', 'Collega', true);
+      insert into materieel(id, omschrijving) values ('{equipmentId}', 'Kraan');
+      """))
+      await seed.ExecuteNonQueryAsync();
+
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Annuleervestiging");
+    var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
+    var baseJob = WorkOrder(employeeId).Klussen![0];
+    var baseAssignment = baseJob.Inzetten![0] with { Datum = date };
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten",
+      WorkOrder(employeeId) with
+      {
+        VestigingId = branchId, Nummer = null, StartDatum = date, EindDatum = date,
+        Klussen = [baseJob with { StartDatum = date, EindDatum = date,
+          Inzetten = [baseAssignment, baseAssignment with { MedewerkerId = colleagueId }] }]
+      });
+    Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+    var created = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var job = Assert.Single(created.Klussen);
+    var open = job.Inzetten.Single(item => item.MedewerkerId == employeeId);
+    var returned = job.Inzetten.Single(item => item.MedewerkerId == colleagueId);
+    await using (var seedJob = source.CreateCommand($"""
+      insert into werkbonnen(inzet_id, nummer, status) values
+        ('{open.Id}', 'WB-OPEN', 'uitgereikt'), ('{returned.Id}', 'WB-BINNEN', 'verwerkt');
+      insert into klus_materieelinzet(klus_id, datum, materieel_id) values ('{job.Id}', '{date:yyyy-MM-dd}', '{equipmentId}');
+      insert into klus_materialen(klus_id, aantal, omschrijving) values ('{job.Id}', 2, 'Zand');
+      insert into werkopdracht_materialen(werkopdracht_id, aantal, omschrijving) values ('{created.Id}', 3, 'Grind');
+      """))
+      await seedJob.ExecuteNonQueryAsync();
+
+    async Task<HttpResponseMessage> Cancel(string? etag)
+    {
+      using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/planning/werkopdrachten/{created.Id}/annuleren");
+      if (etag is not null) request.Headers.TryAddWithoutValidation("If-Match", etag);
+      return await client.SendAsync(request);
+    }
+    const string stateSql = """
+      select (select count(*) from inzet where actief) || '/' || (select count(*) from klus_materieelinzet) || '/' ||
+        (select count(*) from klus_materialen) || '/' || (select count(*) from werkopdracht_materialen) || ' ' ||
+        (select string_agg(nummer || '=' || status || coalesce('(' || vervalreden || ')', ''), ',' order by nummer) from werkbonnen)
+      """;
+    async Task<object?> State()
+    {
+      await using var command = source.CreateCommand(stateSql);
+      return await command.ExecuteScalarAsync();
+    }
+
+    Assert.Equal((HttpStatusCode)428, (await Cancel(null)).StatusCode);
+    Assert.Equal(HttpStatusCode.PreconditionFailed, (await Cancel("\"999\"")).StatusCode);
+    Assert.Equal("2/1/1/1 WB-BINNEN=verwerkt,WB-OPEN=uitgereikt", await State());
+
+    using var cancelled = await Cancel(created.ETag);
+    Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+    var order = (await cancelled.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    Assert.All(order.Klussen, item => { Assert.Empty(item.Inzetten); Assert.Empty(item.MaterieelInzetten ?? []); });
+    Assert.Equal("0/0/0/0 WB-BINNEN=verwerkt,WB-OPEN=vervallen(Werkopdracht geannuleerd)", await State());
+    var board = await client.GetFromJsonAsync<List<PlanningBoardWorkOrderDto>>(
+      $"/api/planning/planbord?from={date:yyyy-MM-dd}&to={date:yyyy-MM-dd}");
+    Assert.Empty(board!);
+  }
+
   private static PlanningBoardWorkOrderWriteDto WorkOrder(Guid employeeId) =>
     new("WO-26-0422", 1, "Sleuf graven", new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 16),
       false, "#2f8a5b",
@@ -706,6 +783,9 @@ public sealed class PlanningBoardTests
     var builder = WebApplication.CreateSlimBuilder();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddDbContext<VsvkDbContext>(options => options.UseNpgsql(connectionString));
+    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+    builder.Services.AddSingleton<PlanningInstellingenRepository>();
+    builder.Services.AddScoped<TeamRepository>();
     builder.Services.AddScoped<PlanningRepository>();
     builder.Services.AddScoped<PlanningBoardRepository>();
     builder.Services.AddScoped<PlanningKlusWindowRepository>();

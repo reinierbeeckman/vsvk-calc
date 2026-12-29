@@ -141,3 +141,13 @@ html{scrollbar-gutter:stable}
 .chip.ct-loondienst{border-color:var(--signal);color:var(--ink);box-shadow:inset 3px 0 0 var(--signal)}
 .chip.ct-zzp{background:var(--ink);border-color:var(--ink);color:#fff}
 .chip.ct-extern{background:var(--beige-light,#eeebe4);color:var(--ink)}
+/* bevestigingsvenster bij Werkopdracht annuleren */
+.wo-annuleer{width:min(520px,calc(100% - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:20px 22px;border:0;border-top:5px solid var(--danger);background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.wo-annuleer::backdrop{background:#0a0a0a80}
+.wo-annuleer h2{margin:0 0 10px}
+.wo-annuleer p,.wo-annuleer ul{margin:0 0 12px}
+.wo-annuleer ul{padding-left:20px}
+.wo-annuleer li{margin-bottom:4px}
+.wo-annuleer-knoppen{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
+.wo-annuleer .btn.danger{background:var(--danger);border-color:var(--danger);color:var(--surface)}
+.wo-annuleer .btn.danger:hover{filter:brightness(.9)}

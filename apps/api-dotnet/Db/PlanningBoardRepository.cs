@@ -507,9 +507,34 @@ public sealed class PlanningBoardRepository(
     if (state == "voorraad")
       await context.Klussen.Where(job => job.WerkopdrachtId == id && job.Datum >= DateOnly.FromDateTime(DateTime.Today)
         && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
+    if (state == "annuleren") await ReleaseResourcesAsync(id, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
+  }
+
+  /// <summary>
+  /// Maakt mensen, materieel en materiaal los van alle klussen van een geannuleerde werkopdracht. Inzetten worden
+  /// inactief in plaats van verwijderd: de werkbon (met eventueel gedigitaliseerde uren) hangt eraan en blijft bewaard.
+  /// Open werkbonnen vervallen; bonnen die al binnen zijn houden hun status.
+  /// </summary>
+  private async Task ReleaseResourcesAsync(Guid workOrderId, CancellationToken cancellationToken)
+  {
+    await context.Werkbonnen
+      .Where(slip => slip.Inzet.Klus.WerkopdrachtId == workOrderId &&
+        (slip.Status == "aangemaakt" || slip.Status == "uitgereikt"))
+      .ExecuteUpdateAsync(setters => setters
+        .SetProperty(slip => slip.Status, "vervallen")
+        .SetProperty(slip => slip.VervallenOp, DateTimeOffset.UtcNow)
+        .SetProperty(slip => slip.Vervalreden, "Werkopdracht geannuleerd"), cancellationToken);
+    await context.Inzetten.Where(item => item.Klus.WerkopdrachtId == workOrderId && item.Actief)
+      .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Actief, false), cancellationToken);
+    await context.MaterieelInzetten.Where(item => item.Klus.WerkopdrachtId == workOrderId)
+      .ExecuteDeleteAsync(cancellationToken);
+    await context.KlusMaterialen.Where(item => item.Klus.WerkopdrachtId == workOrderId)
+      .ExecuteDeleteAsync(cancellationToken);
+    await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == workOrderId)
+      .ExecuteDeleteAsync(cancellationToken);
   }
 
   public async Task<PlanningSubcontractorSaveResult> SaveSubcontractorAsync(

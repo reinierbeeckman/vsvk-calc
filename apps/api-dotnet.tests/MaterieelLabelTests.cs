@@ -1,4 +1,5 @@
 using Vsvk.Api.Db;
+using Xunit;
 
 namespace Vsvk.Api.Tests;
 

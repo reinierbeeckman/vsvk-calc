@@ -279,3 +279,52 @@ test('kaart: adres opzoeken bij PDOK, coördinaten uitlezen en tekst onder de ka
   assert.match(m.kaartTekst(w, r1, { status: 'onbekend' }, true), /niet gevonden\. Klik op de kaart/);
   assert.match(m.kaartTekst(w, r1, { status: 'storing' }, true), /niet bereikbaar/);
 });
+
+/* formulier openen met een minimale DOM, zodat de knoppen echt door klik() lopen */
+async function openFormulier() {
+  const calls = [], vensters = [];
+  const node = () => ({
+    events: {}, dataset: {}, classList: { add() {}, remove() {}, contains: () => false }, style: {}, children: [], attrs: {},
+    addEventListener(n, f) { (this.events[n] = this.events[n] || []).push(f); }, setAttribute(k, v) { this.attrs[k] = v; },
+    append(...k) { this.children.push(...k); }, remove() { this.weg = true; }, contains: () => true, querySelector: () => null, querySelectorAll: () => [],
+    showModal() { this.open = true; vensters.push(this); }, close() { this.open = false; (this.events.close || []).forEach(f => f()); }
+  });
+  const container = node(), win = { scrollTo() {} };
+  const document = { createElement: node, body: node(), activeElement: null, getElementById: () => null, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8'),
+    { window: win, document, navigator: {}, console, Date, Math, JSON, Promise, setTimeout: () => 0, clearTimeout() {} });
+  const request = async (url, opties = {}) => {
+    calls.push({ url, ...opties });
+    if (url.endsWith('/form-referenties')) return refs;
+    if (url.includes('/planbord/werkopdrachten')) return { groepen: [] };
+    if (url.endsWith('/werkopdrachten/w1')) return detail;
+    return url.includes('rechten') ? {} : [];
+  };
+  await win.VsvkWorkOrders.open({ container, request, canEdit: true, edit: 'w1' });
+  const klik = (doel, dataset) => { const knop = { dataset, closest: () => knop }; doel.events.click.forEach(f => f({ target: { closest: s => /tijdvoor/.test(s) ? null : knop }, preventDefault() {} })); };
+  return { container, klik, vensters, geannuleerd: () => calls.filter(c => c.url.endsWith('/annuleren')) };
+}
+
+test('annuleren vraagt eerst in een venster om bevestiging; Nee verandert niets', async () => {
+  const f = await openFormulier();
+  assert.match(f.container.innerHTML, /data-act="werkdel"[^>]*>Werkopdracht annuleren</);
+  f.klik(f.container, { act: 'werkdel' });
+  assert.equal(f.vensters.length, 1);
+  assert.ok(f.vensters[0].open);
+  assert.match(f.vensters[0].innerHTML, /Weet je zeker dat je deze werkopdracht wilt annuleren\?/);
+  assert.match(f.vensters[0].innerHTML, /WO-26-0001/);
+  assert.equal(f.geannuleerd().length, 0);
+  f.klik(f.vensters[0], { annuleer: 'nee' });
+  assert.ok(f.vensters[0].weg);
+  assert.equal(f.geannuleerd().length, 0);
+});
+
+test('annuleren gaat pas na "Ja" naar de API, met If-Match', async () => {
+  const f = await openFormulier();
+  f.klik(f.container, { act: 'werkdel' });
+  f.klik(f.vensters[0], { annuleer: 'ja' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(f.geannuleerd().length, 1);
+  assert.equal(f.geannuleerd()[0].method, 'POST');
+  assert.equal(f.geannuleerd()[0].headers['If-Match'], '"3"');
+});
