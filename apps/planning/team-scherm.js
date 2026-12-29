@@ -20,6 +20,8 @@
   const MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
   const AFW_MW = [['Verlof', 'afw-verlof'], ['Ziek', 'danger'], ['Cursus', 'k4'], ['Bijzonder verlof', 'afw-bijzonder'], ['Vrije dag / ATV', 'k7']];
   const AFW_MAT = [['Onderhoud', 'afw-onderhoud'], ['Reparatie', 'afw-reparatie'], ['Verhuurd', 'afw-verhuurd'], ['Keuring', 'afw-keuring']];
+  /* Volgt uit de planning: uitleg bij het raster, geen reden die je kunt kiezen. */
+  const DN_LEGENDA = '<span><i class="dnleg"><b class="dag"></b></i>Dag ingepland</span><span><i class="dnleg"><b class="nacht"></b></i>Nacht ingepland</span><span><i class="dnleg"><b class="dag"></b><b class="nacht"></b></i>Dag én nacht</span>';
   const AFW_KORT = { 'Verlof': 'V', 'Ziek': 'Z', 'Cursus': 'C', 'Bijzonder verlof': 'BV', 'Vrije dag / ATV': 'ATV', 'Afwezig': 'A', 'Onderhoud': 'OH', 'Reparatie': 'R', 'Verhuurd': 'VH', 'Keuring': 'K' };
   const TIJDEN = Array.from({ length: 49 }, (_, i) => i / 2);
   const CERT_LABEL = { verlopen: 'verlopen', binnenkort: 'verloopt snel', ok: 'geldig', geen: 'geen datum' };
@@ -203,7 +205,7 @@
       ${zichtbareMedewerkers(r).map(m => row('mw', m)).join('') || (zoek ? `<tr><td colspan="${days.length + 1}" class="empty">${geenTreffer()}</td></tr>` : '')}
       ${!zoek && (r.materieel || []).length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${r.materieel.map(t => row('mat', t)).join('')}` : ''}
     </tbody></table></div>
-    <div class="tlegend"><span><i class="dnleg"><b class="dag"></b></i>Dag ingepland</span><span><i class="dnleg"><b class="nacht"></b></i>Nacht ingepland</span><span><i class="dnleg"><b class="dag"></b><b class="nacht"></b></i>Dag én nacht</span>${[...(can.reden ? [] : [['Afwezig', 'k8']]), ...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
+    <div class="tlegend">${DN_LEGENDA}${[...(can.reden ? [] : [['Afwezig', 'k8']]), ...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
   }
 
   /* niet declarabel = niet op het planbord; standaard verborgen in het rooster, maar wie je zoekt vind je altijd */
@@ -415,6 +417,7 @@
     ${a._new && can.afwEdit ? `<div class="seg" role="group" aria-label="Soort"><button data-act="afwsoort" data-v="mw" aria-pressed="${a.soort === 'mw'}"${dis}>Medewerker</button><button data-act="afwsoort" data-v="mat" aria-pressed="${a.soort === 'mat'}"${dis}>Materieel</button></div>` : ''}
     <label class="f">${a.soort === 'mat' ? 'Materieel' : 'Medewerker'}<select id="af_wie" data-af="wie"${dis}><option value="">— kies —</option>${opties.map(([id, n]) => `<option value="${esc(id)}" ${id === a.wie ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
     <div class="f">Reden<div class="tpicks">${a.type === 'Afwezig' ? '<span class="hint">Niet zichtbaar voor jouw rol</span>' : afwRedenen(a.soort).map(([t, c]) => `<button type="button" class="tpick" style="--kc:var(--${c})" data-act="afwtype" data-v="${esc(t)}" aria-pressed="${a.type === t}"${dis}><i></i>${esc(t)}</button>`).join('')}</div></div>
+    ${a.soort === 'mat' ? '' : `<div class="f">Uit de planning<div class="tlegend">${DN_LEGENDA}</div></div>`}
     <div class="fg">
       <label class="f">Van<input type="date" id="af_van" data-af="van" value="${esc(a.van)}"${dis}></label>
       <label class="f">Tot en met<input type="date" id="af_tot" data-af="tot" value="${esc(a.tot || a.van)}" min="${esc(a.van)}"${dis}></label>

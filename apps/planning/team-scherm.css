@@ -156,6 +156,7 @@
 #team-scherm .tlegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);align-items:center}
 #team-scherm .tlegend span{display:inline-flex;align-items:center;gap:5px}
 #team-scherm .tlegend i{width:16px;height:12px;display:inline-block;background:var(--kc)}
+#team-scherm .f .tlegend{text-transform:none;letter-spacing:normal;font-weight:400}
 #team-scherm .cd{font:600 11px var(--f-mono);padding:1px 4px;white-space:nowrap}
 #team-scherm .cd.verlopen{background:var(--danger-soft);color:var(--danger)}
 #team-scherm .cd.binnenkort{background:var(--warn-soft);color:var(--warn)}

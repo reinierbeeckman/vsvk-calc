@@ -146,6 +146,10 @@ test('bij een medewerker zijn alle redenen uit de legenda te kiezen, bij materie
   const t = setup(alles); await t.open();
   const legenda = [...t.app.innerHTML.split('class="tlegend"')[1].matchAll(/<i style="--kc:var\(--[^)]+\)"><\/i>\S+ ([^<]+)<\/span>/g)].map(x => x[1]);
   assert.equal(legenda.length, 9);
+  for (const label of ['Dag ingepland', 'Nacht ingepland', 'Dag én nacht']) {
+    assert.ok(t.app.innerHTML.includes('</i>' + label + '</span>'), label);
+    assert.ok(!legenda.includes(label), label);
+  }
   const m = t.window.VsvkTeam.model;
   assert.deepEqual([...m.afwTypen('mw')], legenda);
   assert.deepEqual([...m.afwTypen('mat')], ['Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring']);
