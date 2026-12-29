@@ -375,7 +375,7 @@
       const key = x.medewerkerId || (x.inhuurmedewerkerId ? 'ih:' + x.inhuurmedewerkerId : '');
       const st = uur(x.startTijd ?? j.startTijd);
       const mat = matVanDag.filter(m => (x.medewerkerId && m.medewerkerId === x.medewerkerId) || (x.inhuurmedewerkerId && m.inhuurmedewerkerId === x.inhuurmedewerkerId));
-      return { naam: x.medewerker || x.inhuurmedewerker || '', code: arbeidCodeVan(x), tel: data.tel.get(key) || '', start: st, vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
+      return { naam: x.medewerker || x.inhuurmedewerker || '', code: arbeidCodeVan(x), tel: data.tel.get(key) || '', vertrek: st != null ? st - (uur(j.reisHeen) || 0) : null, mat, jij: !!i && x.id === i.id, inhuur: !x.medewerkerId };
     }).filter(p => p.naam).sort((a, b) => (b.jij - a.jij) || a.naam.localeCompare(b.naam, 'nl')) : [];
     /* materieel dat bij niemand in de ploeg hoort (losse verhuur of nog geen bediener) komt als eigen regel in dezelfde tabel */
     const los = matVanDag.filter(m => !ploeg.some(p => p.mat.includes(m)));
@@ -418,7 +418,7 @@
     </div>
     <h4>Instructies voor de ploeg</h4>
     <div class="wbwat">${esc(o.instructies || '') || '&nbsp;'}</div>
-    ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.code ? ` <span class="plcode">${esc(p.code)}</span>` : ''}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.start != null ? tijdD(p.start) : '—'}</b>${p.vertrek != null && p.vertrek !== p.start ? `<br><small>vertrek ${tijdD(p.vertrek)}</small>` : ''}</td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${ploeg.length || los.length ? `<h4>Ploeg op deze klus</h4><table class="ploeg"><thead><tr><th>Naam en telefoon</th><th class="num">Start</th><th>Materieel en ID</th></tr></thead><tbody>${ploeg.map(p => `<tr class="${p.jij ? 'jij' : ''}"><td><b>${esc(p.naam)}</b>${p.code ? ` <span class="plcode">${esc(p.code)}</span>` : ''}${p.jij ? ' <small>(jij)</small>' : p.inhuur ? ' <small>(inhuur)</small>' : ''}<br><span class="tel">${tel(p.tel)}</span></td><td class="num"><b class="wbptijd">${p.vertrek != null ? tijdD(p.vertrek) : '—'}</b></td><td>${matCel(p.mat)}</td></tr>`).join('')}${los.map(x => `<tr class="wblos"><td><b>${window.VsvkBediener.isVerhuur(order, x, data.groepen) ? 'Losse verhuur' : 'Nog geen bediener'}</b></td><td class="num">—</td><td>${matCel([x])}</td></tr>`).join('')}</tbody></table>` : ''}
     <h4>Geplande materialen</h4><table><thead><tr><th>Omschrijving</th><th>Aantal</th><th>Eenheid</th></tr></thead><tbody>${materialen.length ? materialen.map(x => `<tr><td>${esc(x.omschrijving || '')}</td><td>${esc(x.aantal)}</td><td>${esc(x.eenheid || '')}</td></tr>`).join('') : '<tr><td colspan="3" class="wbleeg">Geen materialen gepland</td></tr>'}</tbody></table>
     <h4>Uren</h4>
     <table><thead><tr><th>Datum</th><th>Starttijd</th><th>Reistijd heen</th><th>Pauze</th><th>Reistijd terug</th><th>Eindtijd</th><th>Totaal</th></tr></thead><tbody>

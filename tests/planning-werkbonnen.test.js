@@ -256,9 +256,10 @@ test('werkbon na feedback klant: geen dubbele gegevens, ploeg met telefoon, star
   assert.ok(!html.includes('<h4>Materieel</h4>'), 'geen aparte materieeltabel meer');
   assert.match(html, /<th>Naam en telefoon<\/th><th class="num">Start<\/th><th>Materieel en ID<\/th>/);
   assert.match(html, /<b>Jan de Vries<\/b> <small>\(jij\)<\/small><br><span class="tel"><a href="tel:0612345678">06 1234 5678<\/a><\/span>/);
-  assert.match(html, /<b class="wbptijd">07:00<\/b><br><small>vertrek 06:30<\/small>/);
+  assert.match(html, /<td class="num"><b class="wbptijd">06:30<\/b><\/td>/, 'start in de ploeg = vertrek VSVK, zonder aparte vertrekregel');
+  assert.ok(!html.includes('<small>vertrek'));
   assert.match(html, /Minigraver 3t <span class="matid">MG-12 · VK-123-B<\/span>/);
-  assert.match(html, /<b>Abdi M\.<\/b> <small>\(inhuur\)<\/small>[\s\S]*<b class="wbptijd">08:00<\/b>[\s\S]*<div class="wbmat">Aanhanger<\/div>/, 'ID gelijk aan de naam niet herhalen');
+  assert.match(html, /<b>Abdi M\.<\/b> <small>\(inhuur\)<\/small>[\s\S]*<b class="wbptijd">07:30<\/b>[\s\S]*<div class="wbmat">Aanhanger<\/div>/, 'ID gelijk aan de naam niet herhalen');
   assert.match(html, /<tr class="wblos"><td><b>Nog geen bediener<\/b><\/td><td class="num">—<\/td><td><div class="wbmat">Hoogwerker <span class="matid">HW-01<\/span>/);
   m.data.tel = new Map();
 });
