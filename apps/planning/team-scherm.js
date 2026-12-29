@@ -148,19 +148,52 @@
     const sc = el.querySelector('.tgrid'); if (sc && keep) sc.parentElement.scrollLeft = keep;
   }
 
-  /* zoeken op medewerker: elk getypt woord moet in de naam staan; hoofdletters en accenten tellen niet mee */
+  /*
+   * Algemeen zoeken in medewerkers en materieel. Elk getypt woord moet ergens in de gegevens van de rij staan;
+   * hoofdletters en accenten tellen niet mee. Eerst op eigen kenmerken (naam, functie, contract, vestiging, certificaten;
+   * bij materieel kenteken, ID, omschrijving, categorie, serienummer, merk). Levert dat niets op, dan ook op wat er in de
+   * getoonde weken staat (reden, klant, werkopdracht). Zo geeft een naam geen extra rijen door een klant die erop lijkt.
+   */
   const plat = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const kaal = t => t.replace(/[^a-z0-9]/g, '');
   const zoekWoorden = () => plat(ui.q).split(/\s+/).filter(Boolean);
   const zoekActief = () => zoekWoorden().length > 0;
-  function naamPast(naam) { const n = plat(naam); return zoekWoorden().every(w => n.includes(w)); }
-  const geenTreffer = () => `Geen medewerker gevonden voor “${esc(ui.q.trim())}”.`;
+  /* codes met een cijfer (kenteken, ID, serienummer) passen ook zonder of met andere streepjes, punten en spaties */
+  function woordenPassen(woorden, velden) {
+    const plats = velden.map(plat), kalen = plats.map(kaal);
+    return woorden.every(w => plats.some(v => v.includes(w)) || (/\d/.test(w) && kaal(w).length > 1 && kalen.some(v => v.includes(kaal(w)))));
+  }
+  function zoekRijen() {
+    const rijen = new Map();
+    const bij = (soort, id, eigen, planning) => {
+      const key = soort + ':' + id, rij = rijen.get(key) || { eigen: [soort === 'mat' ? 'Materieel' : 'Medewerker'], planning: [] };
+      rij.eigen.push(...eigen.filter(Boolean)); rij.planning.push(...(planning || [])); rijen.set(key, rij);
+    };
+    for (const soort of ['mw', 'mat']) for (const r of resources(soort))
+      bij(soort, r.id, [r.naam, r.sub, CONTRACT_LABEL[r.contract], ...(r.zoek || [])],
+        Object.values(r.cellen || {}).flatMap(c => [c.afwezigheid?.type, ...(c.tooltip || [])]).filter(Boolean));
+    for (const m of model.certs?.rijen || []) bij('mw', m.id, [m.naam, ...Object.keys(m.cellen || {}).filter(s => m.cellen[s]?.heeft)]);
+    for (const t of model.certs?.keuringen || []) bij('mat', t.id, [t.code, t.naam, t.type, ...(t.zoek || [])]);
+    return rijen;
+  }
+  let zoekCache = {};
+  function treffers() {
+    if (zoekCache.q === ui.q && zoekCache.roster === model.roster && zoekCache.certs === model.certs) return zoekCache.keys;
+    const woorden = zoekWoorden(), rijen = [...zoekRijen()];
+    let raak = rijen.filter(([, r]) => woordenPassen(woorden, r.eigen));
+    if (!raak.length) raak = rijen.filter(([, r]) => woordenPassen(woorden, [...r.eigen, ...r.planning]));
+    zoekCache = { q: ui.q, roster: model.roster, certs: model.certs, keys: new Set(raak.map(([key]) => key)) };
+    return zoekCache.keys;
+  }
+  const past = (soort, id) => !zoekActief() || treffers().has(soort + ':' + id);
+  const geenTreffer = () => `Niets gevonden voor “${esc(ui.q.trim())}”.`;
   function zoekHTML() {
-    return `<span style="position:relative;display:block;width:100%"><input type="text" id="team_zoek" data-teamzoek value="${esc(ui.q)}" placeholder="Zoek medewerker…" aria-label="Zoek medewerker" autocomplete="off" style="height:28px;padding:3px 26px 3px 7px;font:400 13px var(--f-body);text-transform:none;letter-spacing:0">${ui.q ? '<button type="button" data-act="zoekwis" aria-label="Zoeken wissen, toon iedereen" style="position:absolute;right:0;top:0;width:26px;height:28px;border:0;background:none;color:var(--muted);font-size:14px;cursor:pointer">✕</button>' : ''}</span>`;
+    return `<span style="position:relative;display:block;width:100%"><input type="text" id="team_zoek" data-teamzoek value="${esc(ui.q)}" placeholder="Zoeken…" aria-label="Zoek medewerker of materieel" title="Zoek op naam, functie, vestiging of certificaat, en bij materieel op kenteken, ID, omschrijving of categorie" autocomplete="off" style="height:28px;padding:3px 26px 3px 7px;font:400 13px var(--f-body);text-transform:none;letter-spacing:0">${ui.q ? '<button type="button" data-act="zoekwis" aria-label="Zoeken wissen, toon iedereen" style="position:absolute;right:0;top:0;width:26px;height:28px;border:0;background:none;color:var(--muted);font-size:14px;cursor:pointer">✕</button>' : ''}</span>`;
   }
 
   function teamHTML() {
     const sg = model.signals || {};
-    const cV = sg.certVerlopen || 0, cB = sg.certBinnenkort || 0, ziek = sg.ziek || 0, bots = (sg.botsingen || []).filter(g => !zoekActief() || (g.soort !== 'mat' && naamPast(g.wie)));
+    const cV = sg.certVerlopen || 0, cB = sg.certBinnenkort || 0, ziek = sg.ziek || 0, bots = (sg.botsingen || []).filter(g => g.soort === 'mat' ? past('mat', g.materieelId) : past('mw', g.medewerkerId));
     const tiles = `<div class="tiles">
     ${can.afw ? `<button class="tile" data-act="teamview" data-v="afw"><small>Nu afwezig</small><b>${sg.nuAfwezig || 0}</b></button>
     ${can.reden ? `<button class="tile ${ziek ? 'attn' : ''}" data-act="teamview" data-v="afw"><small>Ziek</small><b>${ziek}</b></button>` : ''}
@@ -179,6 +212,7 @@
   function afwGridHTML() {
     const r = model.roster, zoek = zoekActief();
     if (!r) return '<div class="empty">Roostergegevens ontbreken.</div>';
+    const mws = zichtbareMedewerkers(r), mats = (r.materieel || []).filter(t => past('mat', t.id));
     const nu = vandaag(), days = r.dagen.map(d => d.datum);
     const kort = d => parseD(d).getDate() + ' ' + MAAND[parseD(d).getMonth()].slice(0, 3);
     const weeks = [];
@@ -201,14 +235,14 @@
     </div>
     <p class="hint">${uitleg} Een oranje driehoek linksboven = overdag ingepland, een donkere driehoek rechtsonder = 's nachts (meeste uren tussen 18:00 en 06:00, op de dag dat de dienst begint). Een rode rand betekent dat het botst met afwezigheid.</p>
     <div class="scroll"><table class="tgrid" style="width:calc(180px + 36px * ${days.length})"><colgroup><col style="width:180px">${days.map(() => '<col style="width:36px">').join('')}</colgroup><thead><tr><th class="nm" rowspan="2" style="cursor:default;vertical-align:bottom;padding:4px 8px 5px 10px"><span style="display:block;margin-bottom:3px;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Medewerkers</span>${zoekHTML()}</th>${weeks.join('')}</tr><tr>${head}</tr></thead><tbody>
-      ${zichtbareMedewerkers(r).map(m => row('mw', m)).join('') || (zoek ? `<tr><td colspan="${days.length + 1}" class="empty">${geenTreffer()}</td></tr>` : '')}
-      ${!zoek && (r.materieel || []).length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${r.materieel.map(t => row('mat', t)).join('')}` : ''}
+      ${mws.map(m => row('mw', m)).join('') || (zoek && !mats.length ? `<tr><td colspan="${days.length + 1}" class="empty">${geenTreffer()}</td></tr>` : '')}
+      ${mats.length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${mats.map(t => row('mat', t)).join('')}` : ''}
     </tbody></table></div>
     <div class="tlegend">${DN_BLOKJES.map(([icoon, naam]) => `<span>${icoon}${naam}</span>`).join('')}${[...(can.reden ? [] : [['Afwezig', 'k8']]), ...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
   }
 
   /* niet declarabel = niet op het planbord; standaard verborgen in het rooster, maar wie je zoekt vind je altijd */
-  function zichtbareMedewerkers(r) { return (r.medewerkers || []).filter(m => zoekActief() ? naamPast(m.naam) : ui.nietDecl || m.opPlanbord !== false); }
+  function zichtbareMedewerkers(r) { return (r.medewerkers || []).filter(m => zoekActief() ? past('mw', m.id) : ui.nietDecl || m.opPlanbord !== false); }
   const CONTRACT_LABEL = { intern: 'Intern', loondienst: 'Loondienst (inhuur)', zzp: 'ZZP', extern: 'Extern (inhuur)' };
 
   /* hoverkaartje bij een naam in het rooster (geen title-attribuut) */
@@ -252,22 +286,22 @@
   function certViewHTML() {
     const data = model.certs;
     if (!data) return '<div class="empty">Certificaatgegevens ontbreken.</div>';
-    const zoek = zoekActief(), sk = data.skills || [], mats = data.keuringen || [];
-    const items = (data.aandachtspunten || []).filter(it => !zoek || (it.soort === 'mw' && naamPast(it.wie)));
-    const mws = (data.rijen || []).filter(m => !zoek || naamPast(m.naam));
+    const zoek = zoekActief(), sk = data.skills || [], mats = (data.keuringen || []).filter(t => past('mat', t.id));
+    const items = (data.aandachtspunten || []).filter(it => past(it.soort, it.id));
+    const mws = (data.rijen || []).filter(m => past('mw', m.id));
     const dd = dt => { const x = parseD(dt); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + String(x.getFullYear()).slice(2); };
     return `<div style="width:260px;max-width:100%">${zoekHTML()}</div>
   <div class="row" style="justify-content:space-between"><h2>Aandachtspunten</h2><label class="swl">Waarschuwen vanaf <input type="number" class="num" id="set_sig" data-setnum="signaalDagen" min="7" max="365" value="${esc(data.signaalDagen)}" style="width:70px" ${can.certEdit ? '' : 'disabled'}> dagen voor de vervaldatum</label></div>
   ${items.length ? `<div class="scroll"><table class="list"><thead><tr><th>Wie</th><th>Certificaat</th><th>Vervaldatum</th><th>Status</th><th>Gepland na vervaldatum</th><th></th></tr></thead><tbody>
     ${items.map(it => { const n = it.klussenNaVerval || 0; return `<tr><td><b>${esc(it.wie)}</b></td><td>${esc(it.wat)}</td><td class="num">${korteDatum(it.vervaldatum)}</td><td><span class="cd ${esc(it.status)}">${it.status === 'verlopen' ? 'verlopen' : 'verloopt over ' + (it.dagenTot ?? '') + ' dagen'}</span></td><td>${n ? `<span class="chip ws-open">${meervoud(n, 'klus', 'klussen')}</span>` : '—'}</td><td><button class="btn sm" data-kaart="${esc(it.soort)}:${esc(it.id)}">Bijwerken</button></td></tr>`; }).join('')}
   </tbody></table></div>` : zoek ? '<div class="empty">Geen aandachtspunten voor deze zoekopdracht.</div>' : `<div class="empty">Alles is geldig. Er verloopt niets in de komende ${esc(data.signaalDagen)} dagen.</div>`}
-  <h2>Certificaten per medewerker</h2>
+  ${zoek && !mws.length && mats.length ? '' : `<h2>Certificaten per medewerker</h2>
   <p class="hint">Klik op een naam om vervaldata in te vullen. Een verlopen certificaat telt niet mee bij het plannen van een werkopdracht.</p>
   ${mws.length ? `<div class="scroll"><table class="list" style="width:auto"><thead><tr><th>Medewerker</th>${sk.map(s => `<th class="c sk"><span>${esc(s)}</span></th>`).join('')}</tr></thead><tbody>
     ${mws.map(m => `<tr><td><button class="btn ghost" style="padding:2px 0;color:var(--ink);text-transform:none;letter-spacing:0;font-size:13.5px" data-kaart="mw:${esc(m.id)}">${esc(m.naam)}</button></td>${sk.map(s => { const c = (m.cellen || {})[s] || {}; return `<td class="c" style="min-width:64px">${c.heeft ? (c.geldigTot ? `<span class="cd ${esc(c.status)}" title="${esc(s)} geldig tot ${korteDatum(c.geldigTot)}">${dd(c.geldigTot)}</span>` : '<span class="cd geen" title="Geen vervaldatum">✓</span>') : ''}</td>`; }).join('')}</tr>`).join('')}
-  </tbody></table></div>` : `<p class="hint">${zoek ? geenTreffer() : 'Geen actieve medewerkers.'}</p>`}
-  ${zoek ? '' : '<h2>Keuringen materieel</h2>'}
-  ${!zoek && mats.length ? `<div class="scroll"><table class="list"><thead><tr><th>ID</th><th>Omschrijving</th><th>Type</th><th>Keuring tot</th><th>Status</th><th></th></tr></thead><tbody>
+  </tbody></table></div>` : `<p class="hint">${zoek ? geenTreffer() : 'Geen actieve medewerkers.'}</p>`}`}
+  ${zoek && !mats.length ? '' : '<h2>Keuringen materieel</h2>'}
+  ${mats.length ? `<div class="scroll"><table class="list"><thead><tr><th>ID</th><th>Omschrijving</th><th>Type</th><th>Keuring tot</th><th>Status</th><th></th></tr></thead><tbody>
     ${mats.map(t => { const st = keurStatus(t.status); return `<tr><td class="num">${esc(t.code)}</td><td>${esc(t.naam)}</td><td>${esc(t.type || '')}</td><td class="num">${t.keuringTot ? korteDatum(t.keuringTot) : '—'}</td><td><span class="cd ${st}">${CERT_LABEL[st]}</span></td><td><button class="btn sm" data-kaart="mat:${esc(t.id)}">Bijwerken</button></td></tr>`; }).join('')}
   </tbody></table></div>` : ''}`;
   }

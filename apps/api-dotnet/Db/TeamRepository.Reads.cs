@@ -19,7 +19,7 @@ public sealed partial class TeamRepository
 
   private sealed record EquipmentRow(
     Guid Id, string Naam, string? Code, string? Type, string? Vestiging,
-    string? Kenteken, string? Serienummer, string? Specificatie, DateOnly? KeuringTot, long Version);
+    string? Kenteken, string? Serienummer, string? Specificatie, DateOnly? KeuringTot, long Version, string? Zoeknaam);
 
   public async Task<TeamImpactResponse> GetImpactAsync(
     TeamAbsenceRequest request, Guid? branchId, CancellationToken cancellationToken)
@@ -92,10 +92,11 @@ public sealed partial class TeamRepository
       employee.Id, employee.Naam, employee.Contract == "intern" ? employee.Functie
         : string.Join(" · ", new[] { employee.Functie, employee.Contract }.Where(part => !string.IsNullOrWhiteSpace(part))),
       EmployeeSignal(employee.Skills, today, settings.SignaalDagen),
-      "mw", dates, absences, assignments) with { OpPlanbord = employee.OpPlanbord, Contract = employee.Contract }).ToList();
+      "mw", dates, absences, assignments) with
+      { OpPlanbord = employee.OpPlanbord, Contract = employee.Contract, Zoek = SearchTerms(employee.Vestiging) }).ToList();
     var equipmentRows = equipment.Select(item => BuildRosterRow(
       item.Id, item.Naam, item.Type, EquipmentSignal(item.KeuringTot, today, settings.SignaalDagen),
-      "mat", dates, absences, assignments)).ToList();
+      "mat", dates, absences, assignments) with { Zoek = EquipmentSearchTerms(item) }).ToList();
     var dayRows = dates.Select(date => new TeamRosterDayDto(
       date, date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday, date == today,
       ISOWeek.GetWeekOfYear(date.ToDateTime(TimeOnly.MinValue)))).ToList();
@@ -144,7 +145,8 @@ public sealed partial class TeamRepository
       });
     var inspections = equipment.Select(item => new TeamInspectionDto(
       item.Id, item.Code ?? item.Naam, item.Naam, item.Type ?? "Materieel",
-      item.KeuringTot, EquipmentStatus(item.KeuringTot, today, settings.SignaalDagen))).ToList();
+      item.KeuringTot, EquipmentStatus(item.KeuringTot, today, settings.SignaalDagen),
+      EquipmentSearchTerms(item))).ToList();
     var attention = employeeAttention.Concat(equipmentAttention)
       .OrderBy(item => item.Vervaldatum).ThenBy(item => item.Wie).ToList();
     return new(attention, skills, rows, inspections, settings.SignaalDagen, settings.Version);
@@ -322,7 +324,7 @@ public sealed partial class TeamRepository
       var label = MaterieelLabel.Van(item.Kenteken, item.Zoeknaam, item.Omschrijving);
       return new EquipmentRow(item.Id, label.Titel, MaterieelLabel.Code(item.Kenteken, item.Zoeknaam, item.Serienummer),
         string.Join(" · ", new[] { label.Detail, item.Categorie }.Where(part => !string.IsNullOrWhiteSpace(part))) is { Length: > 0 } sub ? sub : null,
-        item.Vestiging, item.Kenteken, item.Serienummer, item.Merk, item.KeuringGeldigTot, item.Version);
+        item.Vestiging, item.Kenteken, item.Serienummer, item.Merk, item.KeuringGeldigTot, item.Version, item.Zoeknaam);
     }).ToList();
   }
 
@@ -404,6 +406,13 @@ public sealed partial class TeamRepository
         item.Start.HasValue && item.Eind.HasValue ? FormatTime(item.Start.Value, item.Eind.Value) : "—",
         item.Klant, item.WerkopdrachtNummer, item.Omschrijving))
       .DistinctBy(item => item.Id).Take(8).ToList();
+
+  private static List<string> SearchTerms(params string?[] values) =>
+    values.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim())
+      .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+  private static List<string> EquipmentSearchTerms(EquipmentRow item) =>
+    SearchTerms(item.Kenteken, item.Zoeknaam, item.Serienummer, item.Specificatie, item.Vestiging);
 
   private static TeamRosterRowDto BuildRosterRow(
     Guid id, string name, string? sub, TeamRosterSignalDto? signal, string kind,

@@ -24,7 +24,7 @@ function setup(permissions) {
   const datums = Array.from({ length: 28 }, (_, i) => { const d = new Date(2026, 10, 23 + i); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
   const data = {
     signalen: { nuAfwezig: 1, ziek: 1, botstMetPlanning: 1, certVerlopen: 1, certBinnenkort: 2, signaalDagen: 60,
-      botsingen: [{ afwezigheidId: 'a1', wie: 'Jan', soort: 'mw', type: 'Verlof', kleur: 'afw-verlof', periode: '23-11-2026', klussen: [{ id: 'k1', datum: '2026-11-23', klant: 'Gemeente' }] }] },
+      botsingen: [{ afwezigheidId: 'a1', medewerkerId: 'm1', wie: 'Jan', soort: 'mw', type: 'Verlof', kleur: 'afw-verlof', periode: '23-11-2026', klussen: [{ id: 'k1', datum: '2026-11-23', klant: 'Gemeente' }] }] },
     rooster: {
       dagen: datums.map((datum, i) => ({ datum, weekend: i % 7 > 4, vandaag: false, week: 48 + Math.floor(i / 7) })),
       medewerkers: [{ id: 'm1', naam: 'Jan', sub: 'Grondwerker', signaal: { st: 'verlopen', tekst: 'VCA verlopen' },
@@ -177,7 +177,7 @@ test('hoverkaartje toont materieel en contract zonder title-attribuut', async ()
   assert.doesNotMatch(t.app.innerHTML, /data-kaart="mat:x1"[^>]*title=/);
 });
 
-test('zoeken op medewerker toont in rooster en certificaten alleen wie past', async () => {
+test('zoeken toont in rooster en certificaten alleen wie past', async () => {
   const t = setup(alles); await t.open();
   const typ = q => t.handlers.input({ target: { dataset: { teamzoek: '' }, value: q } });
   assert.match(t.app.innerHTML, /<thead><tr><th class="nm" rowspan="2"[^>]*>.*?id="team_zoek"/); // linksboven in de matrix
@@ -192,7 +192,7 @@ test('zoeken op medewerker toont in rooster en certificaten alleen wie past', as
   assert.doesNotMatch(t.app.innerHTML, /data-kaart="mw:m1"|<h2>Botst met de planning/);
 
   typ('<b>');
-  assert.match(t.app.innerHTML, /Geen medewerker gevonden voor “&lt;b&gt;”/);
+  assert.match(t.app.innerHTML, /Niets gevonden voor “&lt;b&gt;”/);
 
   typ('jan');
   t.window.VsvkTeam.model.ui.view = 'cert';
@@ -206,6 +206,35 @@ test('zoeken op medewerker toont in rooster en certificaten alleen wie past', as
   typ('');
   assert.match(t.app.innerHTML, /data-kaart="mw:m1"/);
   assert.match(t.app.innerHTML, /data-kaart="mat:x1"/);
+});
+
+test('algemeen zoeken vindt materieel op categorie, kenteken, ID en overige kenmerken', async () => {
+  const t = setup(alles); await t.open();
+  const m = t.window.VsvkTeam.model, r = m.model.roster;
+  r.medewerkers[0].zoek = ['Heerlen'];
+  r.medewerkers[0].cellen['2026-11-24'] = { afwezigheid: null, dag: true, tooltip: ['07:00–16:00 · WO-1234 · Kraanverhuur Limburg'] };
+  r.materieel.push({ id: 'x2', naam: '12-BGT-3', sub: 'BW-07 · Bakwagen met autolaadkraan · Vrachtwagens', zoek: ['12-BGT-3', 'BW-07', 'SN998877', 'Volvo', 'Roermond'], cellen: {} });
+  const zoek = q => {
+    t.handlers.input({ target: { dataset: { teamzoek: '' }, value: q } });
+    return [...t.app.innerHTML.matchAll(/<th class="nm" scope="row" data-kaart="([^"]+)"/g)].map(x => x[1]).join(' ');
+  };
+  for (const q of ['vrachtwagens', '12-BGT-3', '12bgt3', '12 bgt 3', 'bw-07', 'BW07', 'sn998877', 'volvo roermond', 'autolaadkraan']) assert.equal(zoek(q), 'mat:x2', q);
+  assert.equal(zoek('kranen'), 'mat:x1');
+  assert.match(t.app.innerHTML, /<tr class="sect">/);
+  assert.doesNotMatch(t.app.innerHTML, /Niets gevonden/);
+  assert.equal(zoek('materieel'), 'mat:x1 mat:x2');
+  assert.equal(zoek('grondwerker heerlen'), 'mw:m1');
+  assert.equal(zoek('vca'), 'mw:m1');
+  assert.equal(zoek('kraan'), 'mat:x1 mat:x2'); // niet de medewerker die bij klant Kraanverhuur staat
+  assert.equal(zoek('kraanverhuur'), 'mw:m1');  // geen eigen kenmerk: dan klant, werkopdracht en reden
+  assert.equal(zoek('wo-1234'), 'mw:m1');
+  assert.equal(zoek('verlof'), 'mw:m1');
+
+  zoek('k01'); m.ui.view = 'cert';
+  const html = m.teamHTML();
+  assert.match(html, /Keuringen materieel.*data-kaart="mat:x1">Bijwerken/s);
+  assert.doesNotMatch(html, /data-kaart="mw:m1"|Certificaten per medewerker/);
+  m.ui.view = 'afw';
 });
 
 /* planner: zzp en extern melden, eigen personeel alleen zien zonder reden */

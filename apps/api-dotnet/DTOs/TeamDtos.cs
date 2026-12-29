@@ -33,10 +33,12 @@ public sealed record TeamRosterAbsenceCellDto(Guid Id, string Type, string Kort,
 public sealed record TeamRosterCellDto(
   TeamRosterAbsenceCellDto? Afwezigheid, bool Dag, bool Nacht, bool Botsing, List<string> Tooltip);
 public sealed record TeamRosterSignalDto(string St, string Tekst);
-/// <summary>Rij in het rooster. Contract: intern (user_information), loondienst, zzp of extern (inhuurmedewerkers); OpPlanbord false = niet declarabel.</summary>
+/// <summary>Rij in het rooster. Contract: intern (user_information), loondienst, zzp of extern (inhuurmedewerkers); OpPlanbord false = niet declarabel.
+/// Zoek: kenmerken die niet in het rooster staan maar wel doorzoekbaar zijn (vestiging, bij materieel ook ID, serienummer en merk).</summary>
 public sealed record TeamRosterRowDto(
   Guid Id, string Naam, string? Sub, TeamRosterSignalDto? Signaal,
-  Dictionary<string, TeamRosterCellDto> Cellen, bool OpPlanbord = true, string? Contract = null);
+  Dictionary<string, TeamRosterCellDto> Cellen, bool OpPlanbord = true, string? Contract = null,
+  List<string>? Zoek = null);
 public sealed record TeamRosterDto(
   List<TeamRosterDayDto> Dagen, List<TeamRosterRowDto> Medewerkers, List<TeamRosterRowDto> Materieel);
 
@@ -47,7 +49,8 @@ public sealed record TeamCertificateAttentionDto(
   string Soort, Guid Id, string Wie, string Wat, DateOnly? Vervaldatum,
   string Status, int? DagenTot, int KlussenNaVerval);
 public sealed record TeamInspectionDto(
-  Guid Id, string Code, string Naam, string Type, DateOnly? KeuringTot, string Status);
+  Guid Id, string Code, string Naam, string Type, DateOnly? KeuringTot, string Status,
+  List<string>? Zoek = null);
 public sealed record TeamCertificatesDto(
   List<TeamCertificateAttentionDto> Aandachtspunten,
   List<string> Skills, List<TeamCertificateRowDto> Rijen, List<TeamInspectionDto> Keuringen,
