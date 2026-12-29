@@ -83,6 +83,13 @@ public static class VsvkRoles
       : user.IsInRole(Directie));
 
   /// <summary>
+  /// Artikelcatalogus (Lijsten › Materiaal) wijzigen: directie, of Bewerken op de lijst. Wie mag wijzigen ziet ook
+  /// inactief materiaal, anders is het na uitzetten niet meer aan te zetten.
+  /// </summary>
+  public static bool CanManageArticles(ClaimsPrincipal user) =>
+    user.IsInRole(Directie) || (PlanningRechten.IsGeladen(user) && HasPlanningRecht(user, "l.artikelen", PlanningNiveau.Bewerk));
+
+  /// <summary>
   /// Records in de planningslijsten toevoegen of wijzigen: Bewerken op het lijstonderdeel. Zonder geladen matrix
   /// (alleen hosts zonder de rechtentransformatie) geldt de oude ontwikkelregel.
   /// </summary>

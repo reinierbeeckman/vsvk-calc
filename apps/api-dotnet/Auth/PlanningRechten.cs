@@ -60,7 +60,7 @@ public static class PlanningRechten
     new("lijsten", "Lijsten",
     [
       new("l.medewerkers", "Medewerkers"), new("l.klanten", "Klanten"), new("l.materieel", "Materieel"),
-      new("l.artikelen", "Artikelen"), new("l.ordernummers", "Ordernummers"), new("l.tarieven", "Arbeid"),
+      new("l.artikelen", "Materiaal"), new("l.ordernummers", "Ordernummers"), new("l.tarieven", "Arbeid"),
       new("l.leveranciers", "Leveranciers"), new("l.materieeltarieven", "Materieeltarieven"), new("l.instellingen", "Instellingen")
     ])
   ];

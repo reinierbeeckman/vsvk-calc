@@ -106,6 +106,18 @@ public sealed class PlanningRechtenTests
     Assert.True(VsvkRoles.HasOrganizationWideAccess(user)); // vestigingsbereik blijft op de oude rol
   }
 
+  [Theory]
+  [InlineData(PlanningNiveau.Bewerk, true)]
+  [InlineData(PlanningNiveau.Bekijk, false)]
+  public void MateriaalWijzigenVolgtHetRechtOpDeLijst(PlanningNiveau niveau, bool verwacht)
+  {
+    var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, VsvkRoles.Default)], "test");
+    var user = new ClaimsPrincipal(identity);
+    Assert.False(VsvkRoles.CanManageArticles(user)); // zonder geladen matrix alleen directie
+    PlanningRechten.VoegClaimsToe(identity, new(["Test"], false, new Dictionary<string, PlanningNiveau> { ["l.artikelen"] = niveau }));
+    Assert.Equal(verwacht, VsvkRoles.CanManageArticles(user));
+  }
+
   [Fact]
   public void ZonderMatrixGeenRechten()
   {

@@ -3,7 +3,7 @@
       medewerkers: { title: 'Medewerkers', singular: 'Medewerker', description: 'Contactgegevens en vaardigheden. Open een medewerker voor certificaten en vervaldata. Zet iemand uit om hem of haar van het planbord te halen.', path: '/api/planning/medewerkers', columns: [['Actief','actief'],['Declarabel','declarabel'],['Personeelsnr','personeelsnummer'],['Naam','naam'],['Soort','soort'],['Functie','functie'],['Telefoon','telefoon'],['E-mail','email'],['Vestiging','vestiging'],['Vaardigheden','skills']] },
       klanten: { title: 'Klanten', singular: 'Klant', description: 'Klantgegevens en contactpersonen. Open een klant voor de volledige beschikbare gegevens.', path: '/api/planning/klanten', columns: [['Actief','actief'],['Debiteurnr','debiteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats'],['Standaard besteller','standaardBesteller']] },
       materieel: { title: 'Materieel', singular: 'Materieel', description: 'Machines, voertuigen en gereedschap. Deel elke machine in een categorie in; de planning vraagt materieel per categorie. Zet een machine uit om hem van het planbord te halen.', path: '/api/planning/materieel', columns: [['Actief','actief'],['Omschrijving','omschrijving'],['Categorie','materieelcategorie'],['Groep','materieelgroep'],['Vestiging','standplaats'],['Kenteken','kenteken'],['Merk','merk'],['Zoeknaam','zoeknaam'],['Serienummer','serienummer']] },
-      artikelen: { title: 'Artikelen', singular: 'Artikel', description: 'Materialen uit de bestaande artikelcatalogus.', path: '/api/articles', columns: [['Actief','actief'],['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief']] },
+      artikelen: { title: 'Materiaal', singular: 'Materiaal', description: 'Materialen uit de gedeelde catalogus met Calculatie. Zet materiaal uit om het niet meer te kunnen kiezen in een werkopdracht.', path: '/api/articles', columns: [['Actief','actief'],['Omschrijving','naam'],['Categorie','categorie'],['Eenheid','eenheid'],['Prijs','tarief']] },
       tarieven: { title: 'Arbeid', singular: 'Arbeidstarief', description: 'Actuele standaardtarieven voor arbeid per functie. Klantspecifieke afwijkingen beheer je in het klantvenster.', path: '/api/planning/tarieven', columns: [['Actief','actief'],['Functie','functie'],['Code','code'],['Prijs','prijs'],['Eenheid','eenheid'],['Geldig vanaf','geldigVanaf']] },
       leveranciers: { title: 'Leveranciers', singular: 'Leverancier', description: 'Leveranciersgegevens uit de bestaande leverancierstabel.', path: '/api/planning/leveranciers', columns: [['Actief','actief'],['Crediteurnr','crediteurnummer'],['Bedrijfsnaam','bedrijfsnaam'],['Telefoon','telefoon'],['Plaats','plaats']] },
       materieeltarieven: { title: 'Materieeltarieven', singular: 'Tariefafspraak', description: 'Tariefafspraken voor materieel, vastgelegd per categorie (bijv. Bakwagen per uur of per kilometer). Op de materieelkaart koppel je ze aan een stuk en kies je de standaard die Verkoop gebruikt.', path: '/api/planning/materieel-tarieven', columns: [['Actief','actief'],['Categorie','categorie'],['Omschrijving','omschrijving'],['Eenheid','eenheid'],['Prijs','prijs'],['Code','code'],['Stukken','aantalStukken']] },
@@ -41,11 +41,13 @@
     /* Lijsten: toevoegen en wijzigen mag met Bewerken op Lijsten › <lijst>; met Bekijken alleen lezen. */
     const lijstBewerken = list => magBewerken('l.' + list);
     let canUpdateEmployeeStatus = false;
+    let canUpdateMateriaal = false;
     let rechtenGeladen = null;
     mijnRechten.then(rechten => {
       rechtenGeladen = rechten;
       if (!rechten) planningPermissionsFailed = true;
       canUpdateEmployeeStatus = recht(rechten, 'l.medewerkers') === 'bewerk';
+      canUpdateMateriaal = recht(rechten, 'l.artikelen') === 'bewerk';
       render();
     });
     const workOrderPermissions = magBewerken('wk.wo');
@@ -488,6 +490,7 @@
             continue;
           }
           if (current === 'medewerkers' && field === 'declarabel') { declarabelCell(row, item); continue; }
+          if (current === 'artikelen' && field === 'actief' && canUpdateMateriaal) { materiaalActiefCell(row, item); continue; }
           if (field === 'soort') { const c = row.insertCell(); const chip = document.createElement('span'); chip.className = 'chip ct-' + (item.contract || 'intern'); chip.textContent = item.soort || ''; c.append(chip); continue; }
           if (typeof item[field] === 'boolean') { row.insertCell().append(switchControl(item[field], label + ' ' + (item.bedrijfsnaam || item.naam || definition.singular), true)); continue; }
           if (field === 'skills') {
@@ -545,6 +548,33 @@
           declarabelBezig.delete(item.id); render();
         });
       }
+      container.append(toggle);
+    }
+    /* Materiaal aan- of uitzetten vanuit de lijst. De API kent alleen een volledige wijziging, dus de overige velden gaan
+       ongewijzigd mee; If-Match bewaakt dat die nog actueel zijn. Bij een conflict: nieuwste gegevens tonen, zelf opnieuw kiezen. */
+    const materiaalBezig = new Set();
+    function materiaalActiefCell(row, item) {
+      const container = row.insertCell(); container.className = 'status-cell';
+      const toggle = switchControl(item.actief, 'Actief ' + (item.naam || 'materiaal'));
+      toggle.disabled = materiaalBezig.has(item.id);
+      toggle.addEventListener('click', async () => {
+        if (materiaalBezig.has(item.id)) return;
+        const url = '/api/articles/' + encodeURIComponent(item.id), volgende = !item.actief, sequence = loadNumber;
+        const meld = tekst => { if (sequence === loadNumber) message.textContent = tekst; };
+        materiaalBezig.add(item.id); meld(''); render();
+        const finishLoading = window.VsvkLoading.begin();
+        try {
+          Object.assign(item, await request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': item.eTag },
+            body: JSON.stringify({ naam: item.naam, categorieId: item.categorieId, eenheidId: item.eenheidId, tariefSoort: item.tariefSoort, tarief: item.tarief, actief: volgende }) }));
+        } catch (error) {
+          if (error.status === 412) {
+            try {
+              Object.assign(item, await request(url));
+              meld(item.naam + ' is net door iemand anders gewijzigd en staat nu op ' + (item.actief ? 'actief' : 'inactief') + '. Je keuze (' + (volgende ? 'actief' : 'inactief') + ') is niet opgeslagen; pas die zo nodig opnieuw toe.');
+            } catch { meld(item.naam + ' is net door iemand anders gewijzigd. Je keuze is niet opgeslagen; ververs de lijst en probeer het opnieuw.'); }
+          } else meld('Actief opslaan mislukt voor ' + item.naam + ': ' + error.message);
+        } finally { materiaalBezig.delete(item.id); finishLoading(); render(); }
+      });
       container.append(toggle);
     }
     function statusCell(row, item) {
@@ -1064,7 +1094,7 @@
       if (list === 'artikelen' && await lijstBewerken('artikelen')) {
         if (sequence !== detailNumber) return;
         detail.showModal();
-        content.textContent = 'Artikelgegevens laden…';
+        content.textContent = 'Materiaalgegevens laden…';
         const finishLoading = window.VsvkLoading.begin();
         stopDetailLoading = finishLoading;
         try {
@@ -1072,10 +1102,10 @@
             request('/api/articles/' + encodeURIComponent(item.id)), request('/api/article-categories'), request('/api/article-units')
           ]);
           if (sequence !== detailNumber || !detail.open) return;
-          document.querySelector('#detail-subtitle').textContent = 'Artikelgegevens wijzigen';
+          document.querySelector('#detail-subtitle').textContent = 'Materiaalgegevens wijzigen';
           renderArticleDetail(content, article, categories, units, sequence, item);
         } catch (error) {
-          if (sequence === detailNumber && detail.open) content.textContent = 'Artikelgegevens ophalen mislukt: ' + error.message;
+          if (sequence === detailNumber && detail.open) content.textContent = 'Materiaalgegevens ophalen mislukt: ' + error.message;
         } finally { finishLoading(); }
         return;
       }
@@ -1242,10 +1272,10 @@
           const saved = await request(item ? '/api/articles/' + encodeURIComponent(article.id) : '/api/articles', { method: item ? 'PUT' : 'POST', headers, body: JSON.stringify(data) });
           if (sequence !== detailNumber || !detail.open) return;
           if (!item) { detailDraft = null; detail.close(); if (current === 'artikelen') load('artikelen'); return; }
-          state.baseline = saved; Object.assign(item, saved); status.textContent = 'Artikel opgeslagen.'; render();
+          state.baseline = saved; Object.assign(item, saved); status.textContent = 'Materiaal opgeslagen.'; render();
         } catch (error) {
           if (sequence !== detailNumber || !detail.open) return;
-          if (error.status === 412) { state.conflict = { unavailable: true }; status.textContent = 'Het artikel is door iemand anders gewijzigd.'; await showConflict(); }
+          if (error.status === 412) { state.conflict = { unavailable: true }; status.textContent = 'Het materiaal is door iemand anders gewijzigd.'; await showConflict(); }
           else status.textContent = 'Opslaan mislukt: ' + error.message;
         } finally { state.saving = false; finishLoading(); if (sequence === detailNumber && detail.open) updateState(); }
       };

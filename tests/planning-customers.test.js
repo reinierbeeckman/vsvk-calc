@@ -677,3 +677,39 @@ test('materieeltarieven: lijst onder Lijsten met actief, categorie, prijs en aan
   assert.equal(JSON.parse(saved.body).prijs, 21.5);
   assert.equal(JSON.parse(saved.body).categorieId, 'c1');
 });
+
+test('materiaal is vanuit de lijst aan en uit te zetten met versiecontrole', async () => {
+  const artikel = { id: 'a1', naam: 'Zand', categorieId: 'c1', categorie: 'Materiaal', eenheidId: 'e1', eenheid: 'm3', tariefSoort: 'zie_prijs', tarief: null, actief: true, eTag: '"1"' };
+  const puts = []; let antwoord = () => ({ ...artikel, actief: false, eTag: '"2"' });
+  const view = setup(async () => ({}), {
+    '/bff/user': { permissions: { canEditPlanningRecords: true } },
+    '/api/articles': [{ ...artikel }],
+    '/api/articles/a1': options => { if (options?.method === 'PUT') { puts.push(options); return antwoord(); } return { ...artikel, naam: 'Zand grof', actief: false, eTag: '"3"' }; }
+  });
+  const schakelaar = () => descendants(view.elements.body).find(element => element.attributes.role === 'switch');
+  await flush();
+  view.lists.find(element => element.dataset.list === 'artikelen').click();
+  await flush();
+  assert.equal(view.elements.title.textContent, 'Materiaal');
+  assert.notEqual(schakelaar().attributes['aria-readonly'], 'true');
+  schakelaar().click();
+  await flush();
+  assert.equal(puts[0].headers['If-Match'], '"1"');
+  assert.deepEqual(JSON.parse(puts[0].body), { naam: 'Zand', categorieId: 'c1', eenheidId: 'e1', tariefSoort: 'zie_prijs', tarief: null, actief: false });
+  assert.equal(schakelaar().attributes['aria-checked'], 'false', 'blijft in de lijst staan');
+
+  antwoord = () => ({ status: 412 });
+  schakelaar().click();
+  await flush();
+  assert.equal(puts.length, 2, 'geen automatische herhaling');
+  assert.equal(puts[1].headers['If-Match'], '"2"');
+  assert.equal(schakelaar().attributes['aria-checked'], 'false');
+  assert.match(view.elements.message.textContent, /Zand grof is net door iemand anders gewijzigd/);
+
+  antwoord = () => ({ status: 500 });
+  schakelaar().click();
+  await flush();
+  assert.equal(puts[2].headers['If-Match'], '"3"');
+  assert.equal(schakelaar().attributes['aria-checked'], 'false');
+  assert.match(view.elements.message.textContent, /Actief opslaan mislukt/);
+});
