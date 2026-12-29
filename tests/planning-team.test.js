@@ -24,11 +24,11 @@ function setup(permissions) {
   const datums = Array.from({ length: 28 }, (_, i) => { const d = new Date(2026, 10, 23 + i); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
   const data = {
     signalen: { nuAfwezig: 1, ziek: 1, botstMetPlanning: 1, certVerlopen: 1, certBinnenkort: 2, signaalDagen: 60,
-      botsingen: [{ afwezigheidId: 'a1', wie: 'Jan', soort: 'mw', type: 'Verlof', kleur: 'k2', periode: '23-11-2026', klussen: [{ id: 'k1', datum: '2026-11-23', klant: 'Gemeente' }] }] },
+      botsingen: [{ afwezigheidId: 'a1', wie: 'Jan', soort: 'mw', type: 'Verlof', kleur: 'afw-verlof', periode: '23-11-2026', klussen: [{ id: 'k1', datum: '2026-11-23', klant: 'Gemeente' }] }] },
     rooster: {
       dagen: datums.map((datum, i) => ({ datum, weekend: i % 7 > 4, vandaag: false, week: 48 + Math.floor(i / 7) })),
       medewerkers: [{ id: 'm1', naam: 'Jan', sub: 'Grondwerker', signaal: { st: 'verlopen', tekst: 'VCA verlopen' },
-        cellen: { '2026-11-23': { afwezigheid: { id: 'a1', type: 'Verlof', kort: 'V', kleur: 'k2', deel: false }, dag: true, nacht: false, botsing: true, tooltip: ['Verlof'] } } },
+        cellen: { '2026-11-23': { afwezigheid: { id: 'a1', type: 'Verlof', kort: 'V', kleur: 'afw-verlof', deel: false }, dag: true, nacht: false, botsing: true, tooltip: ['Verlof'] } } },
         { id: 'z1', naam: 'Piet Zzp', sub: 'Machinist · zzp', contract: 'zzp', opPlanbord: false, signaal: null, cellen: {} }],
       materieel: [{ id: 'x1', naam: 'K01 · Kraanwagen', sub: 'Kranen', signaal: null, cellen: { '2026-11-24': { afwezigheid: null, dag: false, nacht: true, botsing: false, tooltip: [] } } }]
     },
@@ -61,7 +61,7 @@ test('team toont tegels, botsingen en het raster zoals in het prototype', async 
   assert.match(html, /role="tab" data-act="teamview" data-v="afw" aria-selected="true"/);
   assert.equal(count(html, /<td class="tc /g), 56);
   assert.match(html, /class="tc[^"]*clash" data-cell="mw\|m1\|2026-11-23" data-afw="a1"/);
-  assert.match(html, /<span class="ab " style="--kc:var\(--k2\)">V<\/span><i class="dn dag"><\/i>/);
+  assert.match(html, /<span class="ab " style="--kc:var\(--afw-verlof\)">V<\/span><i class="dn dag"><\/i>/);
   assert.match(html, /data-cell="mat\|x1\|2026-11-24"[^>]*><i class="dn nacht"><\/i>/);
   assert.match(html, /<i class="sig verlopen" title="VCA verlopen"><\/i>Jan/);
   assert.match(html, /<tr class="sect"><th colspan="29">Materieel<\/th><\/tr>/);
@@ -125,6 +125,21 @@ test('keuringsstatussen en perioden volgen het prototype', () => {
   assert.equal(m.afwPeriode({ van: '2026-12-01', tot: '2026-12-01', heleDag: false, startUur: 8, eindUur: 12.5 }), '01-12-2026 · 08:00–12:30');
   assert.equal(m.afwKleur('Ziek'), 'danger');
   assert.equal(m.afwKleur('Onbekend'), 'k8');
+});
+
+test('verlof, bijzonder verlof en onderhoud hebben een eigen kleur, los van dag en nacht', () => {
+  const m = setup(alles).window.VsvkTeam.model;
+  assert.equal(new Set(['Verlof', 'Bijzonder verlof', 'Onderhoud', 'Ziek', 'Cursus', 'Vrije dag / ATV'].map(m.afwKleur)).size, 6);
+  const lees = naam => fs.readFileSync(path.join(__dirname, '../apps', naam), 'utf8');
+  const team = lees('planning/team-scherm.css'), bord = lees('planning/planbord-scherm.css');
+  const planbord = lees('planning/planbord-scherm.js'), api = lees('api-dotnet/Db/TeamRepository.Reads.cs');
+  for (const type of ['Verlof', 'Bijzonder verlof', 'Onderhoud', 'Verhuurd']) {
+    const kleur = m.afwKleur(type), waarde = new RegExp('--' + kleur + ':(#[0-9a-f]{6})');
+    assert.match(team, waarde);
+    assert.equal(bord.match(waarde)[1], team.match(waarde)[1]);
+    assert.ok(planbord.includes(`'${type}': '${kleur}'`), type);
+    assert.match(api, new RegExp(`"${type}"[^,]*=> "${kleur}"`));
+  }
 });
 
 test('niet declarabele medewerkers zijn standaard verborgen en komen terug met de schakelaar', async () => {

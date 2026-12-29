@@ -255,3 +255,8 @@
 #team-scherm .mcontact svg.acc{stroke:var(--signal)}
 #team-scherm .mcontact-noot{margin:-4px 0 0}
 @media (max-width:640px){#team-scherm .mkop{flex-wrap:wrap}#team-scherm .mcontact{grid-template-columns:1fr}}
+
+/* Afwezigheid: eigen kleuren, los van dag (oker) en nacht/gepland (blauw). Zelfde waarden in team-scherm.css en planbord-scherm.css. */
+#team-scherm{--afw-verlof:#2b842b; --afw-bijzonder:#c4268f; --afw-onderhoud:#7a4412}
+@media (prefers-color-scheme:dark){#team-scherm:not([data-theme="light"]){--afw-onderhoud:#8f3f1a}}
+#team-scherm[data-theme="dark"]{--afw-onderhoud:#8f3f1a}

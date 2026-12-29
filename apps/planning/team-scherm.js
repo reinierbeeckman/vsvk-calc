@@ -18,8 +18,8 @@
 
   const DAG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
   const MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
-  const AFW_MW = [['Verlof', 'k2'], ['Ziek', 'danger'], ['Cursus', 'k4'], ['Bijzonder verlof', 'k5'], ['Vrije dag / ATV', 'k7']];
-  const AFW_MAT = [['Onderhoud', 'k5'], ['Reparatie', 'danger'], ['Verhuurd', 'k2'], ['Keuring', 'k4']];
+  const AFW_MW = [['Verlof', 'afw-verlof'], ['Ziek', 'danger'], ['Cursus', 'k4'], ['Bijzonder verlof', 'afw-bijzonder'], ['Vrije dag / ATV', 'k7']];
+  const AFW_MAT = [['Onderhoud', 'afw-onderhoud'], ['Reparatie', 'danger'], ['Verhuurd', 'afw-verlof'], ['Keuring', 'k4']];
   const AFW_KORT = { 'Verlof': 'V', 'Ziek': 'Z', 'Cursus': 'C', 'Bijzonder verlof': 'BV', 'Vrije dag / ATV': 'ATV', 'Afwezig': 'A', 'Onderhoud': 'OH', 'Reparatie': 'R', 'Verhuurd': 'VH', 'Keuring': 'K' };
   const TIJDEN = Array.from({ length: 49 }, (_, i) => i / 2);
   const CERT_LABEL = { verlopen: 'verlopen', binnenkort: 'verloopt snel', ok: 'geldig', geen: 'geen datum' };
