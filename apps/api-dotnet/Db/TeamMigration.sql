@@ -45,8 +45,8 @@ create table if not exists afwezigheden (
     (soort = 'mat' and medewerker_id is null and materieel_id is not null)
   ),
   constraint ck_afwezigheden_type check (
-    type in ('Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring') or
-    (soort = 'mw' and type in ('Verlof', 'Ziek', 'Cursus', 'Bijzonder verlof', 'Vrije dag / ATV'))
+    (soort = 'mw' and type in ('Verlof', 'Ziek', 'Cursus', 'Bijzonder verlof', 'Vrije dag / ATV')) or
+    (soort = 'mat' and type in ('Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring'))
   ),
   constraint ck_afwezigheden_dates check (tot >= van),
   constraint ck_afwezigheden_hours check (
@@ -109,12 +109,13 @@ begin
   end if;
 end $$;
 
--- Bij medewerkers zijn alle redenen uit de legenda te kiezen; bestaande databases hebben nog de smallere controle.
+-- Acceptatie heeft kort materieelredenen bij medewerkers toegestaan. Not valid: nieuwe en gewijzigde regels worden
+-- gecontroleerd, een regel uit die tijd blijft staan en houdt de migratie niet tegen.
 alter table afwezigheden drop constraint if exists ck_afwezigheden_type;
 alter table afwezigheden add constraint ck_afwezigheden_type check (
-  type in ('Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring') or
-  (soort = 'mw' and type in ('Verlof', 'Ziek', 'Cursus', 'Bijzonder verlof', 'Vrije dag / ATV'))
-);
+  (soort = 'mw' and type in ('Verlof', 'Ziek', 'Cursus', 'Bijzonder verlof', 'Vrije dag / ATV')) or
+  (soort = 'mat' and type in ('Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring'))
+) not valid;
 
 -- Certificaten en vaardigheden ook voor medewerkers uit inhuurmedewerkers (zelfde vaardighedenlijst als user_skills).
 do $$

@@ -45,8 +45,7 @@
   const korteDatum = s => { if (!s) return ''; const d = parseD(s); return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear(); };
   const tijd = x => { const m = Math.round(x * 60); return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); };
   const afwKleur = t => { const x = [...AFW_MW, ...AFW_MAT].find(a => a[0] === t); return x ? x[1] : 'k8'; };
-  /* Bij een medewerker zijn alle redenen uit de legenda te kiezen, bij materieel alleen de materieelredenen. */
-  const afwRedenen = soort => soort === 'mat' ? AFW_MAT : [...AFW_MW, ...AFW_MAT];
+  const afwRedenen = soort => soort === 'mat' ? AFW_MAT : AFW_MW;
   const afwTypen = soort => afwRedenen(soort).map(x => x[0]);
   const meervoud = (n, enk, mv) => n + ' ' + (n === 1 ? enk : mv);
   const etag = version => '"' + version + '"';

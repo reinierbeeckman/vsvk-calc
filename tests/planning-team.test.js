@@ -142,7 +142,7 @@ test('elke afwezigheidsstatus heeft een eigen kleur, los van dag en nacht', () =
   }
 });
 
-test('bij een medewerker zijn alle redenen uit de legenda te kiezen, bij materieel alleen de materieelredenen', async () => {
+test('medewerker en materieel hebben elk hun eigen redenen uit de legenda; dag en nacht zijn geen reden', async () => {
   const t = setup(alles); await t.open();
   const legenda = [...t.app.innerHTML.split('class="tlegend"')[1].matchAll(/<i style="--kc:var\(--[^)]+\)"><\/i>\S+ ([^<]+)<\/span>/g)].map(x => x[1]);
   assert.equal(legenda.length, 9);
@@ -151,8 +151,9 @@ test('bij een medewerker zijn alle redenen uit de legenda te kiezen, bij materie
     assert.ok(!legenda.includes(label), label);
   }
   const m = t.window.VsvkTeam.model;
-  assert.deepEqual([...m.afwTypen('mw')], legenda);
+  assert.deepEqual([...m.afwTypen('mw')], legenda.slice(0, 5));
   assert.deepEqual([...m.afwTypen('mat')], ['Onderhoud', 'Reparatie', 'Verhuurd', 'Keuring']);
+  assert.deepEqual(legenda.slice(5), [...m.afwTypen('mat')]);
 });
 
 test('niet declarabele medewerkers zijn standaard verborgen en komen terug met de schakelaar', async () => {

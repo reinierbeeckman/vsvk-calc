@@ -34,4 +34,42 @@ public sealed class TeamMigrationTests
     Assert.True(await reader.ReadAsync());
     for (var index = 0; index < 8; index++) Assert.True(reader.GetBoolean(index));
   }
+
+  [Fact]
+  public async Task Team_migration_keeps_old_employee_rows_with_equipment_reasons_but_blocks_new_ones()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    var migrator = new DatabaseMigrator(source);
+    await migrator.MigrateAsync();
+    await migrator.MigrateTeamAsync();
+    var employeeId = Guid.NewGuid();
+    const string insert = """
+      insert into afwezigheden(soort, medewerker_id, type, van, tot, gemeld_door, gewijzigd_door)
+      values ('mw', $1, 'Keuring', '2026-11-23', '2026-11-23', 'x', 'x')
+      """;
+    await using (var seed = source.CreateCommand(
+      "insert into user_information(keycloak_sub, display_name, is_active, version) values ($1, 'Sanne Bakker', true, 1)"))
+    {
+      seed.Parameters.AddWithValue(employeeId);
+      await seed.ExecuteNonQueryAsync();
+    }
+    await using (var loosen = source.CreateCommand("alter table afwezigheden drop constraint ck_afwezigheden_type"))
+      await loosen.ExecuteNonQueryAsync();
+    await using (var old = source.CreateCommand(insert))
+    {
+      old.Parameters.AddWithValue(employeeId);
+      await old.ExecuteNonQueryAsync();
+    }
+
+    await migrator.MigrateTeamAsync();
+
+    await using var count = source.CreateCommand("select count(*) from afwezigheden where type = 'Keuring'");
+    Assert.Equal(1L, await count.ExecuteScalarAsync());
+    await using var blocked = source.CreateCommand(insert);
+    blocked.Parameters.AddWithValue(employeeId);
+    var error = await Assert.ThrowsAsync<PostgresException>(() => blocked.ExecuteNonQueryAsync());
+    Assert.Equal("ck_afwezigheden_type", error.ConstraintName);
+  }
 }
