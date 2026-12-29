@@ -186,9 +186,7 @@
 #werkbonnen-scherm .nkkop{display:flex;align-items:center;justify-content:space-between}
 #werkbonnen-scherm .nobedlink{background:none;border:0;padding:0;margin-left:8px;font:600 13px var(--f-body);color:var(--warn);cursor:pointer;text-decoration:underline}
 #werkbonnen-scherm .paper .ph .phl{display:grid;gap:8px;justify-items:start}
-#werkbonnen-scherm .paper .ph .phvest{display:flex;align-items:baseline;gap:6px}
-#werkbonnen-scherm .paper .ph .phvest span{font:700 9px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-#werkbonnen-scherm .paper .ph .phvest b{font:700 14px var(--f-body);color:var(--vsvk-zwart)}
+#werkbonnen-scherm .paper .ph .phvest{font:700 14px var(--f-body);color:var(--vsvk-zwart)}
 #werkbonnen-scherm .paper .ph .phord{display:grid;gap:1px;border-left:3px solid var(--signal);padding-left:8px}
 #werkbonnen-scherm .paper .ph .phord span{font:700 9px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 #werkbonnen-scherm .paper .ph .phord b{font:700 13px var(--f-mono);color:var(--vsvk-zwart)}

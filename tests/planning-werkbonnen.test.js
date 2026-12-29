@@ -315,12 +315,12 @@ test('de vestiging van de werkopdracht staat kort onder het logo op de bon', () 
   m.data.vestigingen = [{ id: 'v1', naam: 'VSVK Pijnacker BV' }, { id: 'v2', naam: 'VSVK Rilland B.V.' }];
   try {
     const html = m.paperHTML(slip, { klussen: [], vestigingId: 'v2' });
-    assert.match(html, /logo-tekst">VSVK<\/b><div class="phvest"><span>Vestiging<\/span> <b>Rilland<\/b><\/div>/);
-    assert.ok(m.paperHTML(slip, { klussen: [], vestigingId: 'v1' }, true).includes('<b>Pijnacker</b>'), 'ook bij digitaliseren');
+    assert.match(html, /logo-tekst">VSVK<\/b><div class="phvest">Rilland<\/div>/);
+    assert.ok(m.paperHTML(slip, { klussen: [], vestigingId: 'v1' }, true).includes('>Pijnacker</div>'), 'ook bij digitaliseren');
     assert.ok(!m.paperHTML(slip, { klussen: [], vestigingId: null }).includes('phvest'), 'zonder vestiging geen lege regel');
     assert.ok(!m.paperHTML(slip, null).includes('phvest'));
     m.data.vestigingen = [];
     window.VsvkVestiging = { lijst: () => [{ id: 'v2', naam: 'VSVK Wamel BV' }] };
-    assert.ok(m.paperHTML(slip, { klussen: [], vestigingId: 'v2' }).includes('<b>Wamel</b>'), 'anders de lijst uit de header');
+    assert.ok(m.paperHTML(slip, { klussen: [], vestigingId: 'v2' }).includes('>Wamel</div>'), 'anders de lijst uit de header');
   } finally { m.data.vestigingen = []; delete window.VsvkVestiging; }
 });
