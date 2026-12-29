@@ -767,6 +767,152 @@ public sealed class PlanningBoardTests
     Assert.Empty(board!);
   }
 
+  [Fact]
+  public async Task Skipping_the_weekend_removes_staffed_weekend_jobs_and_enabling_it_restores_them()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var employeeId = Guid.NewGuid();
+    var branchId = Guid.NewGuid();
+    var equipmentId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Weekendvestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'weekend@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active, vestiging_id) values ('{employeeId}', 'Medewerker', true, '{branchId}');
+      insert into materieel(id, omschrijving, standplaats_id) values ('{equipmentId}', 'Minigraver', '{branchId}');
+      """))
+      await seed.ExecuteNonQueryAsync();
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Weekendvestiging");
+
+    // vrijdag t/m de maandag na het tweede weekend, ruim in de toekomst
+    var friday = DateOnly.FromDateTime(DateTime.Today).AddDays(28);
+    while (friday.DayOfWeek != DayOfWeek.Friday) friday = friday.AddDays(1);
+    var saturday = friday.AddDays(1);
+    var end = friday.AddDays(10);
+    DateOnly[] weekend = [saturday, friday.AddDays(2), friday.AddDays(8), friday.AddDays(9)];
+    // zoals het formulier opslaat: zonder klussen, met een specifieke medewerker en een specifiek stuk
+    var form = new PlanningBoardWorkOrderWriteDto(
+      null, 1, "Sleuf graven", friday, end, false, "#2f8a5b", [], VestigingId: branchId, Soort: "regie",
+      WeekendOverslaan: false, KorteWerkomschrijving: "Sleuf graven", Werkadres: "Parkweg 2",
+      StartOpLocatie: new TimeOnly(7, 0), EindOpLocatie: new TimeOnly(16, 0), PauzeMinuten: 30,
+      Behoeften: [new(1, null, null, MedewerkerId: employeeId)],
+      Materieel: [new(1, null, equipmentId, null)]);
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten", form);
+    Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+    var order = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    form = form with { Nummer = order.Nummer };
+
+    async Task PutAsync(bool skipWeekend)
+    {
+      using var message = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/werkopdrachten/{order.Id}")
+        { Content = JsonContent.Create(form with { WeekendOverslaan = skipWeekend }) };
+      message.Headers.TryAddWithoutValidation("If-Match", order.ETag);
+      using var response = await client.SendAsync(message);
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      order = (await response.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    }
+    async Task AssertDaysAsync(params DateOnly[] expectedWeekend)
+    {
+      var expected = Enumerable.Range(0, 11).Select(friday.AddDays)
+        .Where(date => !weekend.Contains(date) || expectedWeekend.Contains(date)).ToList();
+      var board = await client.GetFromJsonAsync<List<PlanningBoardWorkOrderDto>>(
+        $"/api/planning/planbord?from={friday:yyyy-MM-dd}&to={end:yyyy-MM-dd}");
+      Assert.Equal(expected, Assert.Single(board!).Klussen.Select(job => job.Datum!.Value).Order());
+      var timeline = await client.GetFromJsonAsync<TimelineViewModel>(
+        $"/api/planning/planbord/werkopdrachten?van={friday:yyyy-MM-dd}&tot={end:yyyy-MM-dd}&zoom=week");
+      var row = Assert.Single(timeline!.Groepen.SelectMany(group => group.Werkopdrachten));
+      Assert.Equal(expected, row.Dagen.Keys.Order());
+      foreach (var date in expectedWeekend)
+      {
+        Assert.Equal(1, row.Dagen[date].Nodig);
+        Assert.Equal(1, row.Dagen[date].Bezet);
+      }
+      // de teampagina leest de inzet van mensen en materieel
+      await using var scope = app.Services.CreateAsyncScope();
+      var db = scope.ServiceProvider.GetRequiredService<VsvkDbContext>();
+      Assert.Equal(expected, (await db.Inzetten.Where(item => item.Actief).Select(item => item.Datum).ToListAsync()).Order());
+      Assert.Equal(expected, (await db.MaterieelInzetten.Select(item => item.Datum).ToListAsync()).Order());
+    }
+
+    await AssertDaysAsync(weekend);
+    await PutAsync(skipWeekend: true);
+    await AssertDaysAsync();
+    await PutAsync(skipWeekend: false);
+    await AssertDaysAsync(weekend);
+
+    // een weekendklus met een werkbon blijft staan; een vervallen werkbon houdt hem niet tegen
+    var withSlip = order.Klussen.Single(job => job.Datum == saturday).Inzetten.Single().Id;
+    var expired = order.Klussen.Single(job => job.Datum == friday.AddDays(2)).Inzetten.Single().Id;
+    await using (var slips = source.CreateCommand($"""
+      insert into werkbonnen(id, inzet_id, nummer, status) values
+        (gen_random_uuid(), '{withSlip}', 'WB-1', 'uitgereikt'), (gen_random_uuid(), '{expired}', 'WB-2', 'vervallen');
+      """))
+      await slips.ExecuteNonQueryAsync();
+    await PutAsync(skipWeekend: true);
+    await AssertDaysAsync(saturday);
+  }
+
+  [Fact]
+  public async Task Moving_a_job_to_the_weekend_turns_off_skipping_so_the_next_save_keeps_it()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var employeeId = Guid.NewGuid();
+    var branchId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Weekendvestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'weekend@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active) values ('{employeeId}', 'Medewerker', true);
+      """))
+      await seed.ExecuteNonQueryAsync();
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Weekendvestiging");
+    var friday = DateOnly.FromDateTime(DateTime.Today).AddDays(28);
+    while (friday.DayOfWeek != DayOfWeek.Friday) friday = friday.AddDays(1);
+    var saturday = friday.AddDays(1);
+    var form = new PlanningBoardWorkOrderWriteDto(
+      null, 1, "Sleuf graven", friday, friday.AddDays(3), false, "#2f8a5b", [], VestigingId: branchId, Soort: "regie",
+      WeekendOverslaan: true, KorteWerkomschrijving: "Sleuf graven", Werkadres: "Parkweg 2",
+      StartOpLocatie: new TimeOnly(7, 0), EindOpLocatie: new TimeOnly(16, 0),
+      Behoeften: [new(1, null, null, MedewerkerId: employeeId)]);
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten", form);
+    var created = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var job = created.Klussen.Single(item => item.Datum == friday);
+    var write = new PlanningKlusWindowWriteDto(saturday, new TimeOnly(7, 0), new TimeOnly(16, 0),
+      0, 0, 30, 1, "Sleuf graven", "Sleuf graven", null, "Parkweg 2", null, null,
+      null, null, null, null, created.Kleur,
+      [new(job.Inzetten.Single().Id, employeeId, null, new TimeOnly(7, 0), new TimeOnly(16, 0))],
+      [], [], [], [], null);
+    using var move = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/planbord/klussen/{job.Id}")
+      { Content = JsonContent.Create(write) };
+    move.Headers.TryAddWithoutValidation("If-Match", created.ETag);
+    using var moved = await client.SendAsync(move);
+    Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+
+    var order = (await client.GetFromJsonAsync<PlanningBoardWorkOrderDto>($"/api/planning/werkopdrachten/{created.Id}"))!;
+    Assert.False(order.WeekendOverslaan);
+    Assert.Equal([saturday.AddDays(1)], order.VrijeDagen!); // de zondag blijft vrij
+
+    using var save = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/werkopdrachten/{created.Id}")
+      { Content = JsonContent.Create(form with { Nummer = created.Nummer, WeekendOverslaan = order.WeekendOverslaan, VrijeDagen = order.VrijeDagen }) };
+    save.Headers.TryAddWithoutValidation("If-Match", order.ETag);
+    using var saved = await client.SendAsync(save);
+    var after = (await saved.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    Assert.Contains(after.Klussen, item => item.Datum == saturday && item.Inzetten.Count == 1);
+    Assert.DoesNotContain(after.Klussen, item => item.Datum == saturday.AddDays(1));
+  }
+
   private static PlanningBoardWorkOrderWriteDto WorkOrder(Guid employeeId) =>
     new("WO-26-0422", 1, "Sleuf graven", new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 16),
       false, "#2f8a5b",

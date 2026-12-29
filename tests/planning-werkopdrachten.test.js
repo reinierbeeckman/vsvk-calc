@@ -34,6 +34,13 @@ test('werkdagen slaan weekend en vrije dagen over', () => {
   assert.deepEqual(plain(d), ['2026-12-04', '2026-12-08']);
 });
 
+test('weekend overslaan: een weekendklus met werkbon die blijft staan wordt gemeld', () => {
+  const order = { weekendOverslaan: true, klussen: [{ datum: '2099-01-02' }, { datum: '2099-01-03' }] }; // vrijdag en zaterdag
+  assert.match(m.weekendMetBon(order), /^ Let op: .* blijft gepland, want daar is al een werkbon voor\.$/);
+  assert.equal(m.weekendMetBon({ ...order, weekendOverslaan: false }), '');
+  assert.equal(m.weekendMetBon({ ...order, klussen: [{ datum: '2099-01-02' }] }), '');
+});
+
 test('opslaan stuurt klussen: [] zodat de API de klussen genereert en bestaande inzet ongemoeid blijft', () => {
   const w = m.uitApi(detail, refs);
   const out = m.naarApi(w, refs);

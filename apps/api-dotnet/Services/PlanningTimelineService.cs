@@ -22,11 +22,11 @@ public sealed class PlanningTimelineService(VsvkDbContext context)
       {
         order.Id, order.Nummer, Customer = order.Klant.Bedrijfsnaam, order.Omschrijving,
         order.StartDatum, order.EindDatum, order.IsOptie, order.OptieTot, order.Kleur,
-        Jobs = order.Klussen.Where(job => job.Datum.HasValue)
+        Jobs = order.Klussen.Where(job => job.Datum.HasValue && !job.Verwijderd)
           .OrderBy(job => job.Datum).ThenBy(job => job.Sorteervolgorde).ThenBy(job => job.Id)
           .Select(job => new
           {
-            job.Id, job.StartDatum, job.EindDatum, job.BenodigdeMedewerkers,
+            job.Id, job.Datum, job.StartDatum, job.EindDatum, job.BenodigdeMedewerkers,
             job.StartTijd, job.EindTijd,
             Requirements = job.Behoeften.Where(need => need.Soort == "mens").Sum(need => need.Aantal),
             Assignments = job.Inzetten.Where(assignment => assignment.Actief &&
@@ -64,11 +64,14 @@ public sealed class PlanningTimelineService(VsvkDbContext context)
       var slipCount = 0;
       var slipsInside = 0;
 
+      // een weekenddag telt alleen mee als er die dag echt een klus staat (weekend niet overgeslagen)
       foreach (var date in Days(from, to).Where(date =>
-        date.DayOfWeek is not DayOfWeek.Saturday and not DayOfWeek.Sunday &&
-        date >= order.StartDatum && date <= order.EindDatum))
+        date >= order.StartDatum && date <= order.EindDatum &&
+        (!IsWeekend(date) || order.Jobs.Any(job => job.Datum == date))))
       {
-        var dayJobs = order.Jobs.Where(job => job.StartDatum <= date && job.EindDatum >= date).ToList();
+        var dayJobs = order.Jobs.Where(job => IsWeekend(date)
+          ? job.Datum == date
+          : job.StartDatum <= date && job.EindDatum >= date).ToList();
         var assignments = dayJobs.SelectMany(job => job.Assignments.Where(item => item.Datum == date)
           .Select(item => (JobId: job.Id, Assignment: item))).ToList();
         var jobIds = dayJobs.Select(job => job.Id).ToList();
@@ -146,6 +149,8 @@ public sealed class PlanningTimelineService(VsvkDbContext context)
       new TimelinePeriodDto(from, to, today, zoom, PeriodTitle(from, to, zoom, today)),
       days, grouped, new TimelineTotalDto(timelineOrders.Count));
   }
+
+  private static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
   private static IEnumerable<DateOnly> Days(DateOnly from, DateOnly to)
   {

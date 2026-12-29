@@ -401,6 +401,13 @@ public sealed class PlanningBoardRepository(
     {
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
         job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
+      // Weekend overslaan: ook bezette weekendklussen vanaf vandaag vervallen, anders blijven mensen en materieel op het
+      // planbord en de teampagina in het weekend staan. Een klus met een geldige werkbon blijft staan.
+      if (request.WeekendOverslaan)
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && job.Datum >= today &&
+            (job.Datum!.Value.DayOfWeek == DayOfWeek.Saturday || job.Datum!.Value.DayOfWeek == DayOfWeek.Sunday) &&
+            !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen"))
+          .ExecuteDeleteAsync(cancellationToken);
       // reistijd uit het formulier geldt ook voor de klussen die blijven staan (vanaf vandaag; bij spoed ook eerder)
       // klussen in het verleden alleen aanvullen als ze nog geen reistijd hebben (bijv. omdat het formulier die vroeger niet meestuurde)
       var achteraf = request.Achteraf;

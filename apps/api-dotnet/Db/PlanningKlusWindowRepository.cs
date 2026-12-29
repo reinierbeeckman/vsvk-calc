@@ -232,6 +232,7 @@ public sealed class PlanningKlusWindowRepository(
         Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Nummer = number.Trim(), Sorteervolgorde = index
       });
 
+    var verplaatst = job.Datum != request.Datum;
     job.Datum = request.Datum;
     job.StartDatum = request.Datum;
     job.EindDatum = request.Datum;
@@ -243,6 +244,20 @@ public sealed class PlanningKlusWindowRepository(
     job.Omschrijving = request.KorteWerkomschrijving?.Trim() ?? job.Omschrijving;
     if (request.Datum < order.StartDatum) order.StartDatum = request.Datum;
     if (request.Datum > order.EindDatum) order.EindDatum = request.Datum;
+    // Bewust naar een weekenddag verplaatst: weekend overslaan gaat uit en de overige weekenddagen zonder klus worden vrije
+    // dagen (zoals "Morgen ook" op het planbord), anders vervalt deze klus bij de volgende keer opslaan van de werkopdracht.
+    if (verplaatst && order.WeekendOverslaan && request.Datum.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+    {
+      order.WeekendOverslaan = false;
+      var bezet = (await context.Klussen.AsNoTracking()
+          .Where(item => item.WerkopdrachtId == order.Id && item.Id != job.Id && !item.Verwijderd && item.Datum != null)
+          .Select(item => item.Datum!.Value).ToListAsync(cancellationToken)).ToHashSet();
+      bezet.UnionWith(await context.WerkopdrachtVrijeDagen.AsNoTracking()
+        .Where(item => item.WerkopdrachtId == order.Id).Select(item => item.Datum).ToListAsync(cancellationToken));
+      for (var date = order.StartDatum; date <= order.EindDatum; date = date.AddDays(1))
+        if (date != request.Datum && date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday && !bezet.Contains(date))
+          context.WerkopdrachtVrijeDagen.Add(new WerkopdrachtVrijeDag { WerkopdrachtId = order.Id, Datum = date });
+    }
 
     var retainedAssignmentIds = request.Medewerkers.Where(item => item.Id.HasValue)
       .Select(item => item.Id!.Value).ToHashSet();
