@@ -759,7 +759,7 @@
   /* afwezig (ziek, verlof, training, onderhoud …) op die dag: niet inplannen */
   function afwezigTekst(id, d) {
     const a = afwOp(id, d)[0]; if (!a) return '';
-    const mat = data.alleMat.some(t => t.id === id), reden = a.type ? ' (' + a.type + ')' : '';
+    const mat = data.alleMat.some(t => t.id === id), reden = a.type && a.type !== 'Afwezig' ? ' (' + a.type + ')' : '';
     const ih = isExt(id) ? String(id).slice(4) : data.ihPool.some(x => x.id === id) && !data.mw.some(m => m.id === id) ? id : null;
     return (mat ? matNaam(id) + ' is niet beschikbaar' : (ih ? ihNaam(ih) : mwNaam(id)) + ' is afwezig') + reden + ' en kan niet worden ingepland.';
   }
@@ -1500,7 +1500,7 @@
     const u = ks.reduce((a, k) => a + k.duur, 0);
     const sk = (m.skills || []).map(x => { const st = x.geldigTot ? certStatus(x.geldigTot) : ''; return `<span class="chip ${st === 'verlopen' ? 'ws-open' : st === 'binnenkort' ? 'ws-deels' : ''}" title="${x.geldigTot ? 'geldig t/m ' + esc(datumKort(x.geldigTot)) : ''}">${esc(x.naam)}</span>`; }).join(' ');
     return `<div class="hkkop" style="--kc:var(--k8)"><b>${esc(m.naam)}</b><small>${esc([m.functie, m.vestiging].filter(Boolean).join(' · '))}</small></div>
-      <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig · ${esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${m.telefoon ? `<br>📞 ${esc(m.telefoon)}` : ''}</div>
+      <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig${af.type === 'Afwezig' ? '' : ' · ' + esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${m.telefoon ? `<br>📞 ${esc(m.telefoon)}` : ''}</div>
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
       ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;
   }
@@ -1511,7 +1511,7 @@
     const tel = x.telefoon ? `<br>📞 ${esc(x.telefoon)}${x.telLev ? ` <small>(algemeen nummer ${esc(x.lev || 'leverancier')})</small>` : ''}` : '';
     const sk = (x.functies || []).map(f => `<span class="chip">${esc(f)}</span>`).join('');
     return `<div class="hkkop" style="--kc:var(--k7)"><b>${esc(x.naam)}</b><small>${esc([({ loondienst: 'Loondienst', zzp: 'ZZP' })[contractVan(x)] || 'Extern inhuur', x.lev].filter(Boolean).join(' · '))}</small></div>
-      <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig · ${esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${tel}</div>
+      <div class="hktijd">${af ? `<b style="color:var(--danger)">Afwezig${af.type === 'Afwezig' ? '' : ' · ' + esc(af.type)}</b>${af.hele === false ? ' ' + tijd(+af.start || 0) + '–' + tijd(+af.eind || 24) : ''}${af.opm ? ' · ' + esc(af.opm) : ''}` : u ? `Gepland <b>${uren(u)} u</b> op ${esc(datumKort(d))}` : `<b style="color:var(--ok)">Beschikbaar</b> op ${esc(datumKort(d))}`}${tel}</div>
       ${ks.length ? `<div class="hksec"><h4>Klussen</h4>${ks.map(k => `<div class="hkr ok"><span class="hki">•</span><span class="hkl">${tijd(((k.start % 24) + 24) % 24)}–${tijdD(k.start + k.duur)}</span><span class="hkw"><b>${esc(k.klant)}</b>${kopVan(k) ? ` <small>${esc(kopVan(k))}</small>` : ''}</span></div>`).join('')}</div>` : ''}
       ${sk ? `<div class="hksec"><h4>Vaardigheden</h4><div class="hkart">${sk}</div></div>` : ''}`;
   }
@@ -2586,7 +2586,7 @@
         }
       }
       // afwezig maar ingepland
-      for (const m of k.medewerkers) { const a = data.afwLijst.find(a => a.wie === m && afwRaakt(a, kVoor(k, m))); if (a) out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} is afwezig (${String(a.type).toLowerCase()})`, sub: 'maar staat ingepland', acties: [['Vervanging regelen', 'klus', 'primary']] }); }
+      for (const m of k.medewerkers) { const a = data.afwLijst.find(a => a.wie === m && afwRaakt(a, kVoor(k, m))); if (a) out.push({ ...base, groep: 'fout', tekst: `${mwNaam(m)} is afwezig${a.type === 'Afwezig' ? '' : ` (${String(a.type).toLowerCase()})`}`, sub: 'maar staat ingepland', acties: [['Vervanging regelen', 'klus', 'primary']] }); }
       for (const x of k.materieel) { const a = data.afwLijst.find(a => a.wie === x.id && afwRaakt(a, k)); if (a) out.push({ ...base, groep: 'fout', tekst: `${x.naam} is niet beschikbaar (${String(a.type).toLowerCase()})`, sub: 'maar staat ingepland', acties: [['Vervanging regelen', 'klus', 'primary']] }); }
       // open plekken
       const v = vulling(k);

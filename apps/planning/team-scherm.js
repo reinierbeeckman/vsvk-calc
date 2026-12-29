@@ -20,7 +20,7 @@
   const MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
   const AFW_MW = [['Verlof', 'k2'], ['Ziek', 'danger'], ['Cursus', 'k4'], ['Bijzonder verlof', 'k5'], ['Vrije dag / ATV', 'k7']];
   const AFW_MAT = [['Onderhoud', 'k5'], ['Reparatie', 'danger'], ['Verhuurd', 'k2'], ['Keuring', 'k4']];
-  const AFW_KORT = { 'Verlof': 'V', 'Ziek': 'Z', 'Cursus': 'C', 'Bijzonder verlof': 'BV', 'Vrije dag / ATV': 'ATV', 'Onderhoud': 'OH', 'Reparatie': 'R', 'Verhuurd': 'VH', 'Keuring': 'K' };
+  const AFW_KORT = { 'Verlof': 'V', 'Ziek': 'Z', 'Cursus': 'C', 'Bijzonder verlof': 'BV', 'Vrije dag / ATV': 'ATV', 'Afwezig': 'A', 'Onderhoud': 'OH', 'Reparatie': 'R', 'Verhuurd': 'VH', 'Keuring': 'K' };
   const TIJDEN = Array.from({ length: 49 }, (_, i) => i / 2);
   const CERT_LABEL = { verlopen: 'verlopen', binnenkort: 'verloopt snel', ok: 'geldig', geen: 'geen datum' };
 
@@ -61,10 +61,23 @@
   let kaart = null, afw = null, verv = null, tsel = null, impactSeq = 0, impactTimer = null;
   const can = {
     get afw() { return perms.canViewTeamAfwezigheid === true; },
+    /* eigen personeel (ook loondienst) en materieel */
     get afwEdit() { return perms.canEditTeamAfwezigheid === true; },
+    /* zzp'ers en externen */
+    get inhEdit() { return perms.canEditTeamInhuur === true; },
+    get ietsEdit() { return this.afwEdit || this.inhEdit; },
+    get reden() { return perms.canViewTeamReden === true; },
     get cert() { return perms.canViewTeamCertificaten === true; },
     get certEdit() { return perms.canEditTeamCertificaten === true; }
   };
+
+  /* mag deze gebruiker de afwezigheid van deze persoon of dit stuk wijzigen? (de API controleert het ook) */
+  const isInhuur = contract => contract === 'zzp' || contract === 'extern';
+  const magAfw = (soort, contract) => soort !== 'mat' && isInhuur(contract) ? can.inhEdit : can.afwEdit;
+  const magRij = (soort, id) => magAfw(soort, (resources(soort).find(r => r.id === id) || {}).contract);
+  const geenRecht = () => !can.ietsEdit ? 'Je rol mag afwezigheid alleen bekijken.'
+    : can.inhEdit ? "Je kunt alleen afwezigheid melden voor zzp'ers en externen. Eigen personeel en materieel doet de bedrijfsleider."
+      : "Je kunt geen afwezigheid melden voor zzp'ers en externen.";
 
   const app = () => ctx && ctx.container.querySelector('[data-team-app]');
   const layer = () => ctx && ctx.container.querySelector('[data-team-layer]');
@@ -147,13 +160,13 @@
     const cV = sg.certVerlopen || 0, cB = sg.certBinnenkort || 0, ziek = sg.ziek || 0, bots = (sg.botsingen || []).filter(g => !zoekActief() || (g.soort !== 'mat' && naamPast(g.wie)));
     const tiles = `<div class="tiles">
     ${can.afw ? `<button class="tile" data-act="teamview" data-v="afw"><small>Nu afwezig</small><b>${sg.nuAfwezig || 0}</b></button>
-    <button class="tile ${ziek ? 'attn' : ''}" data-act="teamview" data-v="afw"><small>Ziek</small><b>${ziek}</b></button>
+    ${can.reden ? `<button class="tile ${ziek ? 'attn' : ''}" data-act="teamview" data-v="afw"><small>Ziek</small><b>${ziek}</b></button>` : ''}
     <button class="tile ${(sg.botstMetPlanning || 0) ? 'alert' : ''}" data-act="teamview" data-v="afw"><small>Botst met planning</small><b>${sg.botstMetPlanning || 0}</b></button>` : ''}
     ${can.cert ? `<button class="tile ${cV ? 'alert' : ''}" data-act="teamview" data-v="cert"><small>Verlopen</small><b>${cV}</b></button>
     <button class="tile ${cB ? 'attn' : ''}" data-act="teamview" data-v="cert"><small>Verloopt ≤ ${sg.signaalDagen || 60} dagen</small><b>${cB}</b></button>` : ''}
   </div>`;
     const botsHTML = can.afw && bots.length ? `<div class="panel"><h2>Botst met de planning</h2><div class="scroll"><table class="list"><thead><tr><th>Wie</th><th>Reden</th><th>Periode</th><th>Geraakte klussen</th><th></th></tr></thead><tbody>
-    ${bots.map(g => `<tr><td><b>${esc(g.wie)}</b></td><td><span class="chip afw" style="--kc:var(--${esc(g.kleur || afwKleur(g.type))})">${esc(g.type)}</span></td><td class="num">${esc(g.periode)}</td><td>${(g.klussen || []).map(k => `${korteDatum(k.datum)} · ${esc(k.klant)}`).join('<br>')}</td><td>${can.afwEdit ? `<button class="btn sm primary" data-act="oplossen" data-id="${esc(g.afwezigheidId)}">Vervanging regelen</button>` : ''}</td></tr>`).join('')}
+    ${bots.map(g => `<tr><td><b>${esc(g.wie)}</b></td><td><span class="chip afw" style="--kc:var(--${esc(g.kleur || afwKleur(g.type))})">${esc(g.type)}</span></td><td class="num">${esc(g.periode)}</td><td>${(g.klussen || []).map(k => `${korteDatum(k.datum)} · ${esc(k.klant)}`).join('<br>')}</td><td>${(g.soort !== 'mat' && g.inhuur ? can.inhEdit : can.afwEdit) ? `<button class="btn sm primary" data-act="oplossen" data-id="${esc(g.afwezigheidId)}">Vervanging regelen</button>` : ''}</td></tr>`).join('')}
   </tbody></table></div></div>` : '';
     const views = [['afw', 'Afwezigheid &amp; beschikbaarheid', can.afw], ['cert', 'Certificaten &amp; keuringen', can.cert]].filter(v => v[2]);
     const nav = `<div class="subnav" role="tablist" aria-label="Teamonderdelen">${views.map(([v, l]) => `<button role="tab" data-act="teamview" data-v="${v}" aria-selected="${ui.view === v}" tabindex="${ui.view === v ? 0 : -1}">${l}</button>`).join('')}</div>`;
@@ -176,23 +189,24 @@
       const tt = (c.tooltip || []).join('\n');
       return `<td class="tc ${isWeekend(d) ? 'we' : ''} ${i % 7 === 0 ? 'ma' : ''} ${c.botsing ? 'clash' : ''}" data-cell="${soort}|${esc(item.id)}|${d}" ${a ? `data-afw="${esc(a.id)}"` : ''} title="${esc(langeDatum(d) + (tt ? '\n' + tt : ''))}">${a ? `<span class="ab ${a.deel ? 'deel' : ''}" style="--kc:var(--${esc(a.kleur || afwKleur(a.type))})">${esc(a.kort || AFW_KORT[a.type] || '')}</span>` : ''}${c.dag ? '<i class="dn dag"></i>' : ''}${c.nacht ? '<i class="dn nacht"></i>' : ''}</td>`;
     }).join('')}</tr>`;
-    const dis = can.afwEdit ? '' : ' disabled';
+    const dis = can.ietsEdit ? '' : ' disabled', disMat = can.afwEdit ? '' : ' disabled';
+    const uitleg = !can.ietsEdit ? 'Je kunt hier alleen bekijken.' : (can.afwEdit && can.inhEdit ? '' : geenRecht() + ' ') + 'Sleep over de dagen in een rij om een periode te melden. Klik op een gekleurd vak om het te wijzigen.';
     return `<div class="filters">
       <div class="daybar" style="padding:0;border:0;background:none"><div class="nav"><button class="btn" data-act="teamweek" data-n="-7" aria-label="Vorige week">◀</button><button class="btn" data-act="teamnu">Deze week</button><button class="btn" data-act="teamweek" data-n="7" aria-label="Volgende week">▶</button></div></div>
-      <button class="btn primary" data-act="afwnieuw"${dis}>+ Afwezigheid</button><button class="btn danger" data-act="ziekmelden"${dis}>Ziekmelding</button><button class="btn" data-act="matniet"${dis}>+ Onderhoud / verhuur</button>
+      <button class="btn primary" data-act="afwnieuw"${dis}>+ Afwezigheid</button><button class="btn danger" data-act="ziekmelden"${dis}>Ziekmelding</button><button class="btn" data-act="matniet"${disMat}>+ Onderhoud / verhuur</button>
       <span class="swl" style="margin-left:auto"><button type="button" class="sw" role="switch" aria-checked="${ui.nietDecl}" data-act="nietdecltoon" aria-label="Niet declarabel tonen"></button><b>Niet declarabel tonen</b></span>
     </div>
-    <p class="hint">Sleep over de dagen in een rij om een periode te melden. Klik op een gekleurd vak om het te wijzigen. Een oranje driehoek linksboven = overdag ingepland, een donkere driehoek rechtsonder = 's nachts (meeste uren tussen 18:00 en 06:00, op de dag dat de dienst begint). Een rode rand betekent dat het botst met afwezigheid.</p>
+    <p class="hint">${uitleg} Een oranje driehoek linksboven = overdag ingepland, een donkere driehoek rechtsonder = 's nachts (meeste uren tussen 18:00 en 06:00, op de dag dat de dienst begint). Een rode rand betekent dat het botst met afwezigheid.</p>
     <div class="scroll"><table class="tgrid" style="width:calc(180px + 36px * ${days.length})"><colgroup><col style="width:180px">${days.map(() => '<col style="width:36px">').join('')}</colgroup><thead><tr><th class="nm" rowspan="2" style="cursor:default;vertical-align:bottom;padding:4px 8px 5px 10px"><span style="display:block;margin-bottom:3px;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Medewerkers</span>${zoekHTML()}</th>${weeks.join('')}</tr><tr>${head}</tr></thead><tbody>
       ${zichtbareMedewerkers(r).map(m => row('mw', m)).join('') || (zoek ? `<tr><td colspan="${days.length + 1}" class="empty">${geenTreffer()}</td></tr>` : '')}
       ${!zoek && (r.materieel || []).length ? `<tr class="sect"><th colspan="${days.length + 1}">Materieel</th></tr>${r.materieel.map(t => row('mat', t)).join('')}` : ''}
     </tbody></table></div>
-    <div class="tlegend"><span><i class="dnleg"><b class="dag"></b></i>Dag ingepland</span><span><i class="dnleg"><b class="nacht"></b></i>Nacht ingepland</span><span><i class="dnleg"><b class="dag"></b><b class="nacht"></b></i>Dag én nacht</span>${[...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
+    <div class="tlegend"><span><i class="dnleg"><b class="dag"></b></i>Dag ingepland</span><span><i class="dnleg"><b class="nacht"></b></i>Nacht ingepland</span><span><i class="dnleg"><b class="dag"></b><b class="nacht"></b></i>Dag én nacht</span>${[...(can.reden ? [] : [['Afwezig', 'k8']]), ...AFW_MW, ...AFW_MAT].map(([t, c]) => `<span><i style="--kc:var(--${c})"></i>${esc(AFW_KORT[t])} ${esc(t)}</span>`).join('')}</div>`;
   }
 
   /* niet declarabel = niet op het planbord; standaard verborgen in het rooster, maar wie je zoekt vind je altijd */
   function zichtbareMedewerkers(r) { return (r.medewerkers || []).filter(m => zoekActief() ? naamPast(m.naam) : ui.nietDecl || m.opPlanbord !== false); }
-  const CONTRACT_LABEL = { intern: 'Intern', loondienst: 'Loondienst (inhuur)', zzp: 'ZZP' };
+  const CONTRACT_LABEL = { intern: 'Intern', loondienst: 'Loondienst (inhuur)', zzp: 'ZZP', extern: 'Extern (inhuur)' };
 
   /* hoverkaartje bij een naam in het rooster (geen title-attribuut) */
   let hkTimer = null;
@@ -298,7 +312,7 @@
       }
     }
     const afws = (r.afwezigheden || []).slice().sort((a, b) => String(a.van).localeCompare(String(b.van)));
-    const dAfw = can.afwEdit ? '' : ' disabled';
+    const magK = magAfw(soort, r.contract), dAfw = magK ? '' : ' disabled';
     const komend = (r.komendeKlussen || []).slice(0, 8);
     /* medewerker: donkere kopbalk met naam, functie · contract · vestiging en de schakelaar; daaronder de contactgegevens */
     const ICO = {
@@ -323,7 +337,7 @@
     ${mat ? `<div class="fg">${velden.map(([l, v]) => `<label class="f">${l}<input value="${esc(v || '')}" readonly></label>`).join('')}<label class="f">Vestiging<input value="${esc(r.vestiging || '')}" readonly></label></div>` : contactMw()}
     ${can.cert ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Keuring' : 'Vaardigheden &amp; certificaten'}</h3>${mat ? '' : '<span class="hint">Laat de datum leeg als het niet verloopt</span>'}</div>${certs}</div>` : ''}
     ${can.afw ? `<div class="fsec"><div class="hd"><h3>${mat ? 'Niet beschikbaar' : 'Afwezigheid'}</h3><div class="row">${mat ? '' : `<button class="btn sm danger" data-act="afwziek"${dAfw}>Ziek melden</button>`}<button class="btn sm" data-act="afwnieuw"${dAfw}>+ ${mat ? 'Onderhoud of verhuur' : 'Afwezigheid'}</button></div></div>
-      <div class="alist">${afws.map(a => `<div class="arow ${(a.tot || a.van) < nu ? 'past' : ''}" style="--kc:var(--${afwKleur(a.type)})"><div class="t"><b>${esc(a.type)}</b><span>${afwPeriode(a)}${a.opmerking ? ' · ' + esc(a.opmerking) : ''}</span></div><div class="row">${a.geraakteKlussen && (a.tot || a.van) >= nu ? `<span class="chip ws-open">${meervoud(a.geraakteKlussen, 'klus', 'klussen')}</span>${can.afwEdit ? `<button class="btn sm" data-act="oplossen" data-id="${esc(a.id)}">Vervangen</button>` : ''}` : ''}<button class="btn sm" data-act="afwedit" data-id="${esc(a.id)}">Wijzigen</button></div></div>`).join('') || '<p class="hint">Niets gepland.</p>'}</div>
+      <div class="alist">${afws.map(a => `<div class="arow ${(a.tot || a.van) < nu ? 'past' : ''}" style="--kc:var(--${afwKleur(a.type)})"><div class="t"><b>${esc(a.type)}</b><span>${afwPeriode(a)}${a.opmerking ? ' · ' + esc(a.opmerking) : ''}</span></div><div class="row">${a.geraakteKlussen && (a.tot || a.van) >= nu ? `<span class="chip ws-open">${meervoud(a.geraakteKlussen, 'klus', 'klussen')}</span>${magK ? `<button class="btn sm" data-act="oplossen" data-id="${esc(a.id)}">Vervangen</button>` : ''}` : ''}<button class="btn sm" data-act="afwedit" data-id="${esc(a.id)}">Wijzigen</button></div></div>`).join('') || '<p class="hint">Niets gepland.</p>'}</div>
     </div>` : ''}
     <div class="fsec"><div class="hd"><h3>Komende inzet</h3></div>
       <div class="klist">${komend.map(k => `<button class="krow" data-act="naarklus" data-datum="${esc(k.datum)}"><span>${esc(k.klant)}${k.omschrijving ? ' · ' + esc(k.omschrijving) : ''}${k.werkopdrachtNummer ? ' <span class="chip">' + esc(k.werkopdrachtNummer) + '</span>' : ''}</span><span class="num">${korteDatum(k.datum)} ${esc(k.tijd || '')}</span></button>`).join('') || '<p class="hint">Niet ingepland.</p>'}</div>
@@ -373,7 +387,7 @@
     catch (reason) { toast('Afwezigheid laden mislukt: ' + reason.message, true); return; }
     kaart = null; verv = null;
     afw = {
-      id: a.id, soort: a.soort, wie: a.medewerkerId || a.materieelId, wieNaam: a.wie, type: a.type, van: a.van, tot: a.tot || a.van,
+      id: a.id, soort: a.soort, inhuur: a.inhuur === true, wie: a.medewerkerId || a.materieelId, wieNaam: a.wie, type: a.type, van: a.van, tot: a.tot || a.van,
       hele: a.heleDag !== false, start: a.startUur ?? 7, eind: a.eindUur ?? 16, opm: a.opmerking || '', version: a.version,
       orig: { van: a.van, tot: a.tot || a.van }, _new: false, _terug: terug || null,
       _dag: dag && dag >= a.van && dag <= (a.tot || a.van) ? dag : null, imp: null
@@ -389,16 +403,16 @@
     return `<div class="warnbox"><b>Raakt ${meervoud(imp.length, 'geplande klus', 'geplande klussen')}</b><br>${imp.slice(0, 6).map(k => `${korteDatum(k.datum)} ${esc(k.tijd)} · ${esc(k.klant)}${k.kop ? ' · ' + esc(k.kop) : ''}`).join('<br>')}${imp.length > 6 ? '<br>…' : ''}<br><span class="hint">Na opslaan kies je per klus een vervanger.</span></div>`;
   }
   function renderAfw() {
-    const a = afw, ro = !can.afwEdit, dis = ro ? ' disabled' : '';
-    let opties = resources(a.soort).map(t => [t.id, t.naam]);
+    const a = afw, ro = a._new ? !can.ietsEdit : !magAfw(a.soort, a.inhuur ? 'zzp' : ''), dis = ro ? ' disabled' : '';
+    let opties = resources(a.soort).filter(t => magAfw(a.soort, t.contract)).map(t => [t.id, t.naam]);
     if (a.wie && !opties.some(([id]) => id === a.wie)) opties = [[a.wie, a.wieNaam || 'Onbekend'], ...opties];
     const lang = !a._new && a.orig && a.orig.van !== a.orig.tot;
     const imp = Array.isArray(a.imp) ? a.imp : [];
-    showModal(`<div class="mhead"><h2>${a._new ? (a.soort === 'mat' ? 'Materieel niet beschikbaar' : 'Afwezigheid melden') : 'Afwezigheid wijzigen'}</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
+    showModal(`<div class="mhead"><h2>${a._new ? (a.soort === 'mat' ? 'Materieel niet beschikbaar' : 'Afwezigheid melden') : ro ? 'Afwezigheid bekijken' : 'Afwezigheid wijzigen'}</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
   <div class="mbody">
-    ${a._new ? `<div class="seg" role="group" aria-label="Soort"><button data-act="afwsoort" data-v="mw" aria-pressed="${a.soort === 'mw'}"${dis}>Medewerker</button><button data-act="afwsoort" data-v="mat" aria-pressed="${a.soort === 'mat'}"${dis}>Materieel</button></div>` : ''}
+    ${a._new && can.afwEdit ? `<div class="seg" role="group" aria-label="Soort"><button data-act="afwsoort" data-v="mw" aria-pressed="${a.soort === 'mw'}"${dis}>Medewerker</button><button data-act="afwsoort" data-v="mat" aria-pressed="${a.soort === 'mat'}"${dis}>Materieel</button></div>` : ''}
     <label class="f">${a.soort === 'mat' ? 'Materieel' : 'Medewerker'}<select id="af_wie" data-af="wie"${dis}><option value="">— kies —</option>${opties.map(([id, n]) => `<option value="${esc(id)}" ${id === a.wie ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-    <div class="f">Reden<div class="tpicks">${(a.soort === 'mat' ? AFW_MAT : AFW_MW).map(([t, c]) => `<button type="button" class="tpick" style="--kc:var(--${c})" data-act="afwtype" data-v="${esc(t)}" aria-pressed="${a.type === t}"${dis}><i></i>${esc(t)}</button>`).join('')}</div></div>
+    <div class="f">Reden<div class="tpicks">${a.type === 'Afwezig' ? '<span class="hint">Niet zichtbaar voor jouw rol</span>' : (a.soort === 'mat' ? AFW_MAT : AFW_MW).map(([t, c]) => `<button type="button" class="tpick" style="--kc:var(--${c})" data-act="afwtype" data-v="${esc(t)}" aria-pressed="${a.type === t}"${dis}><i></i>${esc(t)}</button>`).join('')}</div></div>
     <div class="fg">
       <label class="f">Van<input type="date" id="af_van" data-af="van" value="${esc(a.van)}"${dis}></label>
       <label class="f">Tot en met<input type="date" id="af_tot" data-af="tot" value="${esc(a.tot || a.van)}" min="${esc(a.van)}"${dis}></label>
@@ -499,16 +513,16 @@
     renderVerv();
   }
   function renderVerv() {
-    const d = verv.data, n = verv.rows.length;
+    const d = verv.data, n = verv.rows.length, magV = d.soort !== 'mat' && d.inhuur ? can.inhEdit : can.afwEdit;
     showModal(`<div class="mhead"><h2>Vervanging regelen</h2><button class="btn ghost" data-act="sluitmodal" aria-label="Sluiten">✕</button></div>
   <div class="mbody">
     <p class="hint"><b>${esc(d.wie)}</b> · ${esc(d.type)} · ${esc(d.periode)}. ${n ? `Dit raakt ${meervoud(n, 'geplande klus', 'geplande klussen')}. De voorstellen hebben de juiste functie en geldige certificaten, zijn niet afwezig en hebben die uren nog niets. Wie de klus al kent, staat bovenaan.` : 'Er zijn geen komende klussen meer die hierdoor geraakt worden.'}</p>
     ${n ? `<div class="scroll"><table class="list vtable"><thead><tr><th>Datum</th><th>Tijd</th><th>Klant · klus</th><th>Vervanger</th></tr></thead><tbody>
     ${verv.rows.map(({ row: r, keuze }, i) => `<tr><td class="num">${korteDatum(r.datum)}</td><td class="num">${esc(r.tijd)}</td><td>${esc(r.klant)}${r.kop ? ' · ' + esc(r.kop) : ''}</td>
-      <td><select id="vk_${i}" data-vk="${i}" aria-label="Vervanger voor ${esc(r.klant)} op ${korteDatum(r.datum)}"${can.afwEdit ? '' : ' disabled'}>${(r.kandidaten || []).map(x => `<option value="${esc(x.id)}" ${keuze === x.id ? 'selected' : ''}>${esc(x.naam)}${x.kentKlus ? ' · kent de klus' : ''}${x.alGepland ? ' · al gepland' : ''}</option>`).join('')}<option value="weg" ${keuze === 'weg' ? 'selected' : ''}>Van klus halen, plek blijft open</option><option value="laten" ${keuze === 'laten' ? 'selected' : ''}>Laten staan</option></select></td></tr>`).join('')}
+      <td><select id="vk_${i}" data-vk="${i}" aria-label="Vervanger voor ${esc(r.klant)} op ${korteDatum(r.datum)}"${magV ? '' : ' disabled'}>${(r.kandidaten || []).map(x => `<option value="${esc(x.id)}" ${keuze === x.id ? 'selected' : ''}>${esc(x.naam)}${x.kentKlus ? ' · kent de klus' : ''}${x.alGepland ? ' · al gepland' : ''}</option>`).join('')}<option value="weg" ${keuze === 'weg' ? 'selected' : ''}>Van klus halen, plek blijft open</option><option value="laten" ${keuze === 'laten' ? 'selected' : ''}>Laten staan</option></select></td></tr>`).join('')}
     </tbody></table></div>` : ''}
   </div>
-  <div class="mfoot"><button class="btn" data-act="sluitmodal">Later</button>${n && can.afwEdit ? '<button class="btn primary" data-act="vervok">Wijzigingen toepassen</button>' : ''}</div>`, 'wide');
+  <div class="mfoot"><button class="btn" data-act="sluitmodal">Later</button>${n && magV ? '<button class="btn primary" data-act="vervok">Wijzigingen toepassen</button>' : ''}</div>`, 'wide');
   }
   async function vervToepassen(knop) {
     if (knop) knop.disabled = true;
@@ -540,7 +554,8 @@
   function celKies(c) {
     const [soort, id, d] = c.dataset.cell.split('|');
     if (c.dataset.afw) editAfw(c.dataset.afw, null, d);
-    else if (can.afwEdit) openAfw({ soort, wie: id, van: d, tot: d }, null);
+    else if (magRij(soort, id)) openAfw({ soort, wie: id, van: d, tot: d }, null);
+    else toast(geenRecht(), true);
   }
   function onPointerMove(e) {
     if (!tsel) return;
@@ -555,7 +570,7 @@
     const t = tsel; tsel = null;
     if (!t.moved && t.afw) { editAfw(t.afw, null, t.van); return; }
     app()?.querySelectorAll('.tc.sel').forEach(c => c.classList.remove('sel'));
-    if (!can.afwEdit) return;
+    if (!magRij(t.soort, t.id)) { toast(geenRecht(), true); return; }
     const van = t.van < t.cur ? t.van : t.cur, tot = t.van < t.cur ? t.cur : t.van;
     openAfw({ soort: t.soort, wie: t.id, van, tot }, null);
   }
@@ -630,8 +645,8 @@
   function onPointerDown(e) {
     if (e.button !== 0) return;
     const c = e.target.closest('[data-team-app] .tc[data-cell]'); if (!c) return;
-    if (!can.afwEdit && !c.dataset.afw) return;
     const [soort, id, d] = c.dataset.cell.split('|');
+    if (!c.dataset.afw && !magRij(soort, id)) { toast(geenRecht(), true); return; }
     tsel = { soort, id, van: d, cur: d, afw: c.dataset.afw || null, moved: false }; markSel();
   }
   async function signaalDagenOpslaan(input) {
@@ -687,5 +702,5 @@
     }
   }
 
-  window.VsvkTeam = { open, stop, model: { ui, model, teamHTML, zichtbareMedewerkers, hoverKaartHTML, afwGridHTML, certViewHTML, keurStatus, afwPeriode, afwKleur, set perms(v) { perms = v; } } };
+  window.VsvkTeam = { open, stop, model: { ui, model, magAfw, magRij, teamHTML, zichtbareMedewerkers, hoverKaartHTML, afwGridHTML, certViewHTML, keurStatus, afwPeriode, afwKleur, set perms(v) { perms = v; } } };
 })();

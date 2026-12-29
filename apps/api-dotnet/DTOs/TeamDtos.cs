@@ -9,7 +9,7 @@ public sealed record TeamAbsenceDto(
   Guid Id, string Soort, Guid? MedewerkerId, Guid? MaterieelId, string Wie, string? Sub,
   string Type, DateOnly Van, DateOnly Tot, bool HeleDag, decimal? StartUur, decimal? EindUur,
   string? Opmerking, long Version, DateTimeOffset GemeldOp, string GemeldDoor,
-  DateTimeOffset GewijzigdOp, string GewijzigdDoor)
+  DateTimeOffset GewijzigdOp, string GewijzigdDoor, bool Inhuur = false)
 {
   public string ETag => Vsvk.Api.Http.StrongEtag.Format(Version);
 }
@@ -23,7 +23,7 @@ public sealed record TeamDayOutResult(TeamAbsenceDto? Absence, Guid? SplitId, bo
 public sealed record TeamSignalJobDto(Guid Id, DateOnly Datum, string Klant);
 public sealed record TeamAbsenceConflictDto(
   Guid AfwezigheidId, Guid? MedewerkerId, Guid? MaterieelId, string Wie, string Soort,
-  string Type, string Kleur, string Periode, List<TeamSignalJobDto> Klussen);
+  string Type, string Kleur, string Periode, List<TeamSignalJobDto> Klussen, bool Inhuur = false);
 public sealed record TeamSignalsDto(
   int NuAfwezig, int Ziek, int BotstMetPlanning, int CertVerlopen, int CertBinnenkort,
   int SignaalDagen, List<TeamAbsenceConflictDto> Botsingen);
@@ -33,7 +33,7 @@ public sealed record TeamRosterAbsenceCellDto(Guid Id, string Type, string Kort,
 public sealed record TeamRosterCellDto(
   TeamRosterAbsenceCellDto? Afwezigheid, bool Dag, bool Nacht, bool Botsing, List<string> Tooltip);
 public sealed record TeamRosterSignalDto(string St, string Tekst);
-/// <summary>Rij in het rooster. Contract: intern (user_information), loondienst of zzp (inhuurmedewerkers); OpPlanbord false = niet declarabel.</summary>
+/// <summary>Rij in het rooster. Contract: intern (user_information), loondienst, zzp of extern (inhuurmedewerkers); OpPlanbord false = niet declarabel.</summary>
 public sealed record TeamRosterRowDto(
   Guid Id, string Naam, string? Sub, TeamRosterSignalDto? Signaal,
   Dictionary<string, TeamRosterCellDto> Cellen, bool OpPlanbord = true, string? Contract = null);
@@ -79,7 +79,8 @@ public sealed record TeamReplacementRowDto(
   Guid KlusId, Guid WerkopdrachtId, long Version, DateOnly Datum, string Tijd, string Klant,
   string Kop, List<TeamReplacementCandidateDto> Kandidaten, string Voorstel);
 public sealed record TeamReplacementDto(
-  Guid AfwezigheidId, string Wie, string Type, string Periode, List<TeamReplacementRowDto> Rijen);
+  Guid AfwezigheidId, string Wie, string Type, string Periode, List<TeamReplacementRowDto> Rijen,
+  bool Inhuur = false, string Soort = "mw");
 public sealed record TeamReplacementChoiceDto(Guid KlusId, DateOnly Datum, string Keuze, long Version);
 public sealed record TeamReplacementRequest(List<TeamReplacementChoiceDto> Rijen);
 public sealed record TeamReplacementResult(int KlussenAangepast, int WerkbonnenVervallen);

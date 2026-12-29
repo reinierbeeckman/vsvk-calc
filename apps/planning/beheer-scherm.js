@@ -22,7 +22,7 @@
     ['werken', 'Werkopdrachten', [['wk.wo', 'Werkopdrachten maken & wijzigen']]],
     ['planning', 'Planbord', [['pb.bord', 'Plannen: dag, nacht en week']]],
     ['werkbonnen', 'Werkbonnen', [['wb.maak', '1 Maken & printen'], ['wb.binnen', '2 Binnen & digitaliseren'], ['wb.inkoop', '3 Inkoop'], ['wb.verkoop', '4 Verkoop'], ['wb.proforma', '5 Proforma & factuur'], ['wb.selfbill', '6 Self-bill ZZP']]],
-    ['team', 'Team', [['team.afw', 'Afwezigheid & beschikbaarheid'], ['team.cert', 'Certificaten & keuringen'], ['team.loon', 'Loon per maand']]],
+    ['team', 'Team', [['team.afw', 'Afwezigheid: eigen personeel & materieel'], ['team.afwinh', 'Afwezigheid: zzp & extern'], ['team.reden', 'Reden van afwezigheid eigen personeel zien'], ['team.cert', 'Certificaten & keuringen'], ['team.loon', 'Loon per maand']]],
     ['lijsten', 'Lijsten', [['l.medewerkers', 'Medewerkers'], ['l.klanten', 'Klanten'], ['l.materieel', 'Materieel'], ['l.artikelen', 'Artikelen'], ['l.ordernummers', 'Ordernummers'], ['l.tarieven', 'Arbeid'], ['l.leveranciers', 'Leveranciers'], ['l.materieeltarieven', 'Materieeltarieven'], ['l.instellingen', 'Instellingen']]]];
   const NIVEAUS = [['geen', 'Geen'], ['bekijk', 'Bekijken'], ['bewerk', 'Bewerken']];
   const UITLEG = {

@@ -46,7 +46,7 @@ function setup(permissions) {
   };
   return { window, container, app, request, urls, handlers, open: () => window.VsvkTeam.open({ container, request, permissions }) };
 }
-const alles = { canViewTeamAfwezigheid: true, canEditTeamAfwezigheid: true, canViewTeamCertificaten: true, canEditTeamCertificaten: true };
+const alles = { canViewTeamAfwezigheid: true, canEditTeamAfwezigheid: true, canEditTeamInhuur: true, canViewTeamReden: true, canViewTeamCertificaten: true, canEditTeamCertificaten: true };
 const count = (html, re) => (html.match(re) || []).length;
 
 test('team toont tegels, botsingen en het raster zoals in het prototype', async () => {
@@ -177,4 +177,34 @@ test('zoeken op medewerker toont in rooster en certificaten alleen wie past', as
   typ('');
   assert.match(t.app.innerHTML, /data-kaart="mw:m1"/);
   assert.match(t.app.innerHTML, /data-kaart="mat:x1"/);
+});
+
+/* planner: zzp en extern melden, eigen personeel alleen zien zonder reden */
+async function alsPlanner() {
+  const t = setup({ canViewTeamAfwezigheid: true, canEditTeamInhuur: true, canViewTeamReden: false });
+  await t.open();
+  const r = t.window.VsvkTeam.model.model.roster;
+  r.medewerkers[0].contract = 'intern';
+  r.medewerkers[0].cellen['2026-11-23'].afwezigheid = { id: 'a1', type: 'Afwezig', kort: 'A', kleur: 'k8', deel: false };
+  r.medewerkers.push({ id: 'e1', naam: 'Eva Extern', sub: 'Vakman · extern', contract: 'extern', signaal: null, cellen: {} });
+  return t;
+}
+
+test('planner: uitleg, knoppen en tegels volgen het gesplitste recht', async () => {
+  const t = await alsPlanner(), html = t.window.VsvkTeam.model.teamHTML();
+  assert.match(html, /Je kunt alleen afwezigheid melden voor zzp'ers en externen/);
+  assert.match(html, /data-act="afwnieuw">\+ Afwezigheid/);
+  assert.match(html, /data-act="matniet" disabled>/);
+  assert.doesNotMatch(html, /<small>Ziek<\/small>|Vervanging regelen/);
+  assert.match(html, /data-kaart="mw:e1"/);
+  assert.match(html, /<\/i>A Afwezig<\/span>/);
+});
+
+test('planner: alleen zzp en extern zijn te wijzigen', async () => {
+  const m = (await alsPlanner()).window.VsvkTeam.model;
+  assert.equal(m.magRij('mw', 'm1'), false);
+  assert.equal(m.magRij('mat', 'x1'), false);
+  assert.equal(m.magRij('mw', 'e1'), true);
+  assert.equal(m.magAfw('mw', 'loondienst'), false);
+  assert.equal(m.magAfw('mw', 'zzp'), true);
 });

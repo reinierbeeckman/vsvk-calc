@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Vsvk.Api.Auth;
 using Vsvk.Api.DTOs;
 using Vsvk.Api.Services;
 
@@ -36,18 +37,17 @@ public sealed partial class TeamRepository
   }
 
   public async Task<TeamSignalsDto> GetSignalsAsync(
-    Guid? branchId, DateOnly today, CancellationToken cancellationToken)
+    Guid? branchId, DateOnly today, TeamZicht zicht, CancellationToken cancellationToken)
   {
     var through = today.AddDays(30);
-    var absences = await AbsenceQuery(branchId)
-      .Where(item => item.Van <= through && item.Tot >= today)
-      .OrderBy(item => item.Van).ThenBy(item => item.Id)
-      .Select(item => new Afwezigheid
+    var visible = zicht.Filter(await ListAbsencesAsync(today, through, branchId, cancellationToken));
+    var hired = visible.Where(item => item.Inhuur).Select(item => item.Id).ToHashSet();
+    var absences = visible.Select(item => new Afwezigheid
       {
-        Id = item.Id, Soort = item.Soort, MedewerkerId = item.MedewerkerId ?? item.InhuurmedewerkerId, MaterieelId = item.MaterieelId,
+        Id = item.Id, Soort = item.Soort, MedewerkerId = item.MedewerkerId, MaterieelId = item.MaterieelId,
         Type = item.Type, Van = item.Van, Tot = item.Tot, HeleDag = item.HeleDag,
         StartUur = item.StartUur, EindUur = item.EindUur
-      }).ToListAsync(cancellationToken);
+      }).ToList();
     var assignments = await LoadAssignmentsAsync(today.AddDays(-1), through, branchId, cancellationToken);
     var current = absences.Where(item => item.Van <= today && item.Tot >= today && item.Soort == "mw").ToList();
     var conflicts = absences.Select(absence => new
@@ -63,7 +63,8 @@ public sealed partial class TeamRepository
           ?? GetResourceName(item.Absence, assignments),
         item.Absence.Soort, item.Absence.Type, AbsenceColor(item.Absence.Type),
         FormatPeriod(item.Absence.Van, item.Absence.Tot),
-        item.Jobs.Select(job => new TeamSignalJobDto(job.KlusId, job.Datum, job.Klant)).ToList()))
+        item.Jobs.Select(job => new TeamSignalJobDto(job.KlusId, job.Datum, job.Klant)).ToList(),
+        hired.Contains(item.Absence.Id)))
       .ToList();
     var certificates = await GetCertificatesAsync(branchId, today, cancellationToken);
     var settings = await context.TeamInstellingen.AsNoTracking().SingleAsync(item => item.Id == 1, cancellationToken);
@@ -76,19 +77,20 @@ public sealed partial class TeamRepository
   }
 
   public async Task<TeamRosterDto> GetRosterAsync(
-    DateOnly from, int days, Guid? branchId, DateOnly today, CancellationToken cancellationToken)
+    DateOnly from, int days, Guid? branchId, DateOnly today, TeamZicht zicht, CancellationToken cancellationToken)
   {
     var to = from.AddDays(days - 1);
-    var employees = await LoadEmployeesAsync(branchId, activeOnly: true, cancellationToken, metInhuur: true);
-    var equipment = await LoadEquipmentAsync(branchId, cancellationToken);
-    var absences = await ListAbsencesAsync(from.AddDays(-1), to, branchId, cancellationToken);
+    var employees = (await LoadEmployeesAsync(branchId, activeOnly: true, cancellationToken, metInhuur: true, metExtern: true))
+      .Where(item => zicht.Voor(item.Contract is InhuurContract.Zzp or InhuurContract.Extern) != TeamAccess.None).ToList();
+    var equipment = zicht.Eigen == TeamAccess.None ? [] : await LoadEquipmentAsync(branchId, cancellationToken);
+    var absences = zicht.Filter(await ListAbsencesAsync(from.AddDays(-1), to, branchId, cancellationToken));
     var assignments = await LoadAssignmentsAsync(from.AddDays(-1), to, branchId, cancellationToken);
     var settings = await context.TeamInstellingen.AsNoTracking().SingleAsync(item => item.Id == 1, cancellationToken);
     var dates = Enumerable.Range(0, days).Select(offset => from.AddDays(offset)).ToList();
 
     var employeeRows = employees.Select(employee => BuildRosterRow(
       employee.Id, employee.Naam, employee.Contract == "intern" ? employee.Functie
-        : string.Join(" · ", new[] { employee.Functie, employee.Contract == "zzp" ? "zzp" : "loondienst" }.Where(part => !string.IsNullOrWhiteSpace(part))),
+        : string.Join(" · ", new[] { employee.Functie, employee.Contract }.Where(part => !string.IsNullOrWhiteSpace(part))),
       EmployeeSignal(employee.Skills, today, settings.SignaalDagen),
       "mw", dates, absences, assignments) with { OpPlanbord = employee.OpPlanbord, Contract = employee.Contract }).ToList();
     var equipmentRows = equipment.Select(item => BuildRosterRow(
@@ -149,7 +151,7 @@ public sealed partial class TeamRepository
   }
 
   public async Task<TeamEmployeeCardDto?> GetEmployeeCardAsync(
-    Guid employeeId, Guid? branchId, DateOnly today, CancellationToken cancellationToken)
+    Guid employeeId, Guid? branchId, DateOnly today, TeamZicht zicht, CancellationToken cancellationToken)
   {
     var employee = await context.UserInformation.AsNoTracking()
       .Where(item => item.KeycloakSubject == employeeId &&
@@ -163,9 +165,9 @@ public sealed partial class TeamRepository
           .Select(skill => new { skill.Skill.Name, skill.DiplomaOn, skill.ValidUntil }).ToList()
       })
       .SingleOrDefaultAsync(cancellationToken);
-    if (employee is null) return await GetInhuurCardAsync(employeeId, branchId, today, cancellationToken);
+    if (employee is null) return await GetInhuurCardAsync(employeeId, branchId, today, zicht, cancellationToken);
 
-    var absences = await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken);
+    var absences = zicht.Filter(await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken));
     var employeeAbsences = absences.Where(item => item.Soort == "mw" && item.MedewerkerId == employeeId).ToList();
     var assignments = await LoadAssignmentsAsync(today.AddDays(-1), today.AddYears(1), branchId, cancellationToken,
       employeeId, "mw");
@@ -188,7 +190,7 @@ public sealed partial class TeamRepository
 
   /// <summary>Kaart van een medewerker uit inhuurmedewerkers (loondienst buitendienst of zzp); certificaten volgen later.</summary>
   private async Task<TeamEmployeeCardDto?> GetInhuurCardAsync(
-    Guid id, Guid? branchId, DateOnly today, CancellationToken cancellationToken)
+    Guid id, Guid? branchId, DateOnly today, TeamZicht zicht, CancellationToken cancellationToken)
   {
     var person = await context.Inhuurmedewerkers.AsNoTracking()
       .Where(item => item.Id == id && (branchId == null || item.VestigingId == null || item.VestigingId == branchId))
@@ -199,7 +201,7 @@ public sealed partial class TeamRepository
       })
       .SingleOrDefaultAsync(cancellationToken);
     if (person is null) return null;
-    var absences = await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken);
+    var absences = zicht.Filter(await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken));
     var assignments = await LoadAssignmentsAsync(today.AddDays(-1), today.AddYears(1), branchId, cancellationToken, id, "mw");
     var cards = absences.Where(item => item.Soort == "mw" && item.MedewerkerId == id).Select(item => new TeamCardAbsenceDto(
       item.Id, item.Type, item.Van, item.Tot, item.Opmerking, item.Version,
@@ -213,11 +215,11 @@ public sealed partial class TeamRepository
       .Select(item => item with { Status = CertificateStatus(item.GeldigTot, today, settings.SignaalDagen) }).ToList();
     return new(person.Id, null, person.Naam, person.Functie, person.Telefoon, person.Email, person.Vestiging,
       person.Actief, person.Version, cards, UpcomingJobs(assignments, id, "mw", today), skills, person.OpPlanbord,
-      person.ContractType == InhuurContract.Zzp ? "zzp" : "loondienst");
+      person.ContractType);
   }
 
   public async Task<TeamEquipmentCardDto?> GetEquipmentCardAsync(
-    Guid equipmentId, Guid? branchId, DateOnly today, CancellationToken cancellationToken)
+    Guid equipmentId, Guid? branchId, DateOnly today, TeamZicht zicht, CancellationToken cancellationToken)
   {
     var equipment = await context.MaterieelItems.AsNoTracking()
       .Where(item => item.Id == equipmentId && item.IsActive &&
@@ -231,7 +233,7 @@ public sealed partial class TeamRepository
       .SingleOrDefaultAsync(cancellationToken);
     if (equipment is null) return null;
 
-    var absences = await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken);
+    var absences = zicht.Filter(await ListAbsencesAsync(today.AddDays(-60), DateOnly.MaxValue, branchId, cancellationToken));
     var equipmentAbsences = absences.Where(item => item.Soort == "mat" && item.MaterieelId == equipmentId).ToList();
     var assignments = await LoadAssignmentsAsync(today.AddDays(-1), today.AddYears(1), branchId, cancellationToken,
       equipmentId, "mat");
@@ -250,10 +252,10 @@ public sealed partial class TeamRepository
       equipment.Version, cards, upcoming);
   }
 
-  /// <param name="metInhuur">Ook medewerkers uit inhuurmedewerkers (loondienst en zzp, niet extern). Alleen voor
-  /// overzichten; vervanging zet een inzet op een medewerker uit user_information.</param>
+  /// <param name="metInhuur">Ook medewerkers uit inhuurmedewerkers in loondienst en zzp.</param>
+  /// <param name="metExtern">Daarbij ook externen.</param>
   private async Task<List<EmployeeRow>> LoadEmployeesAsync(
-    Guid? branchId, bool activeOnly, CancellationToken cancellationToken, bool metInhuur = false)
+    Guid? branchId, bool activeOnly, CancellationToken cancellationToken, bool metInhuur = false, bool metExtern = false)
   {
     var query = context.UserInformation.AsNoTracking();
     if (activeOnly) query = query.Where(item => item.IsActive);
@@ -270,13 +272,14 @@ public sealed partial class TeamRepository
     if (!metInhuur) return intern;
     var vandaag = TeamScheduleRules.NetherlandsToday;
     var inhuurQuery = context.Inhuurmedewerkers.AsNoTracking()
-      .Where(item => item.ContractType == InhuurContract.Loondienst || item.ContractType == InhuurContract.Zzp);
+      .Where(item => item.ContractType == InhuurContract.Loondienst || item.ContractType == InhuurContract.Zzp ||
+        (metExtern && item.ContractType == InhuurContract.Extern));
     if (activeOnly) inhuurQuery = inhuurQuery.Where(item => item.Actief && (item.UitDienstPer == null || item.UitDienstPer > vandaag));
     if (branchId.HasValue) inhuurQuery = inhuurQuery.Where(item => item.VestigingId == null || item.VestigingId == branchId);
     var inhuur = await inhuurQuery
       .Select(item => new EmployeeRow(item.Id, item.Naam, item.Functie,
         context.Vestigingen.Where(branch => branch.Id == item.VestigingId).Select(branch => branch.Naam).FirstOrDefault(),
-        item.Version, new List<TeamSkillDto>(), item.ContractType == InhuurContract.Zzp ? "zzp" : "loondienst", item.OpPlanbord))
+        item.Version, new List<TeamSkillDto>(), item.ContractType, item.OpPlanbord))
       .ToListAsync(cancellationToken);
     var inhuurIds = inhuur.Select(item => item.Id).ToList();
     var inhuurSkills = (await InhuurSkillsAsync(inhuurIds, cancellationToken));
@@ -378,7 +381,7 @@ public sealed partial class TeamRepository
   private static List<TeamJobImpactDto> FindImpacts(
     Afwezigheid absence, List<TeamAssignment> assignments, DateOnly notBefore)
   {
-    var resourceId = absence.MedewerkerId ?? absence.MaterieelId;
+    var resourceId = absence.MedewerkerId ?? absence.InhuurmedewerkerId ?? absence.MaterieelId;
     if (resourceId is null) return [];
     return assignments.Where(item => item.Soort == absence.Soort && item.ResourceId == resourceId &&
         item.Datum >= notBefore && item.Start.HasValue && item.Eind.HasValue)
@@ -470,14 +473,14 @@ public sealed partial class TeamRepository
   {
     "Verlof" => "V", "Ziek" => "Z", "Cursus" => "C", "Bijzonder verlof" => "BV",
     "Vrije dag / ATV" => "ATV", "Onderhoud" => "OH", "Reparatie" => "R",
-    "Verhuurd" => "VH", "Keuring" => "K", _ => type
+    "Verhuurd" => "VH", "Keuring" => "K", TeamZicht.Verborgen => "A", _ => type
   };
 
   private static string AbsenceColor(string type) => type switch
   {
     "Verlof" or "Verhuurd" => "k2", "Ziek" or "Reparatie" => "danger",
     "Cursus" or "Keuring" => "k4", "Bijzonder verlof" or "Onderhoud" => "k5",
-    "Vrije dag / ATV" => "k7", _ => "k2"
+    "Vrije dag / ATV" => "k7", TeamZicht.Verborgen => "k8", _ => "k2"
   };
 
   private static string FormatPeriod(DateOnly from, DateOnly to) =>

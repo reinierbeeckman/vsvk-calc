@@ -20,7 +20,8 @@ public sealed partial class TeamRepository(VsvkDbContext context)
           : item.Materieel!.MaterieelCategorie != null ? item.Materieel.MaterieelCategorie.Naam : item.Materieel.Omschrijving,
         item.Type, item.Van, item.Tot, item.HeleDag, item.StartUur, item.EindUur,
         item.Opmerking, item.Version, item.GemeldOp, item.GemeldDoor,
-        item.GewijzigdOp, item.GewijzigdDoor))
+        item.GewijzigdOp, item.GewijzigdDoor,
+        item.Inhuurmedewerker != null && item.Inhuurmedewerker.ContractType != InhuurContract.Loondienst))
       .FirstOrDefaultAsync(cancellationToken);
 
   public async Task<List<TeamAbsenceDto>> ListAbsencesAsync(
@@ -38,7 +39,8 @@ public sealed partial class TeamRepository(VsvkDbContext context)
           : item.Materieel!.MaterieelCategorie != null ? item.Materieel.MaterieelCategorie.Naam : item.Materieel.Omschrijving,
         item.Type, item.Van, item.Tot, item.HeleDag, item.StartUur, item.EindUur,
         item.Opmerking, item.Version, item.GemeldOp, item.GemeldDoor,
-        item.GewijzigdOp, item.GewijzigdDoor))
+        item.GewijzigdOp, item.GewijzigdDoor,
+        item.Inhuurmedewerker != null && item.Inhuurmedewerker.ContractType != InhuurContract.Loondienst))
       .ToListAsync(cancellationToken);
 
   public async Task<TeamAbsenceMutationResult> CreateAbsenceAsync(
@@ -402,6 +404,19 @@ public sealed partial class TeamRepository(VsvkDbContext context)
         ? item.Inhuurmedewerker!.VestigingId == null || item.Inhuurmedewerker.VestigingId == branchId
         : item.Materieel!.StandplaatsId == null || item.Materieel.StandplaatsId == branchId);
   }
+
+  /// <summary>Gaat het om een zzp'er of externe (true) of om eigen personeel, loondienst of materieel (false)?</summary>
+  public async Task<bool> IsInhuurAsync(TeamAbsenceRequest request, CancellationToken cancellationToken) =>
+    request.Soort == "mw" && request.MedewerkerId is { } id &&
+    !await context.UserInformation.AsNoTracking().AnyAsync(item => item.KeycloakSubject == id, cancellationToken) &&
+    await context.Inhuurmedewerkers.AsNoTracking().AnyAsync(item =>
+      item.Id == id && item.ContractType != InhuurContract.Loondienst, cancellationToken);
+
+  /// <summary>Hetzelfde voor een bestaande melding; null als die er (in deze vestiging) niet is.</summary>
+  public async Task<bool?> IsInhuurAsync(Guid absenceId, Guid? branchId, CancellationToken cancellationToken) =>
+    await AbsenceQuery(branchId).Where(item => item.Id == absenceId)
+      .Select(item => (bool?)(item.Inhuurmedewerker != null && item.Inhuurmedewerker.ContractType != InhuurContract.Loondienst))
+      .SingleOrDefaultAsync(cancellationToken);
 
   /// <summary>Id van een afwezige medewerker: uit user_information of anders uit inhuurmedewerkers.</summary>
   private async Task<(Guid? MedewerkerId, Guid? InhuurmedewerkerId)> WieAsync(TeamAbsenceRequest request, CancellationToken cancellationToken)

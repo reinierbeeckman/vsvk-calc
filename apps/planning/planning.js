@@ -52,12 +52,14 @@
     const boardPermissions = magBewerken('pb.bord');
     const workSlipPermissions = magBewerken('wb.maak', 'wb.binnen');
     const teamPermissions = mijnRechten.then(rechten => ({
-      canViewTeamAfwezigheid: recht(rechten, 'team.afw') !== 'geen', canEditTeamAfwezigheid: recht(rechten, 'team.afw') === 'bewerk',
+      canViewTeamAfwezigheid: recht(rechten, 'team.afw') !== 'geen' || recht(rechten, 'team.afwinh') !== 'geen',
+      canEditTeamAfwezigheid: recht(rechten, 'team.afw') === 'bewerk', canEditTeamInhuur: recht(rechten, 'team.afwinh') === 'bewerk',
+      canViewTeamReden: recht(rechten, 'team.reden') !== 'geen' || recht(rechten, 'team.afw') === 'bewerk',
       canViewTeamCertificaten: recht(rechten, 'team.cert') !== 'geen', canEditTeamCertificaten: recht(rechten, 'team.cert') === 'bewerk'
     }));
     const SECTIE_ONDERDELEN = {
       Overzicht: ['ov.taken'], Werkopdrachten: ['wk.wo'], Planbord: ['pb.bord'],
-      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.cert', 'team.loon'],
+      Werkbonnen: ['wb.maak', 'wb.binnen', 'wb.inkoop', 'wb.verkoop', 'wb.proforma', 'wb.selfbill'], Team: ['team.afw', 'team.afwinh', 'team.cert', 'team.loon'],
       Lijsten: ['l.medewerkers', 'l.klanten', 'l.materieel', 'l.artikelen', 'l.ordernummers', 'l.tarieven', 'l.leveranciers', 'l.materieeltarieven', 'l.instellingen']
     };
     const BEHEER = ['instellingen', 'huisstijl', 'rollen'];

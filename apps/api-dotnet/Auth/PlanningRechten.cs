@@ -53,7 +53,8 @@ public static class PlanningRechten
     ]),
     new("team", "Team",
     [
-      new("team.afw", "Afwezigheid & beschikbaarheid"), new("team.cert", "Certificaten & keuringen"),
+      new("team.afw", "Afwezigheid: eigen personeel & materieel"), new("team.afwinh", "Afwezigheid: zzp & extern"),
+      new("team.reden", "Reden van afwezigheid eigen personeel zien"), new("team.cert", "Certificaten & keuringen"),
       new("team.loon", "Loon per maand")
     ]),
     new("lijsten", "Lijsten",
@@ -83,13 +84,13 @@ public static class PlanningRechten
   /// <summary>Standaardrechten uit het klantontwerp, in de volgorde van <see cref="AlleOnderdelen"/>.</summary>
   private static readonly IReadOnlyDictionary<string, PlanningNiveau[]> StandaardTabel = new Dictionary<string, PlanningNiveau[]>
   {
-    //                  ov  wk  pb  maak binn inko verk prof self afw cert loon med kla mat art ord tar lev mtar inst
-    ["planner"] =        [W, W, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
-    ["bonnen"] =         [G, G, G, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
-    ["bedrijfsleider"] = [K, K, G, G, G, W, W, G, G, W, W, W, W, W, W, W, W, W, W, W, W],
-    ["administratie"] =  [G, G, K, G, G, W, G, W, G, K, K, W, G, G, G, G, G, G, G, G, G],
-    ["hoofdadmin"] =     [K, K, K, K, K, K, K, W, W, K, K, K, K, K, K, K, K, K, K, K, K],
-    ["basis"] =          [G, G, K, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G]
+    //                  ov  wk  pb  maak binn inko verk prof self afw inh reden cert loon med kla mat art ord tar lev mtar inst
+    ["planner"] =        [W, W, W, W, G, G, G, G, G, K, W, G, G, G, G, G, G, G, G, G, G, G, G],
+    ["bonnen"] =         [G, G, G, W, W, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G],
+    ["bedrijfsleider"] = [K, K, G, G, G, W, W, G, G, W, W, W, W, W, W, W, W, W, W, W, W, W, W],
+    ["administratie"] =  [G, G, K, G, G, W, G, W, G, K, K, K, K, W, G, G, G, G, G, G, G, G, G],
+    ["hoofdadmin"] =     [K, K, K, K, K, K, K, W, W, K, K, K, K, K, K, K, K, K, K, K, K, K, K],
+    ["basis"] =          [G, G, K, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G]
   };
 
   /// <summary>Standaardrechten voor een rol; een eigen rol staat overal op Bekijken.</summary>

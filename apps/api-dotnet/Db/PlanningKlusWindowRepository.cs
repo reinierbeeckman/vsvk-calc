@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vsvk.Api.Auth;
 using Vsvk.Api.DTOs;
 using System.Data;
 using Vsvk.Api.Services;
@@ -40,6 +41,14 @@ public sealed class PlanningKlusWindowRepository(
     string Soort, Guid ResourceId, DateOnly Datum, decimal Start, decimal Duur,
     string Klant, Guid KlusId);
 
+  /// <summary>Mag de gebruiker de reden van afwezigheid van eigen personeel zien? Standaard niet (veiligste stand).</summary>
+  public bool AfwezigheidRedenZichtbaar { get; set; }
+
+  private AbsenceRow Masker(AbsenceRow absence) => absence.Soort == "mw" && !AfwezigheidRedenZichtbaar
+    ? absence with { Type = TeamZicht.Verborgen } : absence;
+
+  private static string MetReden(string text, string type) => type == TeamZicht.Verborgen ? text : $"{text}: {type}";
+
   public async Task<PlanningKlusWindowDto?> GetAsync(
     Guid jobId, bool canEdit, CancellationToken cancellationToken)
   {
@@ -75,12 +84,12 @@ public sealed class PlanningKlusWindowRepository(
     var date = job.Datum ?? job.StartDatum;
     var employeeRows = await LoadEmployeesAsync(cancellationToken);
     var equipmentRows = await LoadEquipmentAsync(cancellationToken);
-    var absenceRows = await context.Afwezigheden.AsNoTracking()
+    var absenceRows = (await context.Afwezigheden.AsNoTracking()
       .Where(item => item.Van <= date.AddDays(1) && item.Tot >= date.AddDays(-1))
       .Select(item => new AbsenceRow(
         item.Id, item.Soort, item.MedewerkerId, item.MaterieelId, item.Type,
         item.Van, item.Tot, item.HeleDag, item.StartUur, item.EindUur))
-      .ToListAsync(cancellationToken);
+      .ToListAsync(cancellationToken)).Select(Masker).ToList();
     var otherOrders = await board.ListAsync(date.AddDays(-1), date.AddDays(1), cancellationToken);
     var otherIntervals = otherOrders.SelectMany(item => Intervals(item))
       .Where(item => item.KlusId != jobId).ToList();
@@ -149,7 +158,7 @@ public sealed class PlanningKlusWindowRepository(
             absence.Van, absence.Tot, absence.HeleDag, absence.StartUur, absence.EindUur))
       {
         var id = absence.MedewerkerId ?? absence.MaterieelId;
-        warnings.Add(new("afwezig", id, "", $"Afwezig: {absence.Type}", absence.Id));
+        warnings.Add(new("afwezig", id, "", MetReden("Afwezig", Masker(absence).Type), absence.Id));
       }
     }
 
@@ -837,7 +846,7 @@ public sealed class PlanningKlusWindowRepository(
       var name = employee?.Naam ?? assignment.Inhuurmedewerker ?? "Inhuur";
       var interval = ownIntervals.FirstOrDefault(item => item.Soort == "mw" && item.ResourceId == id.Value);
       if (interval is not null && FindAbsence(absences, "mw", id.Value, interval) is { } absence)
-        warnings.Add(new("afwezig", id, name, $"{name} is afwezig: {absence.Type}", absence.Id));
+        warnings.Add(new("afwezig", id, name, MetReden($"{name} is afwezig", absence.Type), absence.Id));
       if (employee is not null)
         foreach (var skill in employee.Skills.Where(item => item.GeldigTot.HasValue &&
           item.GeldigTot.Value < date))

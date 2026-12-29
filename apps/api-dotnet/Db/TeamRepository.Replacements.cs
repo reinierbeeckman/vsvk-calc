@@ -13,12 +13,15 @@ public sealed partial class TeamRepository
     var absence = await AbsenceQuery(branchId)
       .SingleOrDefaultAsync(item => item.Id == absenceId, cancellationToken);
     if (absence is null) return null;
+    // iemand uit inhuurmedewerkers (loondienst, zzp of extern) telt net zo goed als een eigen medewerker
+    var absentId = absence.MedewerkerId ?? absence.InhuurmedewerkerId;
+    var hired = await IsInhuurAsync(absenceId, branchId, cancellationToken) == true;
 
     var impactTo = absence.Tot > today.AddYears(1) ? today.AddYears(1) : absence.Tot;
     var assignments = await LoadAssignmentsAsync(today.AddDays(-1), impactTo, branchId, cancellationToken);
     var jobs = FindImpacts(absence, assignments, today)
       .Where(job => IsUpcoming(job, assignments, absence.Soort,
-        absence.MedewerkerId ?? absence.MaterieelId, today))
+        absentId ?? absence.MaterieelId, today))
       .ToList();
     var jobIds = jobs.Select(item => item.KlusId).Distinct().ToList();
     var needs = await context.Klussen.AsNoTracking().Where(item => jobIds.Contains(item.Id))
@@ -28,21 +31,25 @@ public sealed partial class TeamRepository
         Needs = item.Behoeften.Where(need => need.Soort == "mens")
           .Select(need => new { need.Rol, need.Skill }).ToList()
       }).ToDictionaryAsync(item => item.Id, item => item.Needs, cancellationToken);
-    var employees = await LoadEmployeesAsync(branchId, activeOnly: true, cancellationToken);
+    var employees = await LoadEmployeesAsync(branchId, activeOnly: true, cancellationToken,
+      metInhuur: absence.InhuurmedewerkerId.HasValue, metExtern: absence.InhuurmedewerkerId.HasValue);
     var equipment = await LoadEquipmentAsync(branchId, cancellationToken);
     var otherAbsences = await ListAbsencesAsync(today.AddDays(-1), impactTo, branchId, cancellationToken);
     var absentFunction = absence.MedewerkerId.HasValue
       ? await context.UserInformation.AsNoTracking()
         .Where(item => item.KeycloakSubject == absence.MedewerkerId.Value)
         .Select(item => item.JobTitle).SingleOrDefaultAsync(cancellationToken)
-      : null;
+      : absence.InhuurmedewerkerId.HasValue
+        ? await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Id == absence.InhuurmedewerkerId.Value)
+          .Select(item => item.Functie).SingleOrDefaultAsync(cancellationToken)
+        : null;
     var selectedByOrder = new Dictionary<Guid, Guid>();
     var rows = new List<TeamReplacementRowDto>();
 
     foreach (var job in jobs)
     {
       var source = assignments.First(item => item.Soort == absence.Soort &&
-        item.ResourceId == (absence.MedewerkerId ?? absence.MaterieelId) &&
+        item.ResourceId == (absentId ?? absence.MaterieelId) &&
         item.KlusId == job.KlusId && item.Datum == job.Datum);
       var jobNeeds = needs.GetValueOrDefault(job.KlusId) ?? [];
       var required = absence.Soort == "mw"
@@ -52,7 +59,7 @@ public sealed partial class TeamRepository
         : null;
       var candidates = absence.Soort == "mw"
         ? EmployeeCandidates(source, jobNeeds.Count > 0 ? required?.Rol ?? absentFunction : null,
-          required?.Skill, absentFunction, employees, assignments, otherAbsences, absence.MedewerkerId!.Value)
+          required?.Skill, absentFunction, employees, assignments, otherAbsences, absentId!.Value)
         : EquipmentCandidates(source, equipment, assignments, otherAbsences, absence.MaterieelId!.Value);
       var preferred = selectedByOrder.TryGetValue(source.WerkopdrachtId, out var selectedId)
         ? candidates.FirstOrDefault(item => item.Id == selectedId && !item.AlGepland)
@@ -64,7 +71,10 @@ public sealed partial class TeamRepository
         candidates, proposal?.Id.ToString("D") ?? "weg"));
     }
 
-    var who = absence.Soort == "mw"
+    var who = absence.InhuurmedewerkerId.HasValue
+      ? await context.Inhuurmedewerkers.AsNoTracking().Where(item => item.Id == absence.InhuurmedewerkerId)
+        .Select(item => item.Naam).SingleAsync(cancellationToken)
+      : absence.Soort == "mw"
       ? await context.UserInformation.AsNoTracking()
         .Where(item => item.KeycloakSubject == absence.MedewerkerId)
         .Select(item => item.DisplayName ?? "Onbekende medewerker").SingleAsync(cancellationToken)
@@ -72,7 +82,7 @@ public sealed partial class TeamRepository
         .Where(item => item.Id == absence.MaterieelId)
         .Select(item => item.Kenteken ?? item.Zoeknaam ?? item.Omschrijving ?? "Materieel")
         .SingleAsync(cancellationToken);
-    return new(absenceId, who, absence.Type, FormatPeriod(absence.Van, absence.Tot), rows);
+    return new(absenceId, who, absence.Type, FormatPeriod(absence.Van, absence.Tot), rows, hired, absence.Soort);
   }
 
   public async Task<TeamReplacementApplyResult> ApplyReplacementAsync(
@@ -116,6 +126,11 @@ public sealed partial class TeamRepository
       }
     }
 
+    var replacementIds = changedRows.Where(item => item.Keuze != "weg").Select(item => Guid.Parse(item.Keuze)).Distinct().ToList();
+    var hiredReplacements = absence.Soort == "mw"
+      ? (await context.Inhuurmedewerkers.AsNoTracking().Where(item => replacementIds.Contains(item.Id))
+        .Select(item => item.Id).ToListAsync(cancellationToken)).ToHashSet()
+      : [];
     var changed = 0;
     var slipsExpired = 0;
     foreach (var row in changedRows)
@@ -125,7 +140,8 @@ public sealed partial class TeamRepository
       {
         var assignment = await context.Inzetten.AsNoTracking()
           .Where(item => item.KlusId == row.KlusId && item.Datum == row.Datum &&
-            item.Actief && item.MedewerkerId == absence.MedewerkerId)
+            item.Actief && item.MedewerkerId == absence.MedewerkerId &&
+            item.InhuurmedewerkerId == absence.InhuurmedewerkerId)
           .Select(item => new { item.Id, item.Werkbon })
           .SingleOrDefaultAsync(cancellationToken);
         if (assignment is null)
@@ -135,29 +151,35 @@ public sealed partial class TeamRepository
         }
 
         var replacementId = row.Keuze == "weg" ? (Guid?)null : Guid.Parse(row.Keuze);
+        var hiredReplacement = replacementId is { } chosen && hiredReplacements.Contains(chosen);
+        var newEmployeeId = hiredReplacement ? null : replacementId;
+        var newHiredId = hiredReplacement ? replacementId : null;
         var replacementName = row.Keuze == "weg" ? "geen vervanger"
           : job.Kandidaten.Single(item => item.Id == replacementId).Naam;
         if (await context.Inzetten.Where(item => item.Id == assignment.Id)
             .ExecuteUpdateAsync(setters => setters
-              .SetProperty(item => item.MedewerkerId, replacementId)
-              .SetProperty(item => item.InhuurmedewerkerId, (Guid?)null), cancellationToken) == 0)
+              .SetProperty(item => item.MedewerkerId, newEmployeeId)
+              .SetProperty(item => item.InhuurmedewerkerId, newHiredId), cancellationToken) == 0)
         {
           await transaction.RollbackAsync(cancellationToken);
           return new(true, false, false, null);
         }
 
         await context.MaterieelInzetten.Where(item => item.KlusId == row.KlusId &&
-            item.Datum == row.Datum && item.MedewerkerId == absence.MedewerkerId)
-          .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.MedewerkerId, replacementId),
-            cancellationToken);
+            item.Datum == row.Datum && (absence.MedewerkerId != null
+              ? item.MedewerkerId == absence.MedewerkerId : item.InhuurmedewerkerId == absence.InhuurmedewerkerId))
+          .ExecuteUpdateAsync(setters => setters
+            .SetProperty(item => item.MedewerkerId, newEmployeeId)
+            .SetProperty(item => item.InhuurmedewerkerId, newHiredId), cancellationToken);
 
         if (assignment.Werkbon is not null && assignment.Werkbon.Status is "aangemaakt" or "uitgereikt")
         {
-          var reason = $"Medewerker afwezig ({absence.Type}) · vervangen door {replacementName}";
+          var reason = $"Medewerker afwezig · vervangen door {replacementName}";
           var expired = await context.Werkbonnen.Where(item => item.Id == assignment.Werkbon.Id &&
               (item.Status == "aangemaakt" || item.Status == "uitgereikt"))
             .ExecuteUpdateAsync(setters => setters
               .SetProperty(item => item.MedewerkerId, item => item.MedewerkerId ?? absence.MedewerkerId)
+              .SetProperty(item => item.InhuurmedewerkerId, item => item.InhuurmedewerkerId ?? absence.InhuurmedewerkerId)
               .SetProperty(item => item.Status, "vervallen")
               .SetProperty(item => item.VervallenOp, DateTimeOffset.UtcNow)
               .SetProperty(item => item.Vervalreden, reason), cancellationToken);
@@ -179,10 +201,10 @@ public sealed partial class TeamRepository
 
       context.TeamAuditEvents.Add(new TeamAuditEvent
       {
-        EntityType = "vervanging", EntityId = absenceId, Operation = row.Keuze,
+        EntityType = "vervanging", EntityId = absenceId, Operation = row.Keuze == "weg" ? "weg" : "vervangen", // wie het wordt staat in NewState
         Actor = actor, OccurredAt = DateTimeOffset.UtcNow,
         OldVersion = job.Version, NewVersion = job.Version + 1,
-        OldState = $"{absence.Soort}|{absence.MedewerkerId}|{absence.MaterieelId}|{row.KlusId}|{row.Datum:yyyy-MM-dd}",
+        OldState = $"{absence.Soort}|{absence.MedewerkerId ?? absence.InhuurmedewerkerId}|{absence.MaterieelId}|{row.KlusId}|{row.Datum:yyyy-MM-dd}",
         NewState = $"{row.Keuze}|{row.KlusId}|{row.Datum:yyyy-MM-dd}"
       });
       changed++;

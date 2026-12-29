@@ -6,6 +6,8 @@ namespace Vsvk.Api.Auth;
 public enum TeamPermission
 {
   Afwezigheid,
+  AfwezigheidInhuur,
+  AfwezigheidReden,
   Certificaten,
   Loon
 }
@@ -103,6 +105,8 @@ public static class VsvkRoles
       return PlanningRechten.Niveau(user, permission switch
       {
         TeamPermission.Afwezigheid => "team.afw",
+        TeamPermission.AfwezigheidInhuur => "team.afwinh",
+        TeamPermission.AfwezigheidReden => "team.reden",
         TeamPermission.Certificaten => "team.cert",
         _ => "team.loon"
       }) switch
@@ -116,8 +120,10 @@ public static class VsvkRoles
 
     return permission switch
     {
-      TeamPermission.Afwezigheid when user.IsInRole(Planning) => TeamAccess.Edit,
-      TeamPermission.Afwezigheid when user.IsInRole(Operationeel) => TeamAccess.View,
+      TeamPermission.Afwezigheid or TeamPermission.AfwezigheidInhuur or TeamPermission.AfwezigheidReden
+        when user.IsInRole(Planning) => TeamAccess.Edit,
+      TeamPermission.Afwezigheid or TeamPermission.AfwezigheidInhuur or TeamPermission.AfwezigheidReden
+        when user.IsInRole(Operationeel) => TeamAccess.View,
       TeamPermission.Certificaten when user.IsInRole(Planning) || user.IsInRole(Operationeel) => TeamAccess.View,
       TeamPermission.Loon when user.IsInRole(Finance) => TeamAccess.Edit,
       _ => TeamAccess.None

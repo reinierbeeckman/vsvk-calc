@@ -43,6 +43,28 @@ on conflict (id) do nothing;
 -- Bonnenmaker is één woord (gelijk aan de Keycloak-rol 'bonnenmaker'); bestaande databases ook bijwerken.
 update planning_rollen set naam = 'Bonnenmaker' where id = 'bonnen' and naam = 'Bonnen maker';
 
+-- Afwezigheid is gesplitst: team.afw = eigen personeel en materieel, team.afwinh = zzp en extern, team.reden = de reden
+-- bij eigen personeel zien. Eenmalig: elke rol houdt wat hij had; alleen de planner krijgt de nieuwe indeling
+-- (eigen personeel bekijken zonder reden, zzp en extern bewerken).
+do $$
+begin
+  if exists (select 1 from planning_rol_rechten where onderdeel = 'team.afw')
+     and not exists (select 1 from planning_rol_rechten where onderdeel = 'team.afwinh') then
+    insert into planning_rol_rechten (rol_id, onderdeel, niveau)
+      select rol_id, 'team.afwinh', niveau from planning_rol_rechten where onderdeel = 'team.afw' and rol_id <> 'planner'
+      union all
+      select rol_id, 'team.reden', case when niveau = 'geen' then 'geen' else 'bekijk' end
+      from planning_rol_rechten where onderdeel = 'team.afw' and rol_id <> 'planner'
+      union all
+      select id, nieuw.onderdeel, nieuw.niveau from planning_rollen
+      cross join (values ('team.afwinh', 'bewerk'), ('team.reden', 'geen')) as nieuw(onderdeel, niveau)
+      where id = 'planner'
+    on conflict (rol_id, onderdeel) do nothing;
+    update planning_rol_rechten set niveau = 'bekijk' where rol_id = 'planner' and onderdeel = 'team.afw';
+    update planning_rechten_meta set version = version + 1, gewijzigd_op = now(), gewijzigd_door = 'migratie' where id = 1;
+  end if;
+end $$;
+
 create table if not exists planning_instellingen (
   id smallint primary key,
   reis_heen_min int not null default 30,

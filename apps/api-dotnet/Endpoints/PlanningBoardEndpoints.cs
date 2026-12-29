@@ -101,17 +101,22 @@ public static class PlanningBoardEndpoints
       .Produces<PlanningOverviewSignalsDto>(200).Produces(400).Produces(401).Produces(403);
 
     group.MapGet("/planbord/beschikbaarheid", async (
-      DateOnly from, DateOnly to, VsvkDbContext db, PlanningInstellingenRepository instellingen, HttpContext http,
+      DateOnly from, DateOnly to, ClaimsPrincipal user, VsvkDbContext db, PlanningInstellingenRepository instellingen, HttpContext http,
       CancellationToken cancellationToken) =>
     {
       if (to < from || to.DayNumber - from.DayNumber > 62) return Results.BadRequest("Kies een periode van maximaal 63 dagen.");
-      var absences = await db.Afwezigheden.AsNoTracking()
+      var zicht = TeamZicht.Van(user);
+      var absences = (await db.Afwezigheden.AsNoTracking()
         .Where(item => item.Van <= to && item.Tot >= from && (item.MedewerkerId != null || item.InhuurmedewerkerId != null || item.MaterieelId != null))
         .OrderBy(item => item.Van)
-        .Select(item => new PlanningBoardAbsenceDto(item.Id, item.MaterieelId != null ? "mat" : "mw",
+        .Select(item => new { Inhuur = item.Inhuurmedewerker != null && item.Inhuurmedewerker.ContractType != InhuurContract.Loondienst,
+          Dto = new PlanningBoardAbsenceDto(item.Id, item.MaterieelId != null ? "mat" : "mw",
           item.MaterieelId ?? item.MedewerkerId ?? item.InhuurmedewerkerId!.Value, item.Type, item.Van, item.Tot, item.HeleDag,
-          item.StartUur, item.EindUur, item.Opmerking))
-        .ToListAsync(cancellationToken);
+          item.StartUur, item.EindUur, item.Opmerking) })
+        .ToListAsync(cancellationToken))
+        // het planbord moet weten dát iemand er niet is; de reden alleen voor wie die mag zien
+        .Select(item => zicht.RedenZichtbaar(item.Dto.Soort, item.Inhuur) ? item.Dto
+          : item.Dto with { Type = TeamZicht.Verborgen, Opmerking = null }).ToList();
       var equipment = await db.MaterieelItems.AsNoTracking().Where(item => item.IsActive)
         .Select(item => new PlanningBoardEquipmentInfoDto(item.Id, item.Kenteken, item.Serienummer, item.Merk,
           item.KeuringGeldigTot, item.Standplaats == null ? null : item.Standplaats.Naam,
@@ -129,6 +134,7 @@ public static class PlanningBoardEndpoints
       Guid id, ClaimsPrincipal user, HttpContext http, VsvkDbContext db,
       PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
     {
+      repository.AfwezigheidRedenZichtbaar = TeamZicht.Van(user).RedenEigen;
       var window = await repository.GetAsync(id, VsvkRoles.CanEditWorkOrders(user), cancellationToken);
       if (window is null) return Results.NotFound();
       if (!VsvkRoles.HasOrganizationWideAccess(user))
@@ -152,6 +158,7 @@ public static class PlanningBoardEndpoints
             item.MedewerkerId.HasValue == item.InhuurmedewerkerId.HasValue) ||
           draft.Materieel.Any(item => item is null || item.MaterieelId == Guid.Empty))
         return Results.BadRequest("Controleer datum, tijden, reistijd en inzet.");
+      repository.AfwezigheidRedenZichtbaar = TeamZicht.Van(user).RedenEigen;
       var window = await repository.GetAsync(id, VsvkRoles.CanEditWorkOrders(user), cancellationToken);
       if (window is null) return Results.NotFound();
       if (!VsvkRoles.HasOrganizationWideAccess(user))
@@ -173,6 +180,7 @@ public static class PlanningBoardEndpoints
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
       if (!ValidKlusWindowWrite(request))
         return Results.BadRequest("Controleer datum, tijden, materiaal, inhuur en inzet.");
+      repository.AfwezigheidRedenZichtbaar = TeamZicht.Van(user).RedenEigen;
       var current = await repository.GetAsync(id, true, cancellationToken);
       if (current is null) return Results.NotFound();
       if (!VsvkRoles.HasOrganizationWideAccess(user))
@@ -238,6 +246,7 @@ public static class PlanningBoardEndpoints
       var precondition = IfMatchParser.Parse(
         http.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
       if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      repository.AfwezigheidRedenZichtbaar = TeamZicht.Van(user).RedenEigen;
       var current = await repository.GetAsync(id, true, cancellationToken);
       if (current is null) return Results.NotFound();
       if (!VsvkRoles.HasOrganizationWideAccess(user))

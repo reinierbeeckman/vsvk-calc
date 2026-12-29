@@ -22,7 +22,9 @@ public sealed class PlanningRechtenTests
     var result = PlanningRechten.Bereken([keycloakRol], Matrix());
     Assert.Equal(new[] { "Planner" }, result.Rollen);
     Assert.Equal(PlanningNiveau.Bewerk, result.Rechten["pb.bord"]);
-    Assert.Equal(PlanningNiveau.Geen, result.Rechten["team.afw"]);
+    Assert.Equal(PlanningNiveau.Bekijk, result.Rechten["team.afw"]);     // eigen personeel: alleen dat iemand er niet is
+    Assert.Equal(PlanningNiveau.Bewerk, result.Rechten["team.afwinh"]);  // zzp en extern: zelf melden
+    Assert.Equal(PlanningNiveau.Geen, result.Rechten["team.reden"]);
   }
 
   [Theory]
@@ -54,7 +56,8 @@ public sealed class PlanningRechtenTests
     var result = PlanningRechten.Bereken(["planner", "administratie"], Matrix());
     Assert.Equal(PlanningNiveau.Bewerk, result.Rechten["pb.bord"]);   // planner bewerk, administratie bekijk
     Assert.Equal(PlanningNiveau.Bewerk, result.Rechten["wb.inkoop"]); // planner geen, administratie bewerk
-    Assert.Equal(PlanningNiveau.Bekijk, result.Rechten["team.afw"]);  // planner geen, administratie bekijk
+    Assert.Equal(PlanningNiveau.Bekijk, result.Rechten["team.afw"]);  // beide bekijk
+    Assert.Equal(PlanningNiveau.Bekijk, result.Rechten["team.reden"]);  // planner geen, administratie bekijk
     Assert.Equal(PlanningNiveau.Geen, result.Rechten["l.klanten"]);
     Assert.Equal(PlanningNiveau.Geen, result.Rechten[PlanningRechten.RollenOnderdeel]);
   }
