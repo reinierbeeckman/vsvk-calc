@@ -42,13 +42,13 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken)) toeslagen.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDecimal(2), reader.GetDecimal(3)));
 
-    decimal opslag = 40, vroegKorting = 2; int vroegDagen = 5, termijn = 30;
+    decimal opslag = 40, vroegKorting = 2, kmVerkoop = 0.43m; int vroegDagen = 5, termijn = 30;
     await using (var command = new NpgsqlCommand(
-      "select loon_opslag, vroeg_korting, vroeg_dagen, sb_termijn from planning_instellingen order by id limit 1", connection))
+      "select loon_opslag, vroeg_korting, vroeg_dagen, sb_termijn, km_verkoop from planning_instellingen order by id limit 1", connection))
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       if (await reader.ReadAsync(cancellationToken))
       {
-        opslag = reader.GetDecimal(0); vroegKorting = reader.GetDecimal(1); vroegDagen = reader.GetInt32(2); termijn = reader.GetInt32(3);
+        opslag = reader.GetDecimal(0); vroegKorting = reader.GetDecimal(1); vroegDagen = reader.GetInt32(2); termijn = reader.GetInt32(3); kmVerkoop = reader.GetDecimal(4);
       }
 
     var medewerkers = new List<VerkoopMedewerkerDto>();
@@ -82,13 +82,13 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
         lijst.Add(new(reader.GetInt32(1), reader.GetDecimal(2)));
       }
     var inhuur = new List<VerkoopInhuurDto>();
-    await using (var command = new NpgsqlCommand("select id, naam, zzp, kvk from inhuurmedewerkers order by naam", connection))
+    await using (var command = new NpgsqlCommand("select id, naam, zzp, kvk, km_tarief from inhuurmedewerkers order by naam", connection))
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken))
       {
         var id = reader.GetGuid(0);
         inhuur.Add(new(id, reader.GetString(1), reader.GetBoolean(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-          tarieven.TryGetValue(id, out var lijst) ? lijst : []));
+          tarieven.TryGetValue(id, out var lijst) ? lijst : [], Dec(reader, 4)));
       }
 
     var artikelen = new List<VerkoopArtikelDto>();
@@ -99,7 +99,7 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
     await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
       while (await reader.ReadAsync(cancellationToken))
         artikelen.Add(new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), Dec(reader, 3)));
-    return new(functies, klant, toeslagen, opslag, medewerkers, materieel, inhuur, vroegKorting, vroegDagen, termijn, artikelen);
+    return new(functies, klant, toeslagen, opslag, medewerkers, materieel, inhuur, vroegKorting, vroegDagen, termijn, artikelen, kmVerkoop);
   }
 
   private const string UrenstaatKolommen = """
@@ -198,7 +198,7 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
         request.TotInkoop is < -10_000_000 or > 10_000_000) return false;
     foreach (var regel in request.Regels)
     {
-      if (regel.Soort is not ("uren" or "mat" or "extra") || regel.Naam is null || regel.Naam.Length > 300 ||
+      if (regel.Soort is not ("uren" or "mat" or "extra" or "km") || regel.Naam is null || regel.Naam.Length > 300 ||
           (regel.Functie?.Length ?? 0) > 200 || (regel.InkoopReden?.Length ?? 0) > 500 || (regel.ToeslagTxt?.Length ?? 0) > 200 ||
           (regel.Noot?.Length ?? 0) > 200 || (regel.Code?.Length ?? 0) > 50 || (regel.WerkbonNummer?.Length ?? 0) > 50 ||
           (regel.TijdTxt?.Length ?? 0) > 20 || (regel.Eenheid?.Length ?? 0) > 20 ||
@@ -385,7 +385,7 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
       select r.werkbon_id, r.start_tijd, r.eind_tijd, r.reistijd_min, r.pauze_min, r.opmerking, r.overgenomen_door, r.overgenomen_op,
         r.origineel_start, r.origineel_eind, r.origineel_reistijd_min, r.origineel_pauze_min, r.version,
         r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden, r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min,
-        r.verkoop_min, r.functie_id, r.reistijd_terug_min
+        r.verkoop_min, r.functie_id, r.reistijd_terug_min, r.gereden_km
       from werkbon_registraties r where r.werkbon_id = @id
       """, connection, transaction))
     {

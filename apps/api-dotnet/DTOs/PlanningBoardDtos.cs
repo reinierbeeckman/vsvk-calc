@@ -16,7 +16,7 @@ public sealed record PlanningBoardAssignmentDto(
   Guid Id, DateOnly Datum, Guid? MedewerkerId, string? Medewerker,
   string? Functie, Guid? InhuurmedewerkerId, string? Inhuurmedewerker,
   string? Leverancier, TimeOnly? StartTijd, TimeOnly? EindTijd,
-  PlanningBoardWorkSlipDto? Werkbon, string? Behoefte = null);
+  PlanningBoardWorkSlipDto? Werkbon, string? Behoefte = null, bool EigenVervoer = false, int? EigenVervoerKm = null);
 
 public sealed record PlanningBoardJobDto(
   Guid Id, string Omschrijving, DateOnly StartDatum, DateOnly EindDatum,
@@ -83,7 +83,8 @@ public sealed record PlanningBoardWorkSlipWriteDto(
 
 public sealed record PlanningBoardAssignmentWriteDto(
   DateOnly Datum, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
-  TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon, string? Behoefte = null);
+  TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon, string? Behoefte = null,
+  bool EigenVervoer = false, int? EigenVervoerKm = null);
 
 public sealed record PlanningBoardJobWriteDto(
   string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum, int BenodigdeMedewerkers,

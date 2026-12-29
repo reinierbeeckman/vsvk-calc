@@ -859,7 +859,7 @@
         const teken = (rec, behoud) => {
           kaart.replaceChildren(); kaart.classList.toggle('off', stam.actief === false);
           const v = behoud || { naam: stam.naam || '', functie: stam.functie || '', telefoon: stam.telefoon || '', email: stam.email || '', actief: stam.actief !== false, uitDienstPer: stam.uitDienstPer || '',
-            zzp: rec.zzp, kvk: rec.kvk || '', btwNummer: rec.btwNummer || '', sbBtw: rec.sbBtw || '21', tarieven: (rec.tarieven || []).map(t => ({ functieId: String(t.functieId), prijs: String(t.prijs) })) };
+            zzp: rec.zzp, kvk: rec.kvk || '', btwNummer: rec.btwNummer || '', sbBtw: rec.sbBtw || '21', kmTarief: rec.kmTarief == null ? '' : String(rec.kmTarief), tarieven: (rec.tarieven || []).map(t => ({ functieId: String(t.functieId), prijs: String(t.prijs) })) };
           const kop = el('div', { className: 'zzpkop' });
           const titel = el('b', { textContent: v.naam || 'Inhuurmedewerker' });
           const knoppen = el('span', { className: 'row' });
@@ -878,6 +878,7 @@
           const kvk = veld(grid, 'KvK-nummer *', el('input', { value: v.kvk, maxLength: 20, disabled: !canEdit }));
           const btw = veld(grid, 'Btw-nummer', el('input', { value: v.btwNummer, maxLength: 30, disabled: !canEdit }));
           const regel = el('select', { disabled: !canEdit }); [['21', 'Btw 21%'], ['verlegd', 'Btw verlegd'], ['geen', 'Geen btw (KOR)']].forEach(([w, t]) => regel.append(el('option', { value: w, textContent: t }))); regel.value = v.sbBtw; veld(grid, 'Btw op de self-bill', regel);
+          const km = veld(grid, 'Vergoeding eigen vervoer (€/km)', el('input', { value: v.kmTarief, type: 'number', step: '0.01', min: '0', max: '10', disabled: !canEdit, title: 'Wat deze ZZP\'er per gereden kilometer rekent; komt op de self-bill' }));
           zzpDeel.append(grid);
           const tabel = el('table', { className: 'list' }); tabel.innerHTML = '<thead><tr><th>Functie</th><th>Inkooptarief (€/uur)</th><th></th></tr></thead>';
           const body = el('tbody'); tabel.append(body); zzpDeel.append(tabel);
@@ -908,10 +909,10 @@
           plus.addEventListener('click', () => { regels.push({ functieId: '', prijs: '' }); tekenRegels(); klaar(); });
           act.addEventListener('click', () => { const aan = act.getAttribute('aria-checked') !== 'true'; act.setAttribute('aria-checked', String(aan)); act.classList.toggle('on', aan); klaar(); });
           cb.addEventListener('change', () => { zzpDeel.hidden = !cb.checked; klaar(); });
-          [naam, functie, tel, mail, uit, kvk, btw, regel].forEach(x => { x.addEventListener('input', klaar); x.addEventListener('change', klaar); });
+          [naam, functie, tel, mail, uit, kvk, btw, regel, km].forEach(x => { x.addEventListener('input', klaar); x.addEventListener('change', klaar); });
           const bewaar = async () => {
             const invoer = { naam: naam.value.trim(), functie: functie.value.trim(), telefoon: tel.value.trim(), email: mail.value.trim(), actief: act.getAttribute('aria-checked') === 'true', uitDienstPer: uit.value,
-              zzp: cb.checked, kvk: kvk.value.trim(), btwNummer: btw.value.trim(), sbBtw: regel.value, tarieven: regels.filter(t => t.functieId).map(t => ({ ...t })) };
+              zzp: cb.checked, kvk: kvk.value.trim(), btwNummer: btw.value.trim(), sbBtw: regel.value, kmTarief: km.value.trim(), tarieven: regels.filter(t => t.functieId).map(t => ({ ...t })) };
             if (!invoer.naam) { status.textContent = 'Vul de naam in.'; return false; }
             if (invoer.zzp && !invoer.kvk) { status.textContent = 'Een ZZP\'er heeft een KvK-nummer nodig.'; return false; }
             if (invoer.tarieven.some(t => t.prijs === '' || !(Number(t.prijs) >= 0))) { status.textContent = 'Controleer de tarieven.'; return false; }
@@ -927,7 +928,7 @@
                 versie = stam.version;
               }
               basis = await request(url + '/zzp', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + versie + '"' },
-                body: JSON.stringify({ zzp: invoer.zzp, kvk: invoer.kvk || null, btwNummer: invoer.btwNummer || null, sbBtw: invoer.sbBtw, tarieven: invoer.tarieven.map(t => ({ functieId: Number(t.functieId), prijs: Number(t.prijs) })) }) });
+                body: JSON.stringify({ zzp: invoer.zzp, kvk: invoer.kvk || null, btwNummer: invoer.btwNummer || null, sbBtw: invoer.sbBtw, kmTarief: invoer.kmTarief === '' ? null : Number(invoer.kmTarief), tarieven: invoer.tarieven.map(t => ({ functieId: Number(t.functieId), prijs: Number(t.prijs) })) }) });
               stam = { ...stam, version: basis.version };
               teken(basis); kaart.querySelector('[role=status]').textContent = 'Opgeslagen.'; koppel?.wijzig(); return true;
             } catch (error) {

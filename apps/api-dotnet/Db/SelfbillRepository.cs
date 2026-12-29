@@ -15,7 +15,8 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
   private const string KandidaatSelect = """
     select r.id, r.datum, wo.nummer, kl.bedrijfsnaam, r.werkbon_nummer, r.functie, coalesce(r.inkoop_min, 0), coalesce(r.inkoop_betaal_min, 0),
       coalesce(r.reis_min, 0), coalesce(r.inkoop_prijs, 0), coalesce(r.inkoop_toeslag, 0), coalesce(r.inkoop_bedrag, 0), r.inkoop_reden,
-      coalesce(r.inkoop_min <> r.bruto_min, false), ih.id, ih.naam, ih.kvk, ih.sb_btw
+      coalesce(r.inkoop_min <> r.bruto_min, false), ih.id, ih.naam, ih.kvk, ih.sb_btw,
+      case when r.soort = 'km' then round(r.aantal)::int end
     from urenstaat_regels r
     join urenstaten u on u.werkopdracht_id = r.werkopdracht_id and u.datum = r.datum and u.status = 'goedgekeurd'
     join werkopdrachten wo on wo.id = r.werkopdracht_id join klanten kl on kl.id = wo.klant_id
@@ -29,9 +30,9 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     var rijen = new List<(Guid Ih, string Naam, string? Kvk, string SbBtw, SelfbillRegelDto Regel)>();
     await using (var command = new NpgsqlCommand($"""
       {KandidaatSelect}
-      where r.soort = 'uren' and r.contract = 'zzp' and r.datum between @van and @tot and (@branch::text is null or v.naam = @branch::text)
+      where r.soort in ('uren', 'km') and r.contract = 'zzp' and r.datum between @van and @tot and (@branch::text is null or v.naam = @branch::text)
         and not exists (select 1 from selfbill_regels s where s.regel_id = r.id and s.actief)
-      order by ih.naam, r.datum
+      order by ih.naam, r.datum, r.volgorde
       """, connection))
     {
       Periode(command, van, tot); Branch(command, branch);
@@ -63,7 +64,8 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
 
   private static SelfbillRegelDto LeesRegel(NpgsqlDataReader reader) =>
     new(reader.GetGuid(0), reader.GetFieldValue<DateOnly>(1), Str(reader, 2), Str(reader, 3), Str(reader, 4), Str(reader, 5), reader.GetInt32(6),
-      reader.GetInt32(7), reader.GetInt32(8), reader.GetDecimal(9), reader.GetDecimal(10), reader.GetDecimal(11), Str(reader, 12), reader.GetBoolean(13));
+      reader.GetInt32(7), reader.GetInt32(8), reader.GetDecimal(9), reader.GetDecimal(10), reader.GetDecimal(11), Str(reader, 12), reader.GetBoolean(13),
+      reader.IsDBNull(18) ? null : reader.GetInt32(18));
 
   /// <summary>Een self-bill is zichtbaar als minstens één regel van een werkopdracht in de eigen vestiging komt (of zonder vestigingsfilter).</summary>
   private static async Task<SelfbillDto?> LeesAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid id, string? branch,
@@ -90,8 +92,8 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     }
     if (kop is null) return null;
     await using (var command = new NpgsqlCommand("""
-      select regel_id, datum, werkopdracht_nummer, klant, werkbon_nummer, functie, minuten, betaal_min, reis_min, prijs, toeslag, bedrag, reden, aangepast
-      from selfbill_regels where selfbill_id = @id order by datum, werkopdracht_nummer
+      select regel_id, datum, werkopdracht_nummer, klant, werkbon_nummer, functie, minuten, betaal_min, reis_min, prijs, toeslag, bedrag, reden, aangepast, km
+      from selfbill_regels where selfbill_id = @id order by datum, werkopdracht_nummer, werkbon_nummer, km nulls first
       """, connection, transaction))
     {
       command.Parameters.AddWithValue("id", id);
@@ -99,7 +101,7 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
       while (await reader.ReadAsync(cancellationToken))
         kop.Regels.Add(new(reader.IsDBNull(0) ? null : reader.GetGuid(0), reader.GetFieldValue<DateOnly>(1), Str(reader, 2), Str(reader, 3), Str(reader, 4),
           Str(reader, 5), reader.GetInt32(6), reader.GetInt32(7), reader.GetInt32(8), reader.GetDecimal(9), reader.GetDecimal(10), reader.GetDecimal(11),
-          Str(reader, 12), reader.GetBoolean(13)));
+          Str(reader, 12), reader.GetBoolean(13), reader.IsDBNull(14) ? null : reader.GetInt32(14)));
     }
     kop.Historie.AddRange(await HistorieAsync(connection, transaction, "selfbill_historie", "selfbill_id", id, cancellationToken));
     return kop;
@@ -151,10 +153,10 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     var regels = new List<SelfbillRegelDto>();
     await using (var command = new NpgsqlCommand($"""
       {KandidaatSelect}
-      where r.id = any(@ids) and r.soort = 'uren' and r.contract = 'zzp' and r.inhuurmedewerker_id = @ih and r.datum between @van and @tot
+      where r.id = any(@ids) and r.soort in ('uren', 'km') and r.contract = 'zzp' and r.inhuurmedewerker_id = @ih and r.datum between @van and @tot
         and (@branch::text is null or v.naam = @branch::text)
         and not exists (select 1 from selfbill_regels s where s.regel_id = r.id and s.actief)
-      order by r.datum
+      order by r.datum, r.volgorde
       """, connection, transaction))
     {
       command.Parameters.AddWithValue("ids", request.RegelIds.ToArray());
@@ -198,8 +200,8 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     {
       await using var insert = new NpgsqlCommand("""
         insert into selfbill_regels (selfbill_id, regel_id, datum, werkopdracht_nummer, klant, werkbon_nummer, functie, minuten, betaal_min, reis_min,
-          prijs, toeslag, bedrag, reden, aangepast)
-        values (@id, @regel, @datum, @wo, @klant, @bon, @functie, @min, @betaal, @reis, @prijs, @toeslag, @bedrag, @reden, @aangepast)
+          prijs, toeslag, bedrag, reden, aangepast, km)
+        values (@id, @regel, @datum, @wo, @klant, @bon, @functie, @min, @betaal, @reis, @prijs, @toeslag, @bedrag, @reden, @aangepast, @km)
         """, connection, transaction);
       var p = insert.Parameters;
       p.AddWithValue("id", id); p.AddWithValue("regel", r.RegelId!.Value); p.AddWithValue("datum", r.Datum);
@@ -208,6 +210,7 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
       p.AddWithValue("min", r.Minuten); p.AddWithValue("betaal", r.BetaalMin); p.AddWithValue("reis", r.ReisMin);
       p.AddWithValue("prijs", r.Prijs); p.AddWithValue("toeslag", r.Toeslag); p.AddWithValue("bedrag", r.Bedrag);
       VerkoopRepository.Nul(p, "reden", NpgsqlDbType.Varchar, r.Reden); p.AddWithValue("aangepast", r.Aangepast);
+      VerkoopRepository.Nul(p, "km", NpgsqlDbType.Integer, r.Km);
       await insert.ExecuteNonQueryAsync(cancellationToken);
     }
     await Sql(connection, transaction, "insert into selfbill_historie (selfbill_id, wat, door) values (@id, 'Aangemaakt', @door)", cancellationToken,
@@ -289,12 +292,13 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
   private static async Task<InhuurZzpDto?> ZzpAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid id, CancellationToken cancellationToken)
   {
     InhuurZzpDto? dto = null;
-    await using (var command = new NpgsqlCommand("select naam, zzp, kvk, btw_nummer, sb_btw, version from inhuurmedewerkers where id = @id", connection, transaction))
+    await using (var command = new NpgsqlCommand("select naam, zzp, kvk, btw_nummer, sb_btw, version, km_tarief from inhuurmedewerkers where id = @id", connection, transaction))
     {
       command.Parameters.AddWithValue("id", id);
       await using var reader = await command.ExecuteReaderAsync(cancellationToken);
       if (await reader.ReadAsync(cancellationToken))
-        dto = new(id, reader.GetString(0), reader.GetBoolean(1), Str(reader, 2), Str(reader, 3), reader.GetString(4), [], reader.GetInt64(5));
+        dto = new(id, reader.GetString(0), reader.GetBoolean(1), Str(reader, 2), Str(reader, 3), reader.GetString(4), [], reader.GetInt64(5),
+          reader.IsDBNull(6) ? null : reader.GetDecimal(6));
     }
     if (dto is null) return null;
     // Lijsten › Leveranciers toont en bewerkt het basistarief (100%); de tarieven voor 130/150/200% blijven daarbuiten bewaard.
@@ -311,6 +315,7 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
   public static bool GeldigZzp(InhuurZzpWriteRequest request) =>
     (request.Kvk?.Trim().Length ?? 0) <= 20 && (request.BtwNummer?.Trim().Length ?? 0) <= 30 && (request.SbBtw is null or "21" or "verlegd" or "geen") &&
     request.Tarieven is not { Count: > 100 } && request.Tarieven?.All(t => t.Prijs is >= 0 and <= 1000) != false &&
+    request.KmTarief is null or (>= 0 and <= 10) &&
     request.Tarieven?.GroupBy(t => t.FunctieId).All(g => g.Count() == 1) != false &&
     (!request.Zzp || !string.IsNullOrWhiteSpace(request.Kvk));
 
@@ -321,7 +326,7 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
     await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
     await using (var command = new NpgsqlCommand("""
-      update inhuurmedewerkers set zzp = @zzp, kvk = @kvk, btw_nummer = @btw, sb_btw = @sb, version = version + 1,
+      update inhuurmedewerkers set zzp = @zzp, kvk = @kvk, btw_nummer = @btw, sb_btw = @sb, km_tarief = @km, version = version + 1,
         contract_type = case when @zzp then 'zzp' when contract_type = 'zzp' then 'extern' else contract_type end
       where id = @id and version = @version
       """, connection, transaction))
@@ -330,6 +335,7 @@ public sealed class SelfbillRepository(NpgsqlDataSource dataSource)
       command.Parameters.AddWithValue("zzp", request.Zzp); command.Parameters.AddWithValue("sb", request.SbBtw ?? "21");
       VerkoopRepository.Nul(command.Parameters, "kvk", NpgsqlDbType.Varchar, NullIfEmpty(request.Kvk));
       VerkoopRepository.Nul(command.Parameters, "btw", NpgsqlDbType.Varchar, NullIfEmpty(request.BtwNummer));
+      VerkoopRepository.Nul(command.Parameters, "km", NpgsqlDbType.Numeric, request.KmTarief);
       if (await command.ExecuteNonQueryAsync(cancellationToken) == 0)
       {
         await transaction.RollbackAsync(cancellationToken);

@@ -13,7 +13,7 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
   private const string RegKolommen = """
     r.werkbon_id, r.start_tijd, r.eind_tijd, r.reistijd_min, r.pauze_min, r.opmerking, r.overgenomen_door, r.overgenomen_op,
     r.origineel_start, r.origineel_eind, r.origineel_reistijd_min, r.origineel_pauze_min, r.version,
-    r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden, r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min, r.verkoop_min, r.functie_id, r.reistijd_terug_min
+    r.vertrek, r.aankomst, r.vertrek_werk, r.terug, r.inkoop_min, r.inkoop_reden, r.inkoop_vast_op, r.inkoop_vast_door, r.inkoop_vast_min, r.verkoop_min, r.functie_id, r.reistijd_terug_min, r.gereden_km
     """;
 
   public async Task<WerkbonRegistratieMutatieResultaat> SaveUrenAsync(Guid werkbonId, long version, WerkbonUrenWriteRequest request,
@@ -40,7 +40,7 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
     await using (var schrijf = new NpgsqlCommand("""
       update werkbon_registraties set
         vertrek = @v, aankomst = @a, vertrek_werk = @e, terug = @t, pauze_min = @pauze,
-        inkoop_min = @inkoop, inkoop_reden = @reden,
+        inkoop_min = @inkoop, inkoop_reden = @reden, gereden_km = @km,
         start_tijd = coalesce(@v, start_tijd), eind_tijd = coalesce(@t, eind_tijd),
         reistijd_min = coalesce(@reis, reistijd_min),
         version = version + 1, gewijzigd_op = now(), gewijzigd_door = @actor
@@ -51,7 +51,7 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
       schrijf.Parameters.AddWithValue("version", version);
       schrijf.Parameters.AddWithValue("actor", actor);
       Tijd(schrijf, "v", request.Vertrek); Tijd(schrijf, "a", request.Aankomst); Tijd(schrijf, "e", request.VertrekWerk); Tijd(schrijf, "t", request.Terug);
-      Getal(schrijf, "pauze", request.PauzeMin); Getal(schrijf, "inkoop", request.InkoopMin); Getal(schrijf, "reis", reis);
+      Getal(schrijf, "pauze", request.PauzeMin); Getal(schrijf, "inkoop", request.InkoopMin); Getal(schrijf, "reis", reis); Getal(schrijf, "km", request.GeredenKm);
       schrijf.Parameters.Add(new NpgsqlParameter("reden", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)Leeg(request.InkoopReden) ?? DBNull.Value });
       if (await schrijf.ExecuteNonQueryAsync(cancellationToken) == 0) return new(WerkbonRegistratieMutatie.Conflict, null);
     }
@@ -87,7 +87,8 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
         : reg.Uren?.InkoopVastOp is not null ? "staat al vast"
         : reg.Uren?.Vertrek is null || reg.Uren?.Terug is null ? "geen tijden"
         : reg.Uren?.InkoopMin is not null && string.IsNullOrWhiteSpace(reg.Uren.InkoopReden) ? "reden ontbreekt"
-        : reg.Version != item.Version ? "intussen gewijzigd" : null;
+        : reg.Version != item.Version ? "intussen gewijzigd"
+        : reg.GeredenKm is null && await EigenVervoerAsync(connection, transaction, item.Id, cancellationToken) ? "gereden kilometers ontbreken" : null;
       if (reden is null)
       {
         await using var vast = new NpgsqlCommand("""
@@ -138,8 +139,18 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
 
   public static bool Geldig(WerkbonUrenWriteRequest request) =>
     request.PauzeMin is null or (>= 0 and <= 1440) && request.InkoopMin is null or (>= 0 and <= 1440) &&
+    request.GeredenKm is null or (>= 0 and <= 2000) &&
     (request.InkoopReden?.Length ?? 0) <= 500 &&
     (request.Vertrek is null) == (request.Terug is null);
+
+  private static async Task<bool> EigenVervoerAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid werkbonId,
+    CancellationToken cancellationToken)
+  {
+    await using var command = new NpgsqlCommand(
+      "select i.eigen_vervoer from werkbonnen wb join inzet i on i.id = wb.inzet_id where wb.id = @id", connection, transaction);
+    command.Parameters.AddWithValue("id", werkbonId);
+    return await command.ExecuteScalarAsync(cancellationToken) is true;
+  }
 
   private static async Task<(string Status, Guid WerkopdrachtId, WerkbonRegistratieDto? Registratie)?> BonAsync(
     NpgsqlConnection connection, NpgsqlTransaction transaction, Guid werkbonId, string? branch, CancellationToken cancellationToken)

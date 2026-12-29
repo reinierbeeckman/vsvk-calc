@@ -91,6 +91,8 @@ insert into planning_instellingen (id) values (1) on conflict (id) do nothing;
 alter table planning_instellingen add column if not exists sb_termijn integer not null default 30;
 -- Planbord: false = eerst een klus openzetten voor slepen (bewuste actie), true = altijd vrij op klussen slepen.
 alter table planning_instellingen add column if not exists vrij_slepen boolean not null default false;
+-- Prijs per kilometer aan de klant als iemand met eigen vervoer rijdt.
+alter table planning_instellingen add column if not exists km_verkoop numeric(6,2) not null default 0.43;
 
 create table if not exists planning_toeslagen (
   id varchar(30) primary key,

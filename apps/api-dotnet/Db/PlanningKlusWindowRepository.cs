@@ -294,12 +294,15 @@ public sealed class PlanningKlusWindowRepository(
         context.Inzetten.Add(assignment);
       }
       var wasChanged = assignment.Datum != request.Datum ||
-        assignment.StartTijd != person.StartTijd || assignment.EindTijd != person.EindTijd;
+        assignment.StartTijd != person.StartTijd || assignment.EindTijd != person.EindTijd ||
+        assignment.EigenVervoer != person.EigenVervoer || assignment.EigenVervoerKm != (person.EigenVervoer ? person.EigenVervoerKm : null);
       assignment.Datum = request.Datum;
       assignment.MedewerkerId = person.MedewerkerId;
       assignment.InhuurmedewerkerId = person.InhuurmedewerkerId;
       assignment.StartTijd = person.StartTijd;
       assignment.EindTijd = person.EindTijd;
+      assignment.EigenVervoer = person.EigenVervoer;
+      assignment.EigenVervoerKm = person.EigenVervoer ? person.EigenVervoerKm : null;
       if (wasChanged && assignment.Werkbon is { Status: "uitgereikt" } issued)
         issued.GewijzigdNaUitgifte = true;
       if (wasChanged && assignment.Werkbon is { Status: "aangemaakt" } prepared)

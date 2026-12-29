@@ -350,6 +350,8 @@ public sealed class VsvkDbContext : DbContext
     assignment.Property(item => item.StartTijd).HasColumnName("start_tijd");
     assignment.Property(item => item.EindTijd).HasColumnName("eind_tijd");
     assignment.Property(item => item.Behoefte).HasColumnName("behoefte").HasMaxLength(300);
+    assignment.Property(item => item.EigenVervoer).HasColumnName("eigen_vervoer");
+    assignment.Property(item => item.EigenVervoerKm).HasColumnName("eigen_vervoer_km");
     assignment.Property(item => item.Actief).HasColumnName("actief");
     assignment.HasIndex(item => new { item.KlusId, item.Datum });
     assignment.HasIndex(item => new { item.MedewerkerId, item.Datum });

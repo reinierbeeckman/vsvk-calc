@@ -38,7 +38,8 @@ public sealed class PlanningBoardRepository(
                 assignment.Werkbon != null ? new PlanningBoardWorkSlipDto(
                   assignment.Werkbon.Id, assignment.Werkbon.Nummer, assignment.Werkbon.Status,
                   assignment.Werkbon.GewijzigdNaUitgifte, assignment.Werkbon.UitgereiktOp,
-                  assignment.Werkbon.BinnenOp) : null, assignment.Behoefte)).ToList(),
+                  assignment.Werkbon.BinnenOp) : null, assignment.Behoefte,
+                assignment.EigenVervoer, assignment.EigenVervoerKm)).ToList(),
             job.Behoeften.OrderBy(need => need.Volgorde).ThenBy(need => need.Id)
               .Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, need.MaterieelId, need.LosseVerhuur, need.MaterieelGroepId, need.Soort, need.MaterieelCategorieId, need.MedewerkerId, need.InhuurmedewerkerId)).ToList(),
             job.Datum, job.ReisHeen, job.ReisTerug,
@@ -638,7 +639,9 @@ public sealed class PlanningBoardRepository(
           Id = Guid.NewGuid(), KlusId = job.Id, Datum = assignmentRequest.Datum,
           MedewerkerId = assignmentRequest.MedewerkerId, InhuurmedewerkerId = assignmentRequest.InhuurmedewerkerId,
           StartTijd = assignmentRequest.StartTijd, EindTijd = assignmentRequest.EindTijd,
-          Behoefte = BehoefteSleutel(assignmentRequest.Behoefte)
+          Behoefte = BehoefteSleutel(assignmentRequest.Behoefte),
+          EigenVervoer = assignmentRequest.EigenVervoer,
+          EigenVervoerKm = assignmentRequest.EigenVervoer ? assignmentRequest.EigenVervoerKm : null
         };
         if (assignmentRequest.Werkbon is { } slip)
           assignment.Werkbon = new Werkbon

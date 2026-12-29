@@ -644,3 +644,7 @@
 #werkbonnen-scherm .extbuiten .exprijs{display:flex;gap:6px;align-items:center;min-width:0}
 #werkbonnen-scherm .extbuiten .exprijs label{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);min-width:0}
 #werkbonnen-scherm .extbuiten .exprijs input{width:100%;min-width:0}
+
+/* Eigen vervoer op de werkbon */
+#werkbonnen-scherm .paper table.wbev th:first-child{width:22%}
+#werkbonnen-scherm .paper table.ploeg td small.evbon{font-weight:700;color:inherit}

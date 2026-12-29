@@ -29,7 +29,7 @@ public static class ProformaVerdeler
       var ord = EersteOrdernummer(dag.Ordernummer);
       foreach (var r in dag.Regels.Where(r => r.Id is not null && !r.Extern && (r.Soort == "uren" || r.Bedrag != 0)))
       {
-        var oms = r.Soort == "uren" ? r.Naam + (string.IsNullOrEmpty(r.Functie) ? "" : " · " + r.Functie)
+        var oms = r.Soort == "km" ? "Gereden kilometers · " + r.Naam : r.Soort == "uren" ? r.Naam + (string.IsNullOrEmpty(r.Functie) ? "" : " · " + r.Functie)
           : r.Soort == "mat" ? ((r.Code ?? "") + " " + r.Naam).Trim() : (string.IsNullOrWhiteSpace(r.Naam) ? "Extra kosten" : r.Naam);
         var standaard = btwVerlegd ? "verlegd" : "21";
         var keuze = r.Soort == "extra" && btw.TryGetValue(r.Id!.Value, out var b) ? b : standaard;

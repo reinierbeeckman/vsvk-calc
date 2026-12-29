@@ -870,3 +870,13 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm{--afw-verlof:#2b842b; --afw-bijzonder:#c4268f; --afw-onderhoud:#7a4412; --afw-verhuurd:#1a1a1a; --afw-reparatie:#d95f00; --afw-keuring:#6b1070}
 @media (prefers-color-scheme:dark){#planbord-scherm:not([data-theme="light"]){--afw-onderhoud:#8f3f1a; --afw-verhuurd:#4420b5}}
 #planbord-scherm[data-theme="dark"]{--afw-onderhoud:#8f3f1a; --afw-verhuurd:#4420b5}
+
+/* Eigen vervoer: knop per medewerker in het klusvenster, kilometers eronder, label op het blok */
+#planbord-scherm svg.auto{width:15px;height:15px;vertical-align:-3px;flex:none}
+#planbord-scherm .mwchip .ot.ev{display:inline-flex;align-items:center;gap:4px;font:600 11px var(--f-body)}
+#planbord-scherm .evpanel .otkop b{display:inline-flex;align-items:center;gap:6px}
+#planbord-scherm .evpanel .evrij{display:flex;align-items:center;gap:6px;margin-top:6px}
+#planbord-scherm .evpanel .evrij span{flex:1;min-width:0;font-weight:600}
+#planbord-scherm .evpanel .evrij input{width:84px;text-align:right}
+#planbord-scherm .blok .tags span.evtag{display:inline-flex;align-items:center;gap:3px;border-color:var(--signal);color:var(--signal)}
+#planbord-scherm .blok .tags span.evtag svg.auto{width:13px;height:13px}

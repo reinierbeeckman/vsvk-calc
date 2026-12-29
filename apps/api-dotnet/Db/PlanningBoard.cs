@@ -225,6 +225,9 @@ public sealed class Inzet
   public TimeOnly? EindTijd { get; set; }
   /// <summary>Behoefteregel (sleutel) waarop deze persoon bewust is gezet; leeg = op functie toewijzen.</summary>
   public string? Behoefte { get; set; }
+  /// <summary>Rijdt met eigen auto in plaats van met VSVK; de kilometers zijn heen en terug samen.</summary>
+  public bool EigenVervoer { get; set; }
+  public int? EigenVervoerKm { get; set; }
   public bool Actief { get; set; } = true;
   public Werkbon? Werkbon { get; set; }
 }

@@ -559,6 +559,7 @@
         inzetten: (job.inzetten || []).map(item => ({
           datum: item.datum, medewerkerId: item.medewerkerId || null, inhuurmedewerkerId: item.inhuurmedewerkerId || null,
           startTijd: item.startTijd, eindTijd: item.eindTijd, behoefte: item.behoefte || null,
+          eigenVervoer: !!item.eigenVervoer, eigenVervoerKm: item.eigenVervoer ? item.eigenVervoerKm ?? null : null,
           werkbon: item.werkbon ? {
             nummer: item.werkbon.nummer, status: item.werkbon.status, gewijzigdNaUitgifte: !!item.werkbon.gewijzigdNaUitgifte,
             uitgereiktOp: item.werkbon.uitgereiktOp || null, binnenOp: item.werkbon.binnenOp || null

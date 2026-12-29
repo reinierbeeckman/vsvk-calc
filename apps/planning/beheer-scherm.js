@@ -124,7 +124,7 @@
     <div class="scroll"><table class="list toesl"><thead><tr><th>Toeslag</th><th class="r">Verkoop (%)</th><th class="r">Inkoop ZZP (%)</th></tr></thead><tbody>${s.toeslagen.map((x, i) => `<tr><td>${esc(x.naam)}</td><td class="r"><input type="number" step="1" min="0" max="300" class="num" data-toesl="${i}|verkoop" value="${esc(x.verkoop)}" aria-label="Verkooptoeslag ${esc(x.naam)}"${dis}></td><td class="r"><input type="number" step="1" min="0" max="300" class="num" data-toesl="${i}|zzp" value="${esc(x.zzp)}" aria-label="ZZP-toeslag ${esc(x.naam)}"${dis}></td></tr>`).join('')}</tbody></table></div>
     <p class="hint">Verder: verkoop afronden naar boven op een kwartier, minimaal 4 uur per inzet (reistijd telt mee), hele reistijd gefactureerd, halve reistijd vergoed.</p></div>
   <div class="fsec"><h3>Facturatie</h3>
-    <div class="fg" style="max-width:420px"><label class="f">Opslag op inhuur (%)<input type="number" class="num" id="set_opih" data-setpct="opslagInhuur" min="0" max="500" step="1" value="${esc(s.opslagInhuur)}"${dis}></label><label class="f">Opslag op inkoop materiaal (%)<input type="number" class="num" id="set_opink" data-setpct="opslagInkoop" min="0" max="500" step="1" value="${esc(s.opslagInkoop)}"${dis}></label></div>
+    <div class="fg" style="max-width:420px"><label class="f">Opslag op inhuur (%)<input type="number" class="num" id="set_opih" data-setpct="opslagInhuur" min="0" max="500" step="1" value="${esc(s.opslagInhuur)}"${dis}></label><label class="f">Opslag op inkoop materiaal (%)<input type="number" class="num" id="set_opink" data-setpct="opslagInkoop" min="0" max="500" step="1" value="${esc(s.opslagInkoop)}"${dis}></label><label class="f">Eigen vervoer verkoop (€ per km)<input type="number" class="num" id="set_kmv" data-setpct="kmVerkoop" min="0" max="10" step="0.01" value="${esc(s.kmVerkoop ?? 0.43)}"${dis}></label></div>
     <div class="fg" style="max-width:420px"><label class="f">Korting snelle betaling ZZP (%)<input type="number" class="num" id="set_vroegk" data-setpct="vroegKorting" min="0" max="20" step="0.5" value="${esc(s.vroegKorting)}"${dis}></label><label class="f">Snelle betaling binnen (dagen)<input type="number" class="num" id="set_vroegd" data-setpct="vroegDagen" min="1" max="60" step="1" value="${esc(s.vroegDagen)}"${dis}></label><label class="f">Werkgeverslasten op uurloon (%)<input type="number" class="num" id="set_loonop" data-setpct="loonOpslag" min="0" max="150" step="1" value="${esc(s.loonOpslag)}"${dis}></label></div>
     <p class="hint">Telt mee in de dagstaat en het factuurvoorstel. Al verwerkte dagen houden het percentage van dat moment. Per klant kies je in het factuurvoorstel of er per week of per dag gefactureerd wordt.</p></div>
   <div class="fsec"><h3>Planbord</h3>
@@ -155,7 +155,7 @@
     return {
       reisHeenMin: s.reisHeenMin, reisTerugMin: s.reisTerugMin, opslagInhuur: s.opslagInhuur, opslagInkoop: s.opslagInkoop,
       vroegKorting: s.vroegKorting, vroegDagen: s.vroegDagen, loonOpslag: s.loonOpslag, tarievenOpBon: s.tarievenOpBon,
-      contactOpBon: s.contactOpBon, vrijSlepen: !!s.vrijSlepen, toeslagen: s.toeslagen.map(t => ({ id: t.id, naam: t.naam, verkoop: t.verkoop, zzp: t.zzp }))
+      contactOpBon: s.contactOpBon, vrijSlepen: !!s.vrijSlepen, kmVerkoop: s.kmVerkoop ?? null, toeslagen: s.toeslagen.map(t => ({ id: t.id, naam: t.naam, verkoop: t.verkoop, zzp: t.zzp }))
     };
   }
   /* wijzig: functie die de wijziging op een (kopie van de) instellingen toepast; zo kan hij na 412 opnieuw. */

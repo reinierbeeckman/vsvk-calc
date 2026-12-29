@@ -37,7 +37,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
         reis_heen_min = @reisHeen, reis_terug_min = @reisTerug, opslag_inhuur = @opslagInhuur,
         opslag_inkoop = @opslagInkoop, vroeg_korting = @vroegKorting, vroeg_dagen = @vroegDagen,
         loon_opslag = @loonOpslag, tarieven_op_bon = @tarievenOpBon, contact_op_bon = @contactOpBon,
-        vrij_slepen = coalesce(@vrijSlepen, vrij_slepen),
+        vrij_slepen = coalesce(@vrijSlepen, vrij_slepen), km_verkoop = coalesce(@kmVerkoop, km_verkoop),
         version = version + 1, gewijzigd_op = now(), gewijzigd_door = @actor
       where id = 1 and version = @version
       """, connection, transaction))
@@ -52,6 +52,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
       update.Parameters.AddWithValue("tarievenOpBon", request.TarievenOpBon);
       update.Parameters.AddWithValue("contactOpBon", request.ContactOpBon);
       update.Parameters.Add(new NpgsqlParameter("vrijSlepen", NpgsqlTypes.NpgsqlDbType.Boolean) { Value = (object?)request.VrijSlepen ?? DBNull.Value });
+      update.Parameters.Add(new NpgsqlParameter("kmVerkoop", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = (object?)request.KmVerkoop ?? DBNull.Value });
       update.Parameters.AddWithValue("actor", actor);
       update.Parameters.AddWithValue("version", expectedVersion);
       if (await update.ExecuteNonQueryAsync(cancellationToken) == 0) return new(PlanningInstellingenMutatie.Conflict, null);
@@ -257,7 +258,7 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
     request.ReisHeenMin is >= 0 and <= 600 && request.ReisTerugMin is >= 0 and <= 600 &&
     request.OpslagInhuur is >= 0 and <= 500 && request.OpslagInkoop is >= 0 and <= 500 &&
     request.VroegKorting is >= 0 and <= 20 && request.VroegDagen is >= 1 and <= 60 &&
-    request.LoonOpslag is >= 0 and <= 150 &&
+    request.LoonOpslag is >= 0 and <= 150 && request.KmVerkoop is null or (>= 0 and <= 10) &&
     (request.Toeslagen ?? []).All(item => !string.IsNullOrWhiteSpace(item.Id) &&
       item.Verkoop is >= 0 and <= 300 && item.Zzp is >= 0 and <= 300);
 
@@ -278,14 +279,14 @@ public sealed class PlanningInstellingenRepository(NpgsqlDataSource dataSource)
 
     await using var settings = new NpgsqlCommand("""
       select reis_heen_min, reis_terug_min, opslag_inhuur, opslag_inkoop, vroeg_korting, vroeg_dagen,
-             loon_opslag, tarieven_op_bon, contact_op_bon, version, vrij_slepen
+             loon_opslag, tarieven_op_bon, contact_op_bon, version, vrij_slepen, km_verkoop
       from planning_instellingen where id = 1
       """, connection, transaction);
     await using var row = await settings.ExecuteReaderAsync(cancellationToken);
     if (!await row.ReadAsync(cancellationToken)) throw new InvalidOperationException("Planninginstellingen ontbreken.");
     return new(row.GetInt32(0), row.GetInt32(1), row.GetDecimal(2), row.GetDecimal(3), row.GetDecimal(4),
       row.GetInt32(5), row.GetDecimal(6), row.GetBoolean(7), row.GetBoolean(8), toeslagen, vaardigheden, vestigingen,
-      row.GetInt64(9), categorieen, row.GetBoolean(10));
+      row.GetInt64(9), categorieen, row.GetBoolean(10), row.GetDecimal(11));
   }
 
   /// <summary>Planbord: mag er altijd op klussen gesleept worden, of moet een klus eerst open voor slepen?</summary>

@@ -957,3 +957,19 @@ create table if not exists bevinding_afbeeldingen (
   constraint ck_bevinding_afbeeldingen_type check (type in ('image/png', 'image/jpeg', 'image/webp')),
   constraint ck_bevinding_afbeeldingen_grootte check (octet_length(inhoud) between 1 and 1048576)
 );
+
+-- Eigen vervoer: iemand rijdt met zijn eigen auto naar de klus in plaats van met VSVK. Kilometers = heen en terug samen.
+alter table inzet add column if not exists eigen_vervoer boolean not null default false;
+alter table inzet add column if not exists eigen_vervoer_km integer;
+alter table inzet drop constraint if exists ck_inzet_eigen_vervoer_km;
+alter table inzet add constraint ck_inzet_eigen_vervoer_km check (eigen_vervoer_km is null or (eigen_vervoer and eigen_vervoer_km between 0 and 2000));
+-- Werkelijk gereden kilometers van de werkbon.
+alter table werkbon_registraties add column if not exists gereden_km integer;
+alter table werkbon_registraties drop constraint if exists ck_werkbon_registraties_gereden_km;
+alter table werkbon_registraties add constraint ck_werkbon_registraties_gereden_km check (gereden_km is null or gereden_km between 0 and 2000);
+-- Vergoeding per kilometer die een zzp'er rekent (inkoop); leeg = nog geen afspraak.
+alter table inhuurmedewerkers add column if not exists km_tarief numeric(12,2);
+-- Goedgekeurde dag: kilometers zijn een eigen soort regel, ook op de self-bill.
+alter table urenstaat_regels drop constraint if exists ck_urenstaat_regels_soort;
+alter table urenstaat_regels add constraint ck_urenstaat_regels_soort check (soort in ('uren', 'mat', 'extra', 'km'));
+alter table selfbill_regels add column if not exists km integer;

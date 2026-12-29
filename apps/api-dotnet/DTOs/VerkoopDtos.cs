@@ -16,20 +16,22 @@ public sealed record VerkoopInhuurTariefDto(int FunctieId, decimal Prijs);
 /// <summary>Artikel (materiaal) met verkooptarief per eenheid; Tarief leeg = 'zie prijs' (geen vast tarief).</summary>
 public sealed record VerkoopArtikelDto(Guid Id, string Naam, string? Eenheid, decimal? Tarief);
 /// <summary>Inhuurmedewerker; ZZP'ers (eigen bedrijf) hebben KvK en een inkooptarief per functie voor de self-bill.</summary>
-public sealed record VerkoopInhuurDto(Guid Id, string Naam, bool Zzp, string? Kvk, List<VerkoopInhuurTariefDto> Tarieven);
+public sealed record VerkoopInhuurDto(Guid Id, string Naam, bool Zzp, string? Kvk, List<VerkoopInhuurTariefDto> Tarieven,
+  decimal? KmTarief = null);
 
 /// <summary>Alles wat Verkoop nodig heeft om bedragen uit te rekenen (tarieven, toeslagen, contracten, materieelprijzen).</summary>
 public sealed record VerkoopReferentiesDto(
   List<VerkoopFunctieDto> Functies, List<VerkoopKlantTariefDto> KlantTarieven, List<VerkoopToeslagDto> Toeslagen,
   decimal LoonOpslag, List<VerkoopMedewerkerDto> Medewerkers, List<VerkoopMaterieelDto> Materieel, List<VerkoopInhuurDto> Inhuur,
-  decimal VroegKorting, int VroegDagen, int SbTermijn, List<VerkoopArtikelDto>? Artikelen = null);
+  decimal VroegKorting, int VroegDagen, int SbTermijn, List<VerkoopArtikelDto>? Artikelen = null,
+  decimal KmVerkoop = 0.43m);
 
 public sealed record UrenstaatMaterieelUrenDto(Guid KlusId, Guid MaterieelId, int Minuten);
 public sealed record UrenstaatExtraDto(string? Omschrijving, decimal Aantal, decimal Prijs, string? Eenheid);
 
 /// <summary>
 /// Vastgelegde regel van een goedgekeurde dag. Soort uren: Aantal = verkoopminuten; mat: minuten (per uur) of aantal dagen/weken;
-/// extra: aantal in de eenheid. Inkoopvelden alleen bij uren.
+/// extra: aantal in de eenheid; km: gereden kilometers met eigen vervoer. Inkoopvelden alleen bij uren en km.
 /// </summary>
 public sealed record UrenstaatRegelDto(
   Guid? Id, string Soort, Guid? WerkbonId, string? WerkbonNummer, string? MedewerkerId, Guid? InhuurmedewerkerId, Guid? KlusId,

@@ -55,7 +55,7 @@ public sealed record PlanningKlusWindowDeleteResult(
 
 public sealed record PlanningKlusPersonWriteDto(
   Guid? Id, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
-  TimeOnly? StartTijd, TimeOnly? EindTijd);
+  TimeOnly? StartTijd, TimeOnly? EindTijd, bool EigenVervoer = false, int? EigenVervoerKm = null);
 
 /// <param name="InhuurmedewerkerId">Bediener uit inhuurmedewerkers (loondienst, zzp, extern); alleen als hij ook op de klus staat.</param>
 public sealed record PlanningKlusEquipmentWriteDto(

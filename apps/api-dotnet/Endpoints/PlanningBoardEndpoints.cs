@@ -666,6 +666,8 @@ public static class PlanningBoardEndpoints
           return $"{klus}: een inzet op {assignment.Datum:dd-MM} heeft geen (of twee) medewerkers.";
         if (InzetTijden.Gelijk(assignment.StartTijd, assignment.EindTijd))
           return $"{klus}: een inzet op {assignment.Datum:dd-MM} heeft dezelfde begin- en eindtijd.";
+        if (assignment.EigenVervoerKm is < 0 or > 2000)
+          return $"{klus}: de kilometers eigen vervoer op {assignment.Datum:dd-MM} moeten tussen 0 en 2000 liggen.";
         if (assignment.Werkbon is { } slip &&
             (string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 || slip.Status is null || !SlipStatuses.Contains(slip.Status)))
           return $"{klus}: werkbon {slip.Nummer} heeft een ongeldig nummer of status.";
@@ -708,7 +710,7 @@ public static class PlanningBoardEndpoints
       return false;
     if (request.Medewerkers.Any(item =>
           item.MedewerkerId.HasValue == item.InhuurmedewerkerId.HasValue ||
-          !InzetTijden.Geldig(item.StartTijd, item.EindTijd)) ||
+          !InzetTijden.Geldig(item.StartTijd, item.EindTijd) || item.EigenVervoerKm is < 0 or > 2000) ||
         request.Medewerkers.Where(item => item.MedewerkerId.HasValue)
           .GroupBy(item => item.MedewerkerId).Any(group => group.Count() > 1) ||
         request.Medewerkers.Where(item => item.InhuurmedewerkerId.HasValue)

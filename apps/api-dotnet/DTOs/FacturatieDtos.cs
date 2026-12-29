@@ -64,7 +64,8 @@ public sealed record OrderfactuurGefactureerdRequest(string? Factuurnr);
 
 public sealed record SelfbillRegelDto(
   Guid? RegelId, DateOnly Datum, string? WerkopdrachtNummer, string? Klant, string? WerkbonNummer, string? Functie, int Minuten, int BetaalMin,
-  int ReisMin, decimal Prijs, decimal Toeslag, decimal Bedrag, string? Reden, bool Aangepast);
+  int ReisMin, decimal Prijs, decimal Toeslag, decimal Bedrag, string? Reden, bool Aangepast,
+  int? Km = null);
 
 public sealed record SelfbillKandidaatDto(
   string Key, Guid InhuurmedewerkerId, string Naam, string? Kvk, string SbBtw, DateOnly Van, DateOnly Tot, decimal Sub, List<SelfbillRegelDto> Regels);
@@ -79,7 +80,9 @@ public sealed record SelfbillOverzichtDto(List<SelfbillKandidaatDto> Kandidaten,
 public sealed record SelfbillMaakRequest(Guid InhuurmedewerkerId, DateOnly Van, List<Guid> RegelIds);
 public sealed record SelfbillAkkoordRequest(DateOnly Datum, string? Bewijs, bool Snel);
 
-/// <summary>ZZP-gegevens van een inhuurmedewerker (Lijsten › Leveranciers): KvK, btw en inkooptarief per functie.</summary>
+/// <summary>ZZP-gegevens van een inhuurmedewerker (Lijsten › Leveranciers): KvK, btw, inkooptarief per functie en vergoeding per kilometer.</summary>
 public sealed record InhuurZzpDto(
-  Guid Id, string Naam, bool Zzp, string? Kvk, string? BtwNummer, string SbBtw, List<VerkoopInhuurTariefDto> Tarieven, long Version);
-public sealed record InhuurZzpWriteRequest(bool Zzp, string? Kvk, string? BtwNummer, string? SbBtw, List<VerkoopInhuurTariefDto>? Tarieven);
+  Guid Id, string Naam, bool Zzp, string? Kvk, string? BtwNummer, string SbBtw, List<VerkoopInhuurTariefDto> Tarieven, long Version,
+  decimal? KmTarief = null);
+public sealed record InhuurZzpWriteRequest(bool Zzp, string? Kvk, string? BtwNummer, string? SbBtw, List<VerkoopInhuurTariefDto>? Tarieven,
+  decimal? KmTarief = null);
