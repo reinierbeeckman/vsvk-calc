@@ -230,7 +230,7 @@ test('werkbon past op één A4: compacte opbouw en verkleinen als geheel', () =>
   assert.equal(m.pasFactor(NaN, 1058), 1);
   const order = { materialen: [{ omschrijving: 'Zand', aantal: 3, eenheid: 'm3' }], klussen: [{ id: 'k1', inzetten: [{ id: 'i1', medewerkerId: 'm1', medewerker: 'Jan de Vries', werkbon: { nummer: 'WB-0001-01' } }], materieelInzetten: [{ materieel: 'Minigraver', medewerkerId: 'm1' }] }] };
   const html = m.paperHTML(m.normSlip(lijstItem), order);
-  assert.match(html, /<div><h4>Geplande materialen<\/h4>[\s\S]*<td>Zand<\/td>/, 'geplande materialen over de hele breedte');
+  assert.match(html, /<\/table>\s*<h4>Geplande materialen<\/h4><table>[\s\S]*<td>Zand<\/td>/, 'geplande materialen los in de bon, met dezelfde ruimte onder de kop als de andere blokken');
   assert.ok(!html.includes('Extra meegenomen materialen'), 'geen blok extra meegenomen materialen meer');
   const zonder = m.paperHTML(m.normSlip(lijstItem), null);
   assert.match(zonder, /<h4>Geplande materialen<\/h4>[\s\S]*Geen materialen gepland/);
