@@ -555,7 +555,7 @@
       : `<div class="wdatum"><label class="f">${nacht ? 'Eerste nacht begint op *' : 'Datum op locatie *'}<input type="date" id="w_van" data-w="van" data-re="1" value="${esc(w.van)}" ${datumMin(w) ? `min="${datumMin(w)}"` : ''}></label>
         <label class="f">${nacht ? 'Laatste nacht eindigt op' : 'Tot en met'}<input type="date" id="w_tot" data-wtot="1" value="${esc(w.tot || w.van)}" min="${esc(w.van)}"></label>
         <span class="hint wdagen">${dagen.length} ${nacht ? (dagen.length === 1 ? 'nacht' : 'nachten') : (dagen.length === 1 ? 'werkdag' : 'werkdagen')}</span><span class="wsp"></span>
-        <span class="wschuif">${schuif({ id: 'sw_skip', act: 'wskip', aan: !!w.skip, vAan: '1', vUit: '0', rechts: 'Weekend overslaan', titel: 'Weekend overslaan', uitleg: [['Weekend overslaan', 'Zaterdag en zondag tussen de begin- en einddatum worden niet ingepland; mensen en materieel die daar al stonden gaan eraf, behalve als er al een werkbon is. Losse dagen zet je uit door erop te klikken.']] })}</span><span class="wschuif">${schuif({ id: 'sw_achteraf', act: 'wachteraf', aan: !!w.achteraf, vAan: '1', vUit: '0', rechts: 'Werkbon achteraf (spoed)', titel: 'Werkbon achteraf (spoed)', uitleg: [['Werkbon achteraf (spoed)', 'Voor werk dat niet ingepland was en al is uitgevoerd. Alleen met deze optie kun je een datum in het verleden kiezen en de klus achteraf op het planbord invullen.']] })}</span><span class="wschuif">${schuif({ id: 'sw_multi', act: 'wmulti', aan: !!w.multi, vAan: '1', vUit: '0', rechts: 'Meerdere diensten', titel: 'Meerdere diensten per dag', uitleg: [['Meerdere diensten per dag', 'Shifts achter elkaar, bijvoorbeeld een weekendklus van 2 × 12 of 3 × 8 uur. Diensten mogen overlappen voor de overdracht.']] })}</span></div>
+        <span class="wschuif">${schuif({ id: 'sw_skip', act: 'wskip', aan: !!w.skip, vAan: '1', vUit: '0', rechts: 'Weekend overslaan', titel: 'Weekend overslaan', uitleg: [['Weekend overslaan', 'Zaterdag en zondag tussen de begin- en einddatum worden niet ingepland; mensen en materieel die daar al stonden gaan eraf, behalve als er al een werkbon is. Losse dagen zet je uit door erop te klikken; daarvoor geldt hetzelfde.']] })}</span><span class="wschuif">${schuif({ id: 'sw_achteraf', act: 'wachteraf', aan: !!w.achteraf, vAan: '1', vUit: '0', rechts: 'Werkbon achteraf (spoed)', titel: 'Werkbon achteraf (spoed)', uitleg: [['Werkbon achteraf (spoed)', 'Voor werk dat niet ingepland was en al is uitgevoerd. Alleen met deze optie kun je een datum in het verleden kiezen en de klus achteraf op het planbord invullen.']] })}</span><span class="wschuif">${schuif({ id: 'sw_multi', act: 'wmulti', aan: !!w.multi, vAan: '1', vUit: '0', rechts: 'Meerdere diensten', titel: 'Meerdere diensten per dag', uitleg: [['Meerdere diensten per dag', 'Shifts achter elkaar, bijvoorbeeld een weekendklus van 2 × 12 of 3 × 8 uur. Diensten mogen overlappen voor de overdracht.']] })}</span></div>
         ${allDays.length > 1 ? `<div class="dagrij"><div class="daylist" aria-label="Werkdagen">${allDays.map(d => { const we = w.skip && isWeekend(d), uit = (w.uitDagen || []).includes(d); return `<span class="${we ? 'we' : uit ? 'uit' : ''}" ${we ? '' : `data-act="wdag" data-d="${d}" role="button" tabindex="0" aria-pressed="${!uit}"`} title="${esc(langeDatum(d))}${we ? '' : uit ? ' · uitgezet, klik om terug te zetten' : ' · klik om deze dag over te slaan'}">${kortNr(d)}</span>`; }).join('')}</div><span class="hint">${dagen.length} werkdag${dagen.length === 1 ? '' : 'en'} · klik een dag om hem over te slaan</span></div>` : ''}`}
       ${w.multi && !w.voorraad ? dienstenHTML() : ''}
       ${w.multi ? '' : (() => {
@@ -830,10 +830,11 @@
     return false;
   }
 
-  /* weekend overgeslagen, maar een weekendklus met werkbon blijft op de server staan: dat meteen melden */
-  function weekendMetBon(order) {
-    if (!order || order.weekendOverslaan === false || order.werkvoorraad) return '';
-    const dagen = [...new Set((order.klussen || []).filter(k => k.datum && k.datum >= vandaag() && isWeekend(k.datum)).map(k => k.datum))].sort();
+  /* overgeslagen weekend of uitgezette dag, maar een klus met werkbon blijft op de server staan: dat meteen melden */
+  function vrijMetBon(order) {
+    if (!order || order.werkvoorraad) return '';
+    const vrij = d => (order.weekendOverslaan !== false && isWeekend(d)) || (order.vrijeDagen || []).includes(d);
+    const dagen = [...new Set((order.klussen || []).filter(k => k.datum && k.datum >= vandaag() && vrij(k.datum)).map(k => k.datum))].sort();
     return dagen.length ? ' Let op: ' + dagen.map(datumKort).join(', ') + (dagen.length === 1 ? ' blijft' : ' blijven') + ' gepland, want daar is al een werkbon voor.' : '';
   }
   async function opslaan() {
@@ -863,7 +864,7 @@
       const headers = { 'Content-Type': 'application/json' };
       if (!w._isNew) headers['If-Match'] = w.eTag;
       const opgeslagen = await ctx.request('/api/planning/werkopdrachten' + (w._isNew ? '' : '/' + w.id), { method: w._isNew ? 'POST' : 'PUT', headers, body: JSON.stringify(naarApi(w, refs)) });
-      toast((opgeslagen?.nummer || w.nummer || 'Werkopdracht') + (w._isNew ? ' aangemaakt' : ' opgeslagen') + (w.voorraad ? ' in de werkvoorraad' : '') + '.' + weekendMetBon(opgeslagen));
+      toast((opgeslagen?.nummer || w.nummer || 'Werkopdracht') + (w._isNew ? ' aangemaakt' : ' opgeslagen') + (w.voorraad ? ' in de werkvoorraad' : '') + '.' + vrijMetBon(opgeslagen));
       ui.busy = false; ui.edit = null; render();
       if (w.voorraad) laadLijst(); else if (ctx.navigate) ctx.navigate('Planbord', { date: w.van }); else laadLijst();
     } catch (error) {
@@ -1113,6 +1114,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, weekendMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
+    model: { alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());

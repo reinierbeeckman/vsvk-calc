@@ -808,10 +808,10 @@ public sealed class PlanningBoardTests
     var order = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
     form = form with { Nummer = order.Nummer };
 
-    async Task PutAsync(bool skipWeekend)
+    async Task PutAsync(bool skipWeekend, params DateOnly[] daysOff)
     {
       using var message = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/werkopdrachten/{order.Id}")
-        { Content = JsonContent.Create(form with { WeekendOverslaan = skipWeekend }) };
+        { Content = JsonContent.Create(form with { WeekendOverslaan = skipWeekend, VrijeDagen = [.. daysOff] }) };
       message.Headers.TryAddWithoutValidation("If-Match", order.ETag);
       using var response = await client.SendAsync(message);
       Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -846,6 +846,14 @@ public sealed class PlanningBoardTests
     await PutAsync(skipWeekend: false);
     await AssertDaysAsync(weekend);
 
+    // een losse dag uitzetten haalt de bezette klus van die dag weg, weer aanzetten brengt hem terug
+    var tuesday = friday.AddDays(4);
+    await PutAsync(false, tuesday);
+    Assert.DoesNotContain(order.Klussen, job => job.Datum == tuesday);
+    Assert.Equal(10, order.Klussen.Count);
+    await PutAsync(skipWeekend: false);
+    await AssertDaysAsync(weekend);
+
     // een weekendklus met een werkbon blijft staan; een vervallen werkbon houdt hem niet tegen
     var withSlip = order.Klussen.Single(job => job.Datum == saturday).Inzetten.Single().Id;
     var expired = order.Klussen.Single(job => job.Datum == friday.AddDays(2)).Inzetten.Single().Id;
@@ -856,6 +864,14 @@ public sealed class PlanningBoardTests
       await slips.ExecuteNonQueryAsync();
     await PutAsync(skipWeekend: true);
     await AssertDaysAsync(saturday);
+
+    // ook op een uitgezette losse dag blijft een klus met werkbon staan
+    var tuesdaySlip = order.Klussen.Single(job => job.Datum == tuesday).Inzetten.Single().Id;
+    await using (var slip = source.CreateCommand(
+      $"insert into werkbonnen(id, inzet_id, nummer, status) values (gen_random_uuid(), '{tuesdaySlip}', 'WB-3', 'aangemaakt')"))
+      await slip.ExecuteNonQueryAsync();
+    await PutAsync(true, tuesday);
+    Assert.Contains(order.Klussen, job => job.Datum == tuesday);
   }
 
   [Fact]
@@ -883,7 +899,7 @@ public sealed class PlanningBoardTests
     var saturday = friday.AddDays(1);
     var form = new PlanningBoardWorkOrderWriteDto(
       null, 1, "Sleuf graven", friday, friday.AddDays(3), false, "#2f8a5b", [], VestigingId: branchId, Soort: "regie",
-      WeekendOverslaan: true, KorteWerkomschrijving: "Sleuf graven", Werkadres: "Parkweg 2",
+      WeekendOverslaan: true, VrijeDagen: [saturday], KorteWerkomschrijving: "Sleuf graven", Werkadres: "Parkweg 2",
       StartOpLocatie: new TimeOnly(7, 0), EindOpLocatie: new TimeOnly(16, 0),
       Behoeften: [new(1, null, null, MedewerkerId: employeeId)]);
     using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten", form);

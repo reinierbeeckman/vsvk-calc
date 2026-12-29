@@ -408,6 +408,12 @@ public sealed class PlanningBoardRepository(
             (job.Datum!.Value.DayOfWeek == DayOfWeek.Saturday || job.Datum!.Value.DayOfWeek == DayOfWeek.Sunday) &&
             !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen"))
           .ExecuteDeleteAsync(cancellationToken);
+      // Hetzelfde voor losse dagen die in het formulier zijn uitgezet.
+      var uitgezet = (request.VrijeDagen ?? []).Where(date => date >= today).Select(date => (DateOnly?)date).ToList();
+      if (uitgezet.Count > 0)
+        await context.Klussen.Where(job => job.WerkopdrachtId == id && uitgezet.Contains(job.Datum) &&
+            !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen"))
+          .ExecuteDeleteAsync(cancellationToken);
       // reistijd uit het formulier geldt ook voor de klussen die blijven staan (vanaf vandaag; bij spoed ook eerder)
       // klussen in het verleden alleen aanvullen als ze nog geen reistijd hebben (bijv. omdat het formulier die vroeger niet meestuurde)
       var achteraf = request.Achteraf;

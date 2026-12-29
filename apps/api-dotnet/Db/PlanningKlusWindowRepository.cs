@@ -244,6 +244,10 @@ public sealed class PlanningKlusWindowRepository(
     job.Omschrijving = request.KorteWerkomschrijving?.Trim() ?? job.Omschrijving;
     if (request.Datum < order.StartDatum) order.StartDatum = request.Datum;
     if (request.Datum > order.EindDatum) order.EindDatum = request.Datum;
+    // Op de nieuwe dag wordt nu gewerkt: dan is het geen vrije dag meer, anders vervalt de klus bij de volgende keer opslaan.
+    if (verplaatst)
+      await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == order.Id && item.Datum == request.Datum)
+        .ExecuteDeleteAsync(cancellationToken);
     // Bewust naar een weekenddag verplaatst: weekend overslaan gaat uit en de overige weekenddagen zonder klus worden vrije
     // dagen (zoals "Morgen ook" op het planbord), anders vervalt deze klus bij de volgende keer opslaan van de werkopdracht.
     if (verplaatst && order.WeekendOverslaan && request.Datum.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
@@ -448,7 +452,10 @@ public sealed class PlanningKlusWindowRepository(
     if (removed == 0)
       return new(PlanningBoardSaveStatus.NotFound, null, 0, false);
 
-    if (!await context.WerkopdrachtVrijeDagen.AsNoTracking()
+    // Staat er die dag nog een andere klus (tweede dienst), dan blijft het een werkdag.
+    var andereKlus = await context.Klussen.AsNoTracking().AnyAsync(item => item.WerkopdrachtId == workOrderId &&
+      item.Id != jobId && !item.Verwijderd && (item.Datum ?? item.StartDatum) == job.Datum, cancellationToken);
+    if (!andereKlus && !await context.WerkopdrachtVrijeDagen.AsNoTracking()
       .AnyAsync(item => item.WerkopdrachtId == workOrderId && item.Datum == job.Datum, cancellationToken))
       context.WerkopdrachtVrijeDagen.Add(new WerkopdrachtVrijeDag
       {

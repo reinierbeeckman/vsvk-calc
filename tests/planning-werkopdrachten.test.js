@@ -36,9 +36,10 @@ test('werkdagen slaan weekend en vrije dagen over', () => {
 
 test('weekend overslaan: een weekendklus met werkbon die blijft staan wordt gemeld', () => {
   const order = { weekendOverslaan: true, klussen: [{ datum: '2099-01-02' }, { datum: '2099-01-03' }] }; // vrijdag en zaterdag
-  assert.match(m.weekendMetBon(order), /^ Let op: .* blijft gepland, want daar is al een werkbon voor\.$/);
-  assert.equal(m.weekendMetBon({ ...order, weekendOverslaan: false }), '');
-  assert.equal(m.weekendMetBon({ ...order, klussen: [{ datum: '2099-01-02' }] }), '');
+  assert.match(m.vrijMetBon(order), /^ Let op: .* blijft gepland, want daar is al een werkbon voor\.$/);
+  assert.equal(m.vrijMetBon({ ...order, weekendOverslaan: false }), '');
+  assert.equal(m.vrijMetBon({ ...order, klussen: [{ datum: '2099-01-02' }] }), '');
+  assert.match(m.vrijMetBon({ weekendOverslaan: false, vrijeDagen: ['2099-01-02'], klussen: [{ datum: '2099-01-02' }] }), /blijft gepland/); // losse dag uitgezet
 });
 
 test('opslaan stuurt klussen: [] zodat de API de klussen genereert en bestaande inzet ongemoeid blijft', () => {
