@@ -127,13 +127,13 @@ test('keuringsstatussen en perioden volgen het prototype', () => {
   assert.equal(m.afwKleur('Onbekend'), 'k8');
 });
 
-test('verlof, bijzonder verlof, onderhoud en verhuurd hebben een eigen kleur, los van dag en nacht', () => {
+test('elke afwezigheidsstatus heeft een eigen kleur, los van dag en nacht', () => {
   const m = setup(alles).window.VsvkTeam.model;
-  assert.equal(new Set(['Verlof', 'Bijzonder verlof', 'Onderhoud', 'Verhuurd', 'Ziek', 'Cursus', 'Vrije dag / ATV'].map(m.afwKleur)).size, 7);
+  assert.equal(new Set(['Verlof', 'Bijzonder verlof', 'Onderhoud', 'Verhuurd', 'Reparatie', 'Keuring', 'Ziek', 'Cursus', 'Vrije dag / ATV'].map(m.afwKleur)).size, 9);
   const lees = naam => fs.readFileSync(path.join(__dirname, '../apps', naam), 'utf8');
   const team = lees('planning/team-scherm.css'), bord = lees('planning/planbord-scherm.css');
   const planbord = lees('planning/planbord-scherm.js'), api = lees('api-dotnet/Db/TeamRepository.Reads.cs');
-  for (const type of ['Verlof', 'Bijzonder verlof', 'Onderhoud', 'Verhuurd']) {
+  for (const type of ['Verlof', 'Bijzonder verlof', 'Onderhoud', 'Verhuurd', 'Reparatie', 'Keuring']) {
     const kleur = m.afwKleur(type), waarde = new RegExp('--' + kleur + ':(#[0-9a-f]{6})');
     assert.match(team, waarde);
     assert.equal(bord.match(waarde)[1], team.match(waarde)[1]);

@@ -257,6 +257,6 @@
 @media (max-width:640px){#team-scherm .mkop{flex-wrap:wrap}#team-scherm .mcontact{grid-template-columns:1fr}}
 
 /* Afwezigheid: eigen kleuren, los van dag (oker) en nacht/gepland (blauw). Zelfde waarden in team-scherm.css en planbord-scherm.css. */
-#team-scherm{--afw-verlof:#2b842b; --afw-bijzonder:#c4268f; --afw-onderhoud:#7a4412; --afw-verhuurd:#1a1a1a}
+#team-scherm{--afw-verlof:#2b842b; --afw-bijzonder:#c4268f; --afw-onderhoud:#7a4412; --afw-verhuurd:#1a1a1a; --afw-reparatie:#d95f00; --afw-keuring:#6b1070}
 @media (prefers-color-scheme:dark){#team-scherm:not([data-theme="light"]){--afw-onderhoud:#8f3f1a; --afw-verhuurd:#4420b5}}
 #team-scherm[data-theme="dark"]{--afw-onderhoud:#8f3f1a; --afw-verhuurd:#4420b5}

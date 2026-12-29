@@ -478,8 +478,8 @@ public sealed partial class TeamRepository
 
   private static string AbsenceColor(string type) => type switch
   {
-    "Verlof" => "afw-verlof", "Verhuurd" => "afw-verhuurd", "Ziek" or "Reparatie" => "danger",
-    "Cursus" or "Keuring" => "k4", "Bijzonder verlof" => "afw-bijzonder",
+    "Verlof" => "afw-verlof", "Verhuurd" => "afw-verhuurd", "Ziek" => "danger",
+    "Reparatie" => "afw-reparatie", "Cursus" => "k4", "Keuring" => "afw-keuring", "Bijzonder verlof" => "afw-bijzonder",
     "Onderhoud" => "afw-onderhoud",
     "Vrije dag / ATV" => "k7", TeamZicht.Verborgen => "k8", _ => "k2"
   };

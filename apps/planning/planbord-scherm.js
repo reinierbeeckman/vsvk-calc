@@ -535,7 +535,7 @@
   const dienstK = k => { const v = ((k.aanwezig % 24) + 24) % 24; return (v >= 18 || v < 6) && k.eindLoc - k.aanwezig > 0 && (k.eindLoc > 24 || v >= 18 || v < 6) ? 'nacht' : 'dag'; };
   const kopVan = k => k.titel;
   /* ---------- afwezigheid, 1-op-1 als het prototype ---------- */
-  const AFW_KLEUR = { 'Verlof': 'afw-verlof', 'Ziek': 'danger', 'Cursus': 'k4', 'Bijzonder verlof': 'afw-bijzonder', 'Vrije dag / ATV': 'k7', 'Onderhoud': 'afw-onderhoud', 'Reparatie': 'danger', 'Verhuurd': 'afw-verhuurd', 'Keuring': 'k4' };
+  const AFW_KLEUR = { 'Verlof': 'afw-verlof', 'Ziek': 'danger', 'Cursus': 'k4', 'Bijzonder verlof': 'afw-bijzonder', 'Vrije dag / ATV': 'k7', 'Onderhoud': 'afw-onderhoud', 'Reparatie': 'afw-reparatie', 'Verhuurd': 'afw-verhuurd', 'Keuring': 'afw-keuring' };
   const afwKleur = t => AFW_KLEUR[t] || 'k8';
   function afwInterval(a, d) {
     if (!(a.van <= d && (a.tot || a.van) >= d)) return null;
