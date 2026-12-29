@@ -43,7 +43,9 @@
   const korteDatum = s => { if (!s) return ''; const d = parseD(s); return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear(); };
   const tijd = x => { const m = Math.round(x * 60); return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); };
   const afwKleur = t => { const x = [...AFW_MW, ...AFW_MAT].find(a => a[0] === t); return x ? x[1] : 'k8'; };
-  const afwTypen = soort => (soort === 'mat' ? AFW_MAT : AFW_MW).map(x => x[0]);
+  /* Bij een medewerker zijn alle redenen uit de legenda te kiezen, bij materieel alleen de materieelredenen. */
+  const afwRedenen = soort => soort === 'mat' ? AFW_MAT : [...AFW_MW, ...AFW_MAT];
+  const afwTypen = soort => afwRedenen(soort).map(x => x[0]);
   const meervoud = (n, enk, mv) => n + ' ' + (n === 1 ? enk : mv);
   const etag = version => '"' + version + '"';
   /* keuringsstatus uit de API ('geen datum', 'verloopt binnenkort', 'geldig') naar de statussen van het ontwerp */
@@ -412,7 +414,7 @@
   <div class="mbody">
     ${a._new && can.afwEdit ? `<div class="seg" role="group" aria-label="Soort"><button data-act="afwsoort" data-v="mw" aria-pressed="${a.soort === 'mw'}"${dis}>Medewerker</button><button data-act="afwsoort" data-v="mat" aria-pressed="${a.soort === 'mat'}"${dis}>Materieel</button></div>` : ''}
     <label class="f">${a.soort === 'mat' ? 'Materieel' : 'Medewerker'}<select id="af_wie" data-af="wie"${dis}><option value="">— kies —</option>${opties.map(([id, n]) => `<option value="${esc(id)}" ${id === a.wie ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-    <div class="f">Reden<div class="tpicks">${a.type === 'Afwezig' ? '<span class="hint">Niet zichtbaar voor jouw rol</span>' : (a.soort === 'mat' ? AFW_MAT : AFW_MW).map(([t, c]) => `<button type="button" class="tpick" style="--kc:var(--${c})" data-act="afwtype" data-v="${esc(t)}" aria-pressed="${a.type === t}"${dis}><i></i>${esc(t)}</button>`).join('')}</div></div>
+    <div class="f">Reden<div class="tpicks">${a.type === 'Afwezig' ? '<span class="hint">Niet zichtbaar voor jouw rol</span>' : afwRedenen(a.soort).map(([t, c]) => `<button type="button" class="tpick" style="--kc:var(--${c})" data-act="afwtype" data-v="${esc(t)}" aria-pressed="${a.type === t}"${dis}><i></i>${esc(t)}</button>`).join('')}</div></div>
     <div class="fg">
       <label class="f">Van<input type="date" id="af_van" data-af="van" value="${esc(a.van)}"${dis}></label>
       <label class="f">Tot en met<input type="date" id="af_tot" data-af="tot" value="${esc(a.tot || a.van)}" min="${esc(a.van)}"${dis}></label>
@@ -702,5 +704,5 @@
     }
   }
 
-  window.VsvkTeam = { open, stop, model: { ui, model, magAfw, magRij, teamHTML, zichtbareMedewerkers, hoverKaartHTML, afwGridHTML, certViewHTML, keurStatus, afwPeriode, afwKleur, set perms(v) { perms = v; } } };
+  window.VsvkTeam = { open, stop, model: { ui, model, magAfw, magRij, teamHTML, zichtbareMedewerkers, hoverKaartHTML, afwGridHTML, certViewHTML, keurStatus, afwPeriode, afwKleur, afwTypen, set perms(v) { perms = v; } } };
 })();

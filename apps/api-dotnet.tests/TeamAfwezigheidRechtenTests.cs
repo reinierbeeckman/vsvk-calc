@@ -74,6 +74,13 @@ public sealed class TeamAfwezigheidRechtenTests
     Assert.Equal(HttpStatusCode.Created, (await manager.PostAsJsonAsync("/api/team/afwezigheden",
       new TeamAbsenceRequest("mat", null, Equipment, "Onderhoud", Monday, Monday))).StatusCode);
 
+    // bij een medewerker zijn alle redenen uit de legenda te kiezen, bij materieel alleen de materieelredenen
+    foreach (var type in new[] { "Onderhoud", "Reparatie", "Verhuurd", "Keuring" })
+      Assert.Equal(HttpStatusCode.Created, (await manager.PostAsJsonAsync("/api/team/afwezigheden",
+        Absence(Own) with { Type = type })).StatusCode);
+    Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync("/api/team/afwezigheden",
+      new TeamAbsenceRequest("mat", null, Equipment, "Verlof", Monday, Monday))).StatusCode);
+
     using var basic = Client(app, "basis");
     Assert.Equal(HttpStatusCode.Forbidden, (await basic.GetAsync($"/api/team/rooster?van={Monday:yyyy-MM-dd}&dagen=28")).StatusCode);
   }

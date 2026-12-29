@@ -361,9 +361,9 @@ public static class TeamEndpoints
     if (request.Soort == "mw" && request.MedewerkerId is null) return (null, "Kies een medewerker.");
     if (request.Soort == "mat" && request.MaterieelId is null) return (null, "Kies het materieel.");
     if (!request.Van.HasValue) return (null, "Vul de startdatum in.");
-    var validType = request.Soort == "mw"
-      ? request.Type is "Verlof" or "Ziek" or "Cursus" or "Bijzonder verlof" or "Vrije dag / ATV"
-      : request.Type is "Onderhoud" or "Reparatie" or "Verhuurd" or "Keuring";
+    var validType = request.Type is "Onderhoud" or "Reparatie" or "Verhuurd" or "Keuring" ||
+      (request.Soort == "mw" &&
+       request.Type is "Verlof" or "Ziek" or "Cursus" or "Bijzonder verlof" or "Vrije dag / ATV");
     if (!validType) return (null, "Kies een geldige reden voor de gekozen soort.");
     if (request.Opmerking?.Length > 2000) return (null, "De opmerking mag maximaal 2000 tekens bevatten.");
     var to = request.Tot is null || request.Tot < request.Van ? request.Van : request.Tot;
