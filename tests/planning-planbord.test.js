@@ -208,6 +208,21 @@ test('materieel onthoudt de medewerker die het bedient', () => {
   assert.equal(zonder[0].materieel[0].mw, '');
 });
 
+test('nieuwe ploeg: mensen en materieel erbij, bediener via het stuk en weer eraf', () => {
+  const c = { naam: 'Ploeg 3', leden: [], materieel: [] };
+  assert.equal(m.conceptErbij(c, 'mat', 'x1'), '');
+  assert.equal(m.conceptErbij(c, 'mw', 'm1'), '');
+  assert.deepEqual(plain(c.materieel), [{ materieelId: 'x1', medewerkerId: null }], 'bediener kies je zelf');
+  assert.equal(m.conceptErbij(c, 'mw', 'ext:h1', 'x1'), '', 'nieuw op het stuk: meteen lid en bediener');
+  assert.deepEqual(plain(c), { naam: 'Ploeg 3', leden: ['m1', 'ext:h1'], materieel: [{ materieelId: 'x1', medewerkerId: 'ext:h1' }] });
+  assert.ok(m.conceptErbij(c, 'mw', 'm1'), 'niet dubbel');
+  assert.ok(m.conceptErbij(c, 'mat', 'x1'), 'niet dubbel');
+  assert.equal(c.leden.length, 2); assert.equal(c.materieel.length, 1);
+  m.conceptEraf(c, 'mw', 'ext:h1');
+  assert.deepEqual(plain(c), { naam: 'Ploeg 3', leden: ['m1'], materieel: [{ materieelId: 'x1', medewerkerId: null }] }, 'wie weg is, bedient niets meer');
+  m.conceptEraf(c, 'mat', 'x1'); assert.equal(c.materieel.length, 0);
+});
+
 test('ploeg op klus: nieuwe mensen en materieel, wie er al op staat en dubbele boekingen', () => {
   const ploeg = { id: 'p1', naam: 'Ploeg Anna', leden: ['m1', 'm3', 'm4'], materieel: [{ materieelId: 'x1', medewerkerId: 'm1' }, { materieelId: 'x2', medewerkerId: 'm3' }] };
   const andere = { ...order, id: 'w2', klussen: [{ id: 'k9', datum: '2026-12-01', startTijd: '12:00:00', eindTijd: '14:00:00', benodigdeMedewerkers: 1,

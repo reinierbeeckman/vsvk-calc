@@ -405,6 +405,18 @@
 #planbord-scherm .pi.pimw.busy b{font-weight:400;color:var(--muted)}
 #planbord-scherm .pi.pimw small.load{white-space:normal;overflow:visible;text-overflow:clip}
 #planbord-scherm .plnieuw{margin:2px 0 8px;width:100%}
+/* popup Nieuwe ploeg: zelfde venster als de snelkaart; lege vakken zijn hier geen tekort en dus grijs */
+#planbord-scherm .pnlabel{font:700 10.5px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+#planbord-scherm #pn_naam{width:100%;font-weight:600}
+#planbord-scherm #snelkaart.pnieuw .skleeg:not(.over){border-color:var(--muted);background:var(--surface);color:var(--muted)}
+#planbord-scherm #snelkaart.pnieuw.sleept-mw .skleeg.mens:not(.over),#planbord-scherm #snelkaart.pnieuw.sleept-mat .skleeg.mat:not(.over){border-color:var(--signal);background:var(--signal-soft);color:var(--ink);animation:none}
+#planbord-scherm #snelkaart.pnieuw .mwchip{max-width:100%;min-width:0;box-sizing:border-box}
+#planbord-scherm #snelkaart.pnieuw .mwnaam{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#planbord-scherm #snelkaart.pnieuw .skmat .x{grid-row:1}
+#planbord-scherm #snelkaart.pnieuw .skfoot{flex-wrap:nowrap}
+#planbord-scherm #snelkaart.pnieuw .skfoot .btn{flex:none}
+#planbord-scherm .grow .rh.inploeg,#planbord-scherm .pi.inploeg{background:var(--ok-soft)}
+#planbord-scherm :is(.rh,.pi).inploeg small::before{content:'✓ In deze ploeg';color:var(--ok);font-weight:700;margin-right:6px;flex:none}
 #planbord-scherm .pi.ploeg{cursor:grab;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 #planbord-scherm .pi.ploeg.target{outline:2px solid var(--ok);outline-offset:-2px;background:rgba(46,125,50,.06)}
 #planbord-scherm .pi.ploeg{min-width:0;white-space:normal}
