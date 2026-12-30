@@ -131,6 +131,8 @@
 #werkopdrachten-panel table.rijen td.acties{text-align:right;padding-right:12px}
 #werkopdrachten-panel table.rijen{padding-right:2px}
 #werkopdrachten-panel table.rijen td.acties .btn{margin-left:4px}
+/* .wkrij is verderop een rooster (weekweergave); in deze tabel moet de weekkop een gewone tabelregel over alle kolommen zijn */
+#werkopdrachten-panel table.rijen tr.wkrij{display:table-row}
 #werkopdrachten-panel table.rijen tr.wkrij td{background:none!important;border:0!important;padding:12px 0 0}
 #werkopdrachten-panel table.rijen .wkkop{margin:0}
 #werkopdrachten-panel table.rijen .btn.link.sub{display:block;padding:0;font-size:11px}
@@ -421,10 +423,12 @@
 #werkopdrachten-panel .kcombo-lijst li.actief,#werkopdrachten-panel .kcombo-lijst li:hover{background-color:var(--signal-soft,rgba(255,78,2,.09))}
 #werkopdrachten-panel .kcombo-lijst li.kcombo-leeg{cursor:default;color:var(--muted);background-color:transparent}
 /* eerste kolom: nummer + labels mogen onder elkaar, zodat de lijst zonder horizontale scrollbalk past */
-#werkopdrachten-panel table.rijen.wo td.wocel{white-space:normal;min-width:190px;max-width:290px;line-height:1.9}
+#werkopdrachten-panel table.rijen.wo td.wocel{white-space:normal;min-width:180px;max-width:290px;line-height:1.9}
 #werkopdrachten-panel table.rijen.wo td.wocel .wonr,#werkopdrachten-panel table.rijen.wo td.wocel .chip,#werkopdrachten-panel table.rijen.wo td.wocel .btn.link.inl{white-space:nowrap}
 #werkopdrachten-panel table.rijen.wo td.ell{max-width:0;width:22%;min-width:150px}
 #werkopdrachten-panel table.rijen.wo tbody td,#werkopdrachten-panel table.rijen.wo thead th{padding-left:8px;padding-right:8px}
+/* kleinere laptops: zonder balkje (aantal en status blijven staan) en met smallere kolommen past de lijst zonder schuiven */
+@media (max-width:1340px){#werkopdrachten-panel table.rijen.wo .bez .fill{display:none}#werkopdrachten-panel table.rijen.wo td.ell{min-width:105px}#werkopdrachten-panel table.rijen.wo tbody td,#werkopdrachten-panel table.rijen.wo thead th{padding-left:5px;padding-right:5px}}
 @media (min-width:1500px){#werkopdrachten-panel table.rijen.wo td.wocel{min-width:270px}}
 #werkopdrachten-panel table.rijen.wo td.ell:nth-child(5){width:auto;max-width:190px;min-width:120px}
 /* ---------- formulier in tabs (zo breed als de kop) ---------- */
