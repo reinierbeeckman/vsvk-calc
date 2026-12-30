@@ -354,3 +354,17 @@ test('annuleren gaat pas na "Ja" naar de API, met If-Match', async () => {
   assert.equal(f.geannuleerd()[0].method, 'POST');
   assert.equal(f.geannuleerd()[0].headers['If-Match'], '"3"');
 });
+
+test('lege week: meldt wat er in de komende weken staat, met dezelfde telling als het menu', () => {
+  const o = (id, startDatum, dagen) => ({ id, startDatum, dagen });
+  const k = m.komendInfo({ groepen: [{ werkopdrachten: [
+    o('a', '2027-01-12', { '2027-01-12': { nodig: 2, bezet: 0 } }), o('b', '2027-01-06', { '2027-01-06': { nodig: 1, bezet: 1 } }),
+    o('c', '2026-12-20', { '2026-12-20': { nodig: 3, bezet: 0 }, '2027-02-01': { nodig: 1, bezet: 1 } })] },
+    { werkopdrachten: [o('a', '2027-01-12', { '2027-01-12': { nodig: 2, bezet: 0 } })] }] }, '2027-01-04');
+  assert.deepEqual(plain(k), { n: 3, open: 1, week: '2027-01-04' }, 'dubbele telt één keer; open plekken van vóór vandaag tellen niet');
+  const h = m.leegHTML('2026-12-28', { n: 3, open: 3, week: '2027-01-04' });
+  assert.match(h, /staan er 3 werkopdrachten, waarvan 3 met open plekken/); assert.match(h, /data-m="2027-01-04">Naar week 1</);
+  assert.doesNotMatch(m.leegHTML('2027-01-04', { n: 1, open: 0, week: '2027-01-04' }), /wknaar|open plekken/);
+  assert.match(m.leegHTML('2026-12-28', { n: 0, open: 0, week: '' }), /ook niet in de komende 9 weken/);
+  assert.equal(m.leegHTML('2026-12-28', null), 'Geen werkopdrachten in deze week.');
+});

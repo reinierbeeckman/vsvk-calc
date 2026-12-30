@@ -345,6 +345,25 @@
     return out;
   }
 
+  /* lege week: wat staat er vanaf vandaag in de komende 9 weken (zelfde periode en telling als het getal in het menu) */
+  const KOMEND_DAGEN = 62;
+  function komendInfo(tijdlijn, nu) {
+    const per = new Map();
+    for (const o of ((tijdlijn && tijdlijn.groepen) || []).flatMap(g => g.werkopdrachten || [])) {
+      const open = Object.entries(o.dagen || {}).some(([d, x]) => String(d).slice(0, 10) >= nu && (x.nodig || 0) > (x.bezet || 0));
+      const van = String(o.startDatum || '').slice(0, 10), eerder = per.get(o.id);
+      per.set(o.id, { van: van > nu ? van : nu, open: open || !!(eerder && eerder.open) });
+    }
+    const lijst = [...per.values()].sort((a, b) => a.van.localeCompare(b.van));
+    return { n: lijst.length, open: lijst.filter(x => x.open).length, week: lijst.length ? maandag(lijst[0].van) : '' };
+  }
+  function leegHTML(st, k) {
+    if (!k) return 'Geen werkopdrachten in deze week.';
+    if (!k.n) return 'Geen werkopdrachten in deze week, en ook niet in de komende 9 weken.';
+    return `<p>Geen werkopdrachten in deze week.</p><p>In de komende 9 weken ${k.n === 1 ? 'staat er 1 werkopdracht' : `staan er ${k.n} werkopdrachten`}${k.open ? `, waarvan ${k.open} met open plekken` : ''}.</p>
+      <div class="leegknop">${k.week && k.week !== st ? `<button class="btn primary" data-act="wknaar" data-m="${k.week}">Naar week ${weeknr(k.week)}</button>` : ''}<button class="btn" data-act="wkalle">Alle weken tonen</button></div>`;
+  }
+
   async function laadLijst() {
     const seq = ++loadSeq, eind = window.VsvkLoading?.begin?.() || (() => {});
     ui.loading = true; ui.fout = '';
@@ -369,6 +388,12 @@
         });
       });
       data.regels = [...items.values()].map(o => lijstRegel(o, details.get(o.id), refs)).sort((a, b) => (a.van || '').localeCompare(b.van || '') || a.nummer.localeCompare(b.nummer));
+      data.komend = null;
+      if (st !== 'alle' && !zoek && !data.regels.length) {
+        const komend = await ctx.request('/api/planning/planbord/werkopdrachten?van=' + nu + '&tot=' + addDays(nu, KOMEND_DAGEN) + '&zoom=week').catch(() => null);
+        if (seq !== loadSeq) return;
+        data.komend = komend && komendInfo(komend, nu);
+      }
     } catch (error) {
       if (seq === loadSeq) ui.fout = 'Laden mislukt: ' + error.message;
     } finally {
@@ -413,7 +438,7 @@
       ${ui.fout ? `<p class="foutmelding" role="alert">${esc(ui.fout)}</p>` : ''}
       ${weekBar()}
       ${rijen.length ? `<div class="scroll"><table class="rijen wo"><thead><tr><th>Werkopdracht</th><th>Klant · werkopdracht</th><th>Periode</th><th>Op locatie</th><th>Behoefte per dag</th><th>Gepland</th><th></th></tr></thead><tbody>${rijen.map(rij).join('')}</tbody></table></div>`
-        : `<div class="empty">${ui.loading ? 'Werkopdrachten laden…' : data.regels.length ? (alle ? 'Geen werkopdrachten gevonden.' : 'Geen werkopdrachten in deze week.') : 'Nog geen werkopdrachten. Klik op “+ Nieuwe werkopdracht” om de eerste aanvraag van een klant in te vullen.'}</div>`}
+        : `<div class="empty">${ui.loading ? 'Werkopdrachten laden…' : q ? 'Geen werkopdrachten gevonden.' : alle ? 'Geen werkopdrachten vanaf vandaag. Zet “Afgelopen tonen” aan voor eerdere opdrachten.' : leegHTML(st, data.komend)}</div>`}
     </div>`;
   }
 
@@ -939,6 +964,7 @@
     if (a === 'wbvanwo') { if (ctx.navigate) ctx.navigate('Werkbonnen'); return true; }
     if (a === 'nieuwwerk') { nieuwWerk(); return true; }
     if (a === 'wk') { const n = +d.n; ui.wk = n === 0 ? maandag(vandaag()) : addDays(wkStand(), 7 * n); laadLijst(); render(); return true; }
+    if (a === 'wknaar') { ui.wk = d.m; laadLijst(); render(); return true; }
     if (a === 'wkalle') { ui.wk = wkStand() === 'alle' ? maandag(vandaag()) : 'alle'; laadLijst(); render(); return true; }
     if (a === 'werkoud') { ui.oud = !ui.oud; laadLijst(); render(); return true; }
     if (!w) return false;
@@ -1124,6 +1150,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
+    model: { komendInfo, leegHTML, alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());

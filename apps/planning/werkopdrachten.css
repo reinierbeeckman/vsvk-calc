@@ -63,6 +63,7 @@
 #werkopdrachten-panel .swl{display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
 #werkopdrachten-panel .scroll{overflow-x:auto}
 #werkopdrachten-panel .empty{padding:22px;color:var(--muted);text-align:center;border:1px dashed var(--line)}
+#werkopdrachten-panel .empty p{margin:0 0 6px}#werkopdrachten-panel .empty .leegknop{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 #werkopdrachten-panel .zoom{display:flex}
 #werkopdrachten-panel .zoom button{font:600 11px var(--f-body);border:1.5px solid var(--line);background:var(--surface);color:var(--muted);padding:4px 8px;cursor:pointer}
 #werkopdrachten-panel .zoom button+button{margin-left:-1.5px}
