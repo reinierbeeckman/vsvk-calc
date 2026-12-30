@@ -18,8 +18,8 @@ public sealed record MaterieelTariefLijstDto(
   public string ETag => StrongEtag.Format(Version);
 }
 
-/// <summary>Materieelstuk waarvoor een afspraak geldt. Standaard = deze afspraak gebruikt Verkoop voor dit stuk.</summary>
-public sealed record MaterieelTariefStukDto(Guid Id, string? Omschrijving, string? Kenteken, string? Vestiging, bool Actief, bool Standaard);
+/// <summary>Materieelstuk waarvoor een afspraak geldt. Standaard = deze afspraak gebruikt Verkoop voor dit stuk; Code = zoeknaam van het stuk (bijv. BW035).</summary>
+public sealed record MaterieelTariefStukDto(Guid Id, string? Code, string? Omschrijving, string? Kenteken, string? Vestiging, bool Actief, bool Standaard);
 
 public sealed record MaterieelCategorieKeuzeDto(Guid Id, string Naam);
 

@@ -199,11 +199,11 @@
     if (!stukken.length) { uitleg.textContent = 'Deze afspraak is nog aan geen enkel stuk gekoppeld. Koppelen doe je op de materieelkaart: Lijsten › Materieel › Tariefafspraken.'; return; }
     uitleg.textContent = 'Van alle vestigingen, ook niet-actief materieel. Koppelingen wijzig je op de materieelkaart. Bij Standaard \'Ja\' rekent Verkoop voor dit stuk met deze afspraak.';
     const tabel = el('table', 'mttabel'), thead = el('thead'), hr = el('tr'), tbody = el('tbody');
-    for (const label of ['Actief', 'Omschrijving', 'Kenteken', 'Vestiging', 'Standaard']) { const th = el('th', '', label); th.scope = 'col'; hr.append(th); }
+    for (const label of ['Actief', 'Code', 'Omschrijving', 'Kenteken', 'Vestiging', 'Standaard']) { const th = el('th', '', label); th.scope = 'col'; hr.append(th); }
     for (const m of stukken) {
       const naam = m.omschrijving || 'Zonder omschrijving', tr = el('tr', m.actief ? '' : 'off'), actief = el('td');
       actief.append(schakelaar(m.actief, 'Actief: ' + naam, true));
-      tr.append(actief, el('td', '', naam), el('td', '', m.kenteken || '—'), el('td', '', m.vestiging || '—'), el('td', '', m.standaard ? 'Ja' : 'Nee'));
+      tr.append(actief, el('td', '', m.code || '—'), el('td', '', naam), el('td', '', m.kenteken || '—'), el('td', '', m.vestiging || '—'), el('td', '', m.standaard ? 'Ja' : 'Nee'));
       tbody.append(tr);
     }
     const scroll = el('div', 'mtscroll'); thead.append(hr); tabel.append(thead, tbody); scroll.append(tabel); section.append(scroll);

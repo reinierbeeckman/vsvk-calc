@@ -40,7 +40,7 @@ public sealed class MaterieelTariefRepository(NpgsqlDataSource dataSource)
   {
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
     await using var command = new NpgsqlCommand("""
-      select m.id, m.omschrijving, m.kenteken, v.naam, m.is_active, k.standaard
+      select m.id, nullif(btrim(m.zoeknaam), ''), m.omschrijving, m.kenteken, v.naam, m.is_active, k.standaard
       from materieel_tarieven t
       left join materieel_tarief_koppeling k on k.tarief_id = t.id
       left join materieel m on m.id = k.materieel_id
@@ -56,7 +56,7 @@ public sealed class MaterieelTariefRepository(NpgsqlDataSource dataSource)
       result ??= [];
       if (reader.IsDBNull(0)) continue; // afspraak zonder gekoppelde stukken
       result.Add(new(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-        reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5)));
+        reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetBoolean(5), reader.GetBoolean(6)));
     }
     return result;
   }

@@ -657,7 +657,7 @@ test('materieeltarieven: lijst onder Lijsten met actief, categorie, prijs en aan
     '/bff/user': { permissions: { canEditPlanningRecords: true } },
     '/api/planning/materieel-tarieven': [afspraak],
     '/api/planning/materieel-tarieven/categorieen': [{ id: 'c1', naam: 'Bakwagen' }, { id: 'c2', naam: 'Hoogwerker' }],
-    '/api/planning/materieel-tarieven/t1/materieel': [{ id: 'm1', omschrijving: 'Bakwagen kraan', kenteken: '12-AB-34', vestiging: 'Noord', actief: true, standaard: true }, { id: 'm2', omschrijving: 'Oude bakwagen', kenteken: null, vestiging: null, actief: false, standaard: false }],
+    '/api/planning/materieel-tarieven/t1/materieel': [{ id: 'm1', code: 'BW035', omschrijving: 'Bakwagen kraan', kenteken: '12-AB-34', vestiging: 'Noord', actief: true, standaard: true }, { id: 'm2', omschrijving: 'Oude bakwagen', kenteken: null, vestiging: null, actief: false, standaard: false }],
     '/api/planning/materieel-tarieven/t1': options => { if (options?.method === 'PUT') { saved = options; return { ...afspraak, prijs: 21.5, version: 5, eTag: '"5"' }; } return afspraak; }
   });
   await flush();
@@ -670,7 +670,7 @@ test('materieeltarieven: lijst onder Lijsten met actief, categorie, prijs en aan
   view.elements.body.children[0].children.at(-1).children[0].click(); await flush(); await flush();
   const nodes = descendants(view.elements['detail-body']);
   const gekoppeld = view.elements['detail-body'].textContent;
-  for (const deel of ['Gekoppeld materieel (2)', 'Bakwagen kraan', '12-AB-34', 'Noord', 'Oude bakwagen']) assert.ok(gekoppeld.includes(deel), deel);
+  for (const deel of ['Gekoppeld materieel (2)', 'BW035', 'Bakwagen kraan', '12-AB-34', 'Noord', 'Oude bakwagen']) assert.ok(gekoppeld.includes(deel), deel);
   const prijs = nodes.find(element => element.attributes['aria-label'] === 'Prijs');
   assert.ok(prijs, 'prijsveld in het wijzigscherm');
   assert.ok(nodes.find(element => element.attributes['aria-label'] === 'Actief'), 'actief-schakelaar in het wijzigscherm');
