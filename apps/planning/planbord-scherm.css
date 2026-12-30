@@ -880,3 +880,7 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .evpanel .evrij input{width:84px;text-align:right}
 #planbord-scherm .blok .tags span.evtag{display:inline-flex;align-items:center;gap:3px;border-color:var(--signal);color:var(--signal)}
 #planbord-scherm .blok .tags span.evtag svg.auto{width:13px;height:13px}
+/* blok licht kort op na de knop Planbord bij een werkopdracht; outline omdat box-shadow op .blok vastligt */
+#planbord-scherm .blok.oplicht{z-index:6;scroll-margin:180px 0 40px;outline:3px solid var(--signal,#ff4e02);outline-offset:1px;animation:pb-oplicht 4s ease-in-out both}
+@keyframes pb-oplicht{0%,24%,48%{outline-color:var(--signal,#ff4e02);background-color:#ffd9c7}12%,36%{outline-color:rgba(255,78,2,.25)}72%{outline-color:var(--signal,#ff4e02);background-color:#ffd9c7}100%{outline-color:rgba(255,78,2,0)}}
+@media (prefers-reduced-motion:reduce){#planbord-scherm .blok.oplicht{animation:none;background-color:#ffd9c7}}

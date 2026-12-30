@@ -368,3 +368,11 @@ test('lege week: meldt wat er in de komende weken staat, met dezelfde telling al
   assert.match(m.leegHTML('2026-12-28', { n: 0, open: 0, week: '' }), /ook niet in de komende 9 weken/);
   assert.equal(m.leegHTML('2026-12-28', null), 'Geen werkopdrachten in deze week.');
 });
+
+test('knop Planbord: opent de eerste werkdag vanaf vandaag', () => {
+  const dagen = { '2027-01-08': {}, '2027-01-04': {}, '2027-01-11': {} };
+  assert.equal(m.planDag({ dagen, startDatum: '2027-01-04' }, '2027-01-09'), '2027-01-11', 'weekend overslaan');
+  assert.equal(m.planDag({ dagen, startDatum: '2027-01-04' }, '2027-02-01'), '2027-01-04', 'voorbij: eerste dag');
+  assert.equal(m.planDag({ dagen: {}, startDatum: '2027-01-04', eindDatum: '2027-01-10' }, '2027-01-06'), '2027-01-06');
+  assert.equal(m.planDag({ startDatum: '2027-01-04' }, '2027-01-01'), '2027-01-04');
+});

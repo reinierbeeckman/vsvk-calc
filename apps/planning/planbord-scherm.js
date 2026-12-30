@@ -2161,6 +2161,7 @@
       openSnel(ui.snel, null);
     }
     if (ui.drawer) renderDrawer();
+    lichtOp();
   }
 
   /* ---------- slepen ---------- */
@@ -2675,15 +2676,45 @@
     const k = data.klussen.find(x => x.id === id);
     if (k && ctx.canEdit && klusStatus(k) !== 'voorbij' && sleepDicht(id)) sleepOpenZet(id);
   }
+  /* vanuit Werkopdrachten: het blok van die opdracht kort laten oplichten. De stand staat in ui, zodat het oplichten
+     doorloopt als het bord intussen opnieuw getekend wordt */
+  const LICHT_MS = 4000;
+  function lichtBlokken() {
+    const l = ui.licht; if (!l) return [];
+    const ids = new Set(data.klussen.filter(k => k.werkId === l.werk && k.datum === l.datum).map(k => k.id));
+    return [...ctx.container.querySelectorAll('.track[data-mw="_none"] .blok[data-id], .track[data-mw="_ovz"] .blok[data-id]')].filter(b => ids.has(b.dataset.id) && !b.classList.contains('vervolg'));
+  }
+  function lichtOp() {
+    if (!ui.licht) return;
+    const voorbij = Date.now() - ui.licht.sinds;
+    if (voorbij >= LICHT_MS || ui.week || ui.datum !== ui.licht.datum) { ui.licht = null; ctx.container.querySelectorAll('.blok.oplicht').forEach(b => b.classList.remove('oplicht')); return; }
+    lichtBlokken().forEach(b => { b.style.animationDelay = -voorbij + 'ms'; b.classList.add('oplicht'); });
+  }
+  function toonWerk(werk) {
+    const klus = data.klussen.find(k => k.werkId === werk && k.datum === ui.datum);
+    if (!klus) {
+      if ((data.alleKlussen || []).some(k => k.werkId === werk)) toast(data.klussen.some(k => k.werkId === werk) ? 'Deze werkopdracht heeft op deze dag geen klus.' : 'Deze werkopdracht hoort bij een andere vestiging. Kies die vestiging bovenin om hem te zien.', true);
+      return;
+    }
+    ui.licht = { werk, datum: ui.datum, sinds: Date.now() };
+    /* staat het blok in een dichtgeklapt of weggelaten deel van het bord, zet dat dan eerst open */
+    if (!lichtBlokken().length) { if (!inVenster(klus)) ui.nacht = false; ui.max = null; ui.dicht = { ...ui.dicht, ovz: false, los: false }; render(); }
+    const blok = lichtBlokken()[0];
+    if (!blok) { ui.licht = null; return; }
+    ui.licht.sinds = Date.now(); lichtOp();
+    blok.scrollIntoView({ block: 'nearest', inline: 'center' }); // niet verder schuiven dan nodig, zodat de datum zo mogelijk in beeld blijft
+    setTimeout(lichtOp, LICHT_MS + 50);
+  }
   async function open(config) {
     ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate || (() => {}) };
     ctx.container.classList.add('pb-scope');
     koppel(ctx.container);
     refsKlaar = null; // medewerkers en inhuur opnieuw ophalen: een wijziging in Lijsten (bijv. declarabel) is meteen zichtbaar
-    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.pn = null; ui.sel = null; ui.sleepKlus = null; ui.q = ''; ui.oc = null;
+    ui.datum = config.date || ui.datum || vandaag(); ui.snel = null; ui.pn = null; ui.sel = null; ui.sleepKlus = null; ui.q = ''; ui.oc = null; ui.licht = null;
     if (config.date) ui.week = false;
     render();
     await laad();
+    if (config.werk) toonWerk(config.werk);
     /* vanuit Werkbonnen (bediener ontbreekt / vervanger kiezen): open meteen de snelkaart van die klus */
     if (config.klus) { const el = ctx.container.querySelector(`.blok[data-id="${CSS.escape(config.klus)}"]`); if (el) { el.scrollIntoView({ block: 'center', inline: 'center' }); openSnel(config.klus, el); if (config.klusOpen) zetKlusOpen(config.klus); }
       else if ((data.alleKlussen || []).some(x => x.id === config.klus)) toast('Deze klus hoort bij een andere vestiging. Kies die vestiging bovenin om hem te openen.', true); }

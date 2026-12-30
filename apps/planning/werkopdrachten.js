@@ -285,6 +285,11 @@
   }
 
   /* Lijstregel: tijdlijnregel (status, bezetting, bonnen) + volledige werkopdracht (besteller, tijden, behoefte). */
+  /* knop Planbord: de eerste werkdag vanaf vandaag (binnen de getoonde weken), anders de eerste werkdag die er staat */
+  function planDag(item, nu) {
+    const dagen = Object.keys(item.dagen || {}).map(d => d.slice(0, 10)).sort(), van = item.startDatum || '';
+    return dagen.find(d => d >= nu) || dagen[0] || (van < nu && (item.eindDatum || '') >= nu ? nu : van);
+  }
   function lijstRegel(item, detail, refs) {
     const dagen = Object.values(item.dagen || {});
     const nodig = dagen.reduce((a, c) => a + (c.nodig || 0), 0), bezet = dagen.reduce((a, c) => a + (c.bezet || 0), 0);
@@ -303,7 +308,7 @@
       van: item.startDatum, tot: item.eindDatum, titel: (d.ordernummers || []).join('; '), locatie: d.werkadres || '',
       besteller: d.bestellerNaam || '', aanwezig: aanw, eindLoc: eind, mensen: som((d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens')) || (d.klussen?.[0]?.benodigdeMedewerkers || 0),
       materieel: som(d.materieel), behoefte: [...(d.behoeften || []).map(n => n.aantal + '× ' + (n.rol || 'Elke functie')), ...(d.materieel || []).map(n => n.aantal + '× ' + (n.rol || 'materieel'))].join(', '),
-      nodig, bezet, open: nodig - bezet, st, bonnen: item.bonnen || 0, fase, dagen: dagen.length,
+      nodig, bezet, open: nodig - bezet, st, bonnen: item.bonnen || 0, fase, dagen: dagen.length, planDag: planDag(item, vandaag()),
       reisHeen: eerste ? urenVan(eerste.reisHeen) : null
     };
   }
@@ -960,7 +965,7 @@
   function klik(b) {
     const d = b.dataset, a = d.act, w = ui.edit;
     if (d.werkedit) { openWerk(d.werkedit); return true; }
-    if (d.werkplan) { const r = data.regels.find(x => x.id === d.werkplan); if (ctx.navigate) ctx.navigate('Planbord', { date: r ? (r.van < vandaag() && r.tot >= vandaag() ? vandaag() : r.van) : undefined }); return true; }
+    if (d.werkplan) { const r = data.regels.find(x => x.id === d.werkplan); if (ctx.navigate) ctx.navigate('Planbord', { date: r ? r.planDag || undefined : undefined, werk: d.werkplan }); return true; }
     if (a === 'wbvanwo') { if (ctx.navigate) ctx.navigate('Werkbonnen'); return true; }
     if (a === 'nieuwwerk') { nieuwWerk(); return true; }
     if (a === 'wk') { const n = +d.n; ui.wk = n === 0 ? maandag(vandaag()) : addDays(wkStand(), 7 * n); laadLijst(); render(); return true; }
@@ -1150,6 +1155,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { komendInfo, leegHTML, alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
+    model: { planDag, komendInfo, leegHTML, alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());
