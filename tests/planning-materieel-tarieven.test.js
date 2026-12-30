@@ -53,3 +53,24 @@ test('tariefafspraak: invoer controleren en bedrag lezen met komma', () => {
   assert.equal(t.bedrag(''), null);
   assert.equal(t.euro(20.95), '€ 20,95');
 });
+
+test('materieelkaart toont alleen gekoppelde tarieven; een uitgezet vinkje blijft zichtbaar tot opslaan', () => {
+  const staat = t.beginStaat(afspraken), ids = () => Array.from(t.opKaart(staat, afspraken), a => a.id);
+  assert.deepEqual(ids(), ['a', 'b']);
+  t.zetGekoppeld(staat, 'a', false); assert.deepEqual(ids(), ['a', 'b']);
+  t.zetGekoppeld(staat, 'c', true); assert.deepEqual(ids(), ['a', 'b', 'c']);
+});
+
+test('ander tarief zoeken: eigen categorie zonder zoektekst, met zoektekst alles met de eigen categorie vooraan', () => {
+  const alle = [
+    { id: '1', omschrijving: 'Dieplader', code: 'DL003', eenheid: 'uur', categorieId: 'opl', categorie: 'Oplegger', actief: true },
+    { id: '2', omschrijving: 'Vlakke trailer 2 as', code: 'DL004', eenheid: 'uur', categorieId: 'ahw', categorie: 'Aanhangwagen', actief: true },
+    { id: '3', omschrijving: 'Schaftwagen', code: 'SCHAFT', eenheid: 'dag', categorieId: 'ahw', categorie: 'Aanhangwagen', actief: true },
+    { id: '4', omschrijving: 'Oud', code: 'DL000', eenheid: 'uur', categorieId: 'opl', categorie: 'Oplegger', actief: false }];
+  const ids = opties => Array.from(t.zoekTarieven(alle, opties), a => a.id);
+  assert.deepEqual(ids({ categorieId: 'opl' }), ['1']);
+  assert.deepEqual(ids({ categorieId: 'opl', q: 'dl' }), ['1', '2'], 'andere categorie is te vinden, niet-actief niet');
+  assert.deepEqual(ids({ categorieId: 'opl', q: 'TRAILER dl004' }), ['2']);
+  assert.deepEqual(ids({ categorieId: 'ahw', uit: new Set(['3']) }), ['2'], 'al gekoppeld staat er niet bij');
+  assert.deepEqual(ids({}), ['1', '3', '2'], 'stuk zonder categorie: alles');
+});

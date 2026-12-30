@@ -134,6 +134,16 @@ tr.subregel>td{padding:0 0 10px 34px;background:var(--surface-2, #f6f4ef)}
 .mtarieven .mtnieuw,.mtarieven tr.mtbewerk>td{background:var(--surface-2, #f6f4ef);padding:10px}
 .mtarieven .mttabel td:nth-child(5),.mtarieven .mttabel td:nth-child(6),.mtarieven .mttabel td:nth-child(7){white-space:nowrap}
 
+.mtarieven .mtscroll{overflow-x:auto}
+.mtarieven .mtlet{color:var(--danger, #b3261e);font-weight:600}
+.mtarieven .mtkiezer{display:grid;gap:8px;justify-items:start;margin-top:8px}
+.mtarieven .mtkiezer h4{margin:0;font:600 12.5px var(--f-body)}
+.mtarieven .mtkiezer input{width:min(100%,420px);font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:0;padding:7px 9px}
+.mtarieven .mtresultaten{width:100%;max-height:300px;overflow-y:auto}
+.mtarieven .mtkeuze{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--surface);font-size:13px}
+.mtarieven .mtkeuze b,.mtarieven .mtkeuze small{display:block;overflow-wrap:anywhere}
+.mtarieven .mtprijs{white-space:nowrap}
+
 /* Ruimte voor de scrollbalk altijd vasthouden: bij wisselen van tab verspringt de pagina dan niet opzij. */
 html{scrollbar-gutter:stable}
 /* Lijsten › Medewerkers: soort (eigen, loondienst, zzp, extern inhuur) */
@@ -151,6 +161,5 @@ html{scrollbar-gutter:stable}
 .wo-annuleer-knoppen{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
 .wo-annuleer .btn.danger{background:var(--danger);border-color:var(--danger);color:var(--surface)}
 .wo-annuleer .btn.danger:hover{filter:brightness(.9)}
-.mtgekoppeld .mtscroll{overflow-x:auto}
 .mtarieven.mtgekoppeld .mttabel td:nth-child(4){white-space:nowrap}
 .mtarieven.mtgekoppeld .mttabel td:nth-child(5){white-space:normal}

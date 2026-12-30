@@ -36,6 +36,16 @@
     if (staat.standaard === null) vers.standaard = null;
     return vers;
   }
+  /* op de kaart: alleen wat gekoppeld is; een uitgezet vinkje blijft staan tot het opslaan, zodat je het terug kunt zetten */
+  const opKaart = (staat, afspraken) => (afspraken || []).filter(a => a.gekoppeld || staat.gekoppeld.has(a.id));
+  /* Ander tarief koppelen: actieve tarieven die nog niet op de kaart staan. Zonder zoektekst die van de eigen categorie;
+     met zoektekst alle categorieën, de eigen vooraan. Elk woord moet voorkomen in omschrijving, code, eenheid of categorie. */
+  function zoekTarieven(alle, { q = '', categorieId = null, uit = new Set() } = {}) {
+    const woorden = String(q).toLowerCase().split(/\s+/).filter(Boolean), eigen = a => !!categorieId && a.categorieId === categorieId;
+    return (alle || []).filter(a => a.actief !== false && !uit.has(a.id) && (woorden.length || !categorieId || eigen(a)))
+      .filter(a => { const tekst = [a.omschrijving, a.code, a.eenheid, a.categorie].join(' ').toLowerCase(); return woorden.every(w => tekst.includes(w)); })
+      .sort((a, b) => eigen(b) - eigen(a) || String(a.omschrijving).localeCompare(String(b.omschrijving), 'nl') || String(a.code || '').localeCompare(String(b.code || ''), 'nl'));
+  }
   const bedrag = waarde => { const tekst = String(waarde ?? '').trim().replace(/\s/g, '').replace(',', '.'); return tekst === '' ? null : Number(tekst); };
   const euro = waarde => waarde == null || waarde === '' ? '—' : '€ ' + Number(waarde).toFixed(2).replace('.', ',');
   function controleer(invoer) {
@@ -71,36 +81,78 @@
     const section = el('section', 'fsec stam mtarieven');
     const kop = el('h3', '', 'Tariefafspraken'); const uitleg = el('p', 'hint'); const status = el('p', 'hint'); status.setAttribute('role', 'status');
     const lijst = el('div', 'mtlijst'); const acties = el('div', 'mtacties'); const formulier = el('div', 'mtnieuw'); formulier.hidden = true;
-    section.append(kop, uitleg, lijst, formulier, acties, status); container.append(section);
+    const kiezer = el('div', 'mtnieuw mtkiezer'); kiezer.hidden = true;
+    section.append(kop, uitleg, lijst, kiezer, formulier, acties, status); container.append(section);
     const url = '/api/planning/materieel/' + encodeURIComponent(materieelId) + '/tarieven';
-    let data = null, staat = null, bewerkt = null, bezig = false;
+    let data = null, staat = null, bewerkt = null, bezig = false, alle = null;
 
     const opslaan = knop('Koppelingen opslaan', 'btn sm primary', () => bewaarKoppelingen());
-    const nieuw = knop('+ Afspraak', 'btn sm', () => { formulier.hidden = false; vulFormulier(); });
-    opslaan.hidden = nieuw.hidden = !canEdit;
-    acties.append(nieuw, opslaan);
+    const ander = knop('Ander tarief koppelen', 'btn sm', () => openKiezer());
+    const nieuw = knop('+ Nieuwe afspraak', 'btn sm', () => { kiezer.hidden = true; formulier.hidden = false; vulFormulier(); });
+    opslaan.hidden = nieuw.hidden = ander.hidden = !canEdit;
+    acties.append(ander, nieuw, opslaan);
 
     async function laad(behoud) {
       const klaar = window.VsvkLoading?.begin?.() || (() => {});
+      const vorige = behoud && data ? data.afspraken : [];
       try { data = await request(url); }
       catch (error) { status.textContent = 'Tariefafspraken ophalen mislukt: ' + error.message; return false; }
       finally { klaar(); }
+      // net gekozen uit een andere categorie en nog niet opgeslagen: die kent de API nog niet bij dit stuk
+      for (const a of vorige) if (behoud.gekoppeld.has(a.id) && !data.afspraken.some(b => b.id === a.id)) data.afspraken.push({ ...a, gekoppeld: false, standaard: false });
       staat = behoud ? herstelKeuzes(behoud, data.afspraken) : beginStaat(data.afspraken);
       teken(); return true;
     }
     function teken() {
-      uitleg.textContent = data.categorieId
-        ? `Afspraken van categorie ${data.categorie || ''}. ` + (canEdit ? 'Vink aan welke voor dit stuk gelden en kies de standaard: die gebruikt Verkoop.' : 'Aangevinkt = geldt voor dit stuk; ● = standaard (gebruikt Verkoop).')
-        : 'Dit stuk heeft nog geen categorie. Kies eerst een categorie en sla het stuk op; daarna kun je afspraken toevoegen.';
-      nieuw.disabled = !data.categorieId || bezig;
+      const rijen = opKaart(staat, data.afspraken), aantal = staat.gekoppeld.size;
+      kop.textContent = 'Tariefafspraken (' + aantal + ')';
+      uitleg.textContent = 'De tarieven die aan dit stuk zijn gekoppeld. Verkoop rekent met de standaard.' + (canEdit ? ' Vinkje weg bij Geldt = loskoppelen.' : '');
+      nieuw.disabled = !data.categorieId || bezig; nieuw.title = data.categorieId ? '' : 'Geef het stuk eerst een categorie en sla het op.';
+      ander.disabled = bezig;
       lijst.replaceChildren();
-      if (!data.afspraken.length) { lijst.append(el('p', 'hint', data.categorieId ? 'Nog geen afspraken voor deze categorie.' : '')); opslaan.disabled = true; return; }
+      opslaan.disabled = bezig || !gewijzigd(staat, data.afspraken);
+      if (!kiezer.hidden) vulResultaten();
+      if (!rijen.length) { lijst.append(el('p', 'hint', 'Nog geen tarief gekoppeld. Verkoop heeft voor dit stuk nu geen prijs.')); return; }
       const tabel = el('table', 'mttabel'), thead = el('thead'), hr = el('tr');
       for (const label of ['Actief', 'Geldt', 'Standaard', 'Omschrijving', 'Eenheid', 'Prijs', 'Code', '']) { const th = el('th', '', label); th.scope = 'col'; hr.append(th); }
       thead.append(hr); const tbody = el('tbody');
-      for (const a of data.afspraken) tbody.append(bewerkt === a.id ? bewerkRij(a) : rij(a));
-      tabel.append(thead, tbody); lijst.append(tabel);
-      opslaan.disabled = bezig || !gewijzigd(staat, data.afspraken);
+      for (const a of rijen) tbody.append(bewerkt === a.id ? bewerkRij(a) : rij(a));
+      const scroll = el('div', 'mtscroll'); tabel.append(thead, tbody); scroll.append(tabel); lijst.append(scroll);
+      if (!staat.standaard) lijst.append(el('p', 'hint mtlet', 'Let op: er is geen standaard gekozen. Verkoop heeft voor dit stuk dan geen prijs.'));
+    }
+    /* ---------- ander tarief koppelen: zoeken in alle tarieven ---------- */
+    const MAX = 25;
+    let zoek = null, resultaten = null;
+    async function openKiezer() {
+      if (!kiezer.hidden) { kiezer.hidden = true; return; }
+      formulier.hidden = true; kiezer.hidden = false;
+      zoek = el('input'); zoek.type = 'search'; zoek.placeholder = 'Zoek op omschrijving, code of categorie'; zoek.setAttribute('aria-label', 'Zoek een tarief om te koppelen');
+      zoek.addEventListener('input', () => vulResultaten());
+      zoek.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+      resultaten = el('div', 'mtresultaten'); resultaten.append(el('p', 'hint', 'Tarieven laden…'));
+      kiezer.replaceChildren(el('h4', '', 'Ander tarief koppelen'), zoek, resultaten, knop('Sluiten', 'btn sm', () => { kiezer.hidden = true; })); zoek.focus?.();
+      const klaar = window.VsvkLoading?.begin?.() || (() => {});
+      try { alle = await request('/api/planning/materieel-tarieven'); vulResultaten(); }
+      catch (error) { alle = null; resultaten.replaceChildren(el('p', 'hint', 'Tarieven ophalen mislukt: ' + error.message)); }
+      finally { klaar(); }
+    }
+    function vulResultaten() {
+      if (!alle || !resultaten) return;
+      const q = zoek.value || '', gevonden = zoekTarieven(alle, { q, categorieId: data.categorieId, uit: staat.gekoppeld });
+      const melding = !gevonden.length ? (q.trim() ? 'Geen tarief gevonden.' : 'Geen andere tarieven in deze categorie. Typ om in alle categorieën te zoeken.')
+        : (q.trim() || !data.categorieId ? '' : `Tarieven van categorie ${data.categorie || ''}. Typ om in alle categorieën te zoeken. `) + (gevonden.length > MAX ? `De eerste ${MAX} van ${gevonden.length}; typ meer om te verfijnen.` : '');
+      const rijen = gevonden.slice(0, MAX).map(a => {
+        const r = el('div', 'mtkeuze'), tekst = el('div'); tekst.append(el('b', '', a.omschrijving), el('small', 'mtoff', [a.code, a.categorie].filter(Boolean).join(' · ')));
+        const k = knop('Koppelen', 'btn sm', () => koppelTarief(a)); k.setAttribute('aria-label', `Koppelen: ${a.omschrijving} per ${a.eenheid}` + (a.code ? ' (' + a.code + ')' : ''));
+        r.append(tekst, el('span', 'mtprijs', euro(a.prijs) + ' per ' + a.eenheid), k); return r;
+      });
+      resultaten.replaceChildren(...(melding ? [el('p', 'hint', melding)] : []), ...rijen);
+    }
+    function koppelTarief(a) {
+      if (!data.afspraken.some(b => b.id === a.id)) data.afspraken.push({ ...a, gekoppeld: false, standaard: false });
+      if (!staat.volgorde.includes(a.id)) staat.volgorde.push(a.id);
+      zetGekoppeld(staat, a.id, true); if (!staat.standaard) zetStandaard(staat, a.id);
+      teken(); status.textContent = a.omschrijving + ' per ' + a.eenheid + ' toegevoegd. Klik op Koppelingen opslaan om het vast te leggen.';
     }
     function rij(a) {
       const tr = el('tr', a.actief === false ? 'off' : '');
@@ -123,7 +175,7 @@
         prijs: invoerVeld('Prijs (€)', a.prijs, 'bedrag'), code: invoerVeld('Code', a.code) };
       const actief = el('div', 'field'); const vink = schakelaar(a.actief !== false, 'Actief', false); actief.append(el('strong', '', 'Actief'), vink);
       const rijVelden = el('div', 'fg'); rijVelden.append(actief); for (const v of Object.values(velden)) rijVelden.append(v.veld);
-      const melding = el('p', 'hint', 'Let op: een afspraak geldt voor alle gekoppelde stukken van deze categorie.');
+      const melding = el('p', 'hint', 'Let op: een afspraak geldt voor alle stukken waaraan hij is gekoppeld.');
       const bewaar = knop('Opslaan', 'btn sm primary', async () => {
         const invoer = { omschrijving: velden.omschrijving.input.value, eenheid: velden.eenheid.input.value, prijs: velden.prijs.input.value, code: velden.code.input.value };
         const fout = controleer(invoer); if (fout) { melding.textContent = fout; return; }
@@ -176,7 +228,7 @@
       try {
         await request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '"' + data.version + '"' },
           body: JSON.stringify({ koppelingen: keuzes(staat) }) });
-        bezig = false; await laad(null); status.textContent = 'Opgeslagen.';
+        bezig = false; kiezer.hidden = true; await laad(null); status.textContent = 'Opgeslagen.';
       } catch (error) {
         bezig = false;
         if (error.status === 412) {
@@ -209,5 +261,5 @@
     const scroll = el('div', 'mtscroll'); thead.append(hr); tabel.append(thead, tbody); scroll.append(tabel); section.append(scroll);
   }
 
-  window.VsvkMaterieelTarieven = { sectie, gekoppeld, beginStaat, zetGekoppeld, zetStandaard, keuzes, gewijzigd, herstelKeuzes, controleer, bedrag, euro };
+  window.VsvkMaterieelTarieven = { sectie, opKaart, zoekTarieven, gekoppeld, beginStaat, zetGekoppeld, zetStandaard, keuzes, gewijzigd, herstelKeuzes, controleer, bedrag, euro };
 }());
