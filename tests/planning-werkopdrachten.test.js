@@ -186,6 +186,24 @@ test('Specifiek maken: medewerker kiezen via label, onbekende tekst = niemand', 
   assert.equal(m.mwVanTekst(mw, ''), '');
 });
 
+test('Specifiek maken: stuk zoeken op omschrijving, kenteken en code (zoeknaam)', () => {
+  const r = { materieelTypes: [{ id: 'b', naam: 'Botsabsorber' }, { id: 'k', naam: 'Bakwagen' }], materieel: [
+    { id: '1', naam: 'Trekker/Bots/Strippenlegger', kenteken: '13-BKP-3', zoeknaam: ' B016 ', categorieId: 'b' },
+    { id: '2', naam: 'Bakwagen', kenteken: '18-BTJ-6', zoeknaam: 'BW038', categorieId: 'k' },
+    { id: '3', naam: 'Bakwagen', kenteken: '19-BTJ-6', zoeknaam: 'BW039', categorieId: 'k' },
+    { id: '4', naam: 'BW040', kenteken: '', zoeknaam: 'BW040', categorieId: 'k' }] };
+  assert.equal(m.stukLabel(r.materieel[0]), 'Trekker/Bots/Strippenlegger · 13-BKP-3 · B016');
+  assert.equal(m.stukLabel(r.materieel[3]), 'BW040', 'dubbele tekst maar één keer');
+  assert.equal(m.stukLabel({}), 'Materieel');
+  assert.deepEqual(plain(m.stukkenVoor(r, 'Bakwagen').map(x => x.id)), ['2', '3', '4']);
+  assert.equal(m.stukkenVoor(r, '').length, 4);
+  for (const tekst of ['b016', '13-bkp-3', 'Trekker/Bots/Strippenlegger', m.stukLabel(r.materieel[0])]) assert.equal(m.stukVanTekst(r.materieel, tekst), '1');
+  assert.equal(m.stukVanTekst(r.materieel, 'Bakwagen'), '', 'omschrijving van meer stukken: niet gokken');
+  assert.equal(m.stukVanTekst(r.materieel, 'BW03'), '', 'deel van een code kiest niets');
+  assert.equal(m.stukVanTekst(m.stukkenVoor(r, 'Bakwagen'), 'B016'), '', 'stuk van een andere soort');
+  assert.equal(m.stukVanTekst(r.materieel, ''), '');
+});
+
 test('Materialen: categorie staat vast op Materiaal; alleen materiaalartikelen', () => {
   assert.equal(m.MATERIAAL_CAT, 'Materiaal');
   assert.equal(m.isMateriaal({ categorie: 'Materiaal' }), true);

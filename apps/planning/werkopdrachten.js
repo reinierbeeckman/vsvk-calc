@@ -176,8 +176,18 @@
     const m = (lijst || []).find(x => mwLabel(x).toLowerCase() === t) || (lijst || []).find(x => String(x.naam || '').toLowerCase() === t);
     return m ? m.id : '';
   };
-  /* omschrijving met kenteken; zonder kenteken de zoeknaam */
-  const stukLabel = t => { const code = String(t.kenteken || '').trim() || String(t.zoeknaam || '').trim(); return (t.naam || 'Materieel') + (code && code !== t.naam ? ' · ' + code : ''); };
+  /* omschrijving · kenteken · code (zoeknaam), zodat je op alle drie kunt zoeken; dubbele of lege delen vallen weg */
+  const stukDelen = t => [t.naam || 'Materieel', t.kenteken, t.zoeknaam].map(x => String(x || '').trim()).filter((x, i, a) => x && a.indexOf(x) === i);
+  const stukLabel = t => stukDelen(t).join(' · ');
+  /* de stukken die bij een regel horen: alleen die van de gevraagde soort (categorie) */
+  const stukkenVoor = (refs, type) => (refs.materieel || []).filter(t => !type || ((refs.materieelTypes || []).find(g => g.id === t.categorieId) || {}).naam === type);
+  /* getypte tekst: het hele label, of een kenteken, code of omschrijving die bij precies één stuk hoort */
+  const stukVanTekst = (lijst, tekst) => {
+    const t = String(tekst || '').trim().toLowerCase(); if (!t) return '';
+    const heel = lijst.find(x => stukLabel(x).toLowerCase() === t); if (heel) return heel.id;
+    const deel = lijst.filter(x => stukDelen(x).some(y => y.toLowerCase() === t));
+    return deel.length === 1 ? deel[0].id : '';
+  };
   function nieuwConcept(refs, opties) {
     const t = vandaag();
     return {
@@ -601,7 +611,7 @@
         ${(w.mensen || []).map((l, i) => { const bezet = new Set(w.mensen.filter((x, j) => j !== i && x.mw).map(x => x.mw)); const keuze = mwKeuze(l.rol).filter(m => !bezet.has(m.id) || m.id === l.mw); const gekozen = refs.medewerkers.find(m => m.id === l.mw);
           return `<div class="nrow srow"><span class="slabel">${esc(l.rol || 'Elke functie')}</span>${comboHTML({ id: 'wm_s_' + l.id, attr: 'mwzoek', idx: i, waarde: gekozen ? mwLabel(gekozen) : (l.mw ? 'Onbekende medewerker' : ''), opties: keuze.map(mwLabel), gekozen: gekozen ? mwLabel(gekozen) : '', leeg: 'Geen voorkeur', label: 'Medewerker voor ' + (l.rol || 'deze plek') })}
           <button class="btn ghost" data-mldel="${i}" aria-label="Verwijder deze plek">✕</button></div>`; }).join('')}
-        ${(w.materieel || []).map((l, i) => { const stuks = refs.materieel.filter(t => (!l.type || (refs.materieelTypes.find(g => g.id === t.categorieId) || {}).naam === l.type)); const bezet = new Set(w.materieel.filter((x, j) => j !== i && x.mid).map(x => x.mid)); const gekozen = refs.materieel.find(t => t.id === l.mid);
+        ${(w.materieel || []).map((l, i) => { const stuks = stukkenVoor(refs, l.type); const bezet = new Set(w.materieel.filter((x, j) => j !== i && x.mid).map(x => x.mid)); const gekozen = refs.materieel.find(t => t.id === l.mid);
           return `<div class="nrow srow"><span class="slabel">${esc(l.type || 'Materieel')}</span>${comboHTML({ id: 'wt_m_' + l.id, attr: 'stukzoek', idx: i, waarde: gekozen ? stukLabel(gekozen) : '', opties: stuks.filter(t => !bezet.has(t.id) || t.id === l.mid).map(stukLabel), gekozen: gekozen ? stukLabel(gekozen) : '', leeg: 'Elk stuk', label: 'Stuk voor ' + (l.type || 'deze plek') })}
           <button class="btn ghost" data-tldel="${i}" aria-label="Verwijder dit stuk">✕</button></div>`; }).join('')}
       </details>
@@ -810,8 +820,8 @@
     if (d.mwzoek != null) { const l = w.mensen[+d.mwzoek]; if (!l) return false; l.mw = mwVanTekst(data.refs.medewerkers, t.value); return true; }
     if (d.stukzoek != null) {
       const l = w.materieel[+d.stukzoek]; if (!l) return false;
-      const tekst = t.value.trim().toLowerCase(), m = tekst ? data.refs.materieel.find(x => stukLabel(x).toLowerCase() === tekst) || data.refs.materieel.find(x => String(x.naam).toLowerCase() === tekst) : null;
-      l.mid = m ? m.id : ''; return true;
+      const elders = new Set(w.materieel.filter(x => x !== l && x.mid).map(x => x.mid)); // één stuk maar op één plek, net als in de keuzelijst
+      l.mid = stukVanTekst(stukkenVoor(data.refs, l.type).filter(x => !elders.has(x.id)), t.value); return true;
     }
     if (d.ml != null) { const l = w.mensen[+d.ml]; if (!l) return false; l[d.f] = d.f === 'aantal' ? Math.max(1, parseInt(t.value) || 1) : t.value; return d.f !== 'skill'; }
     if (d.tl != null) {
@@ -1114,6 +1124,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
+    model: { alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());
