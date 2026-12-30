@@ -177,6 +177,15 @@ public static class VerkoopEndpoints
     }).WithSummary("Eén tariefafspraak voor materieel")
       .Produces<MaterieelTariefLijstDto>(200).Produces(401).Produces(403).Produces(404);
 
+    group.MapGet("/materieel-tarieven/{id:guid}/materieel", async (Guid id, ClaimsPrincipal user, HttpContext http, MaterieelTariefRepository repository,
+      CancellationToken cancellationToken) =>
+    {
+      if (!MagTarieven(user, PlanningNiveau.Bekijk)) return Results.Forbid();
+      http.Response.Headers.CacheControl = "private, no-store";
+      return await repository.StukkenAsync(id, cancellationToken) is { } stukken ? Results.Ok(stukken) : Results.NotFound();
+    }).WithSummary("Materieelstukken waaraan een tariefafspraak is gekoppeld (alle vestigingen)")
+      .Produces<List<MaterieelTariefStukDto>>(200).Produces(401).Produces(403).Produces(404);
+
     group.MapPost("/materieel-tarieven", async (MaterieelTariefWriteRequest request, ClaimsPrincipal user,
       HttpContext http, MaterieelTariefRepository repository, CancellationToken cancellationToken) =>
     {

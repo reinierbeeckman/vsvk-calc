@@ -1058,6 +1058,7 @@
             }
             content.replaceChildren(grid);
           }
+          await window.VsvkMaterieelTarieven?.gekoppeld(content, { request, tariefId: item.id });
         } catch (error) {
           if (sequence === detailNumber && detail.open) content.textContent = 'Gegevens ophalen mislukt: ' + error.message;
         } finally { finishLoading(); }

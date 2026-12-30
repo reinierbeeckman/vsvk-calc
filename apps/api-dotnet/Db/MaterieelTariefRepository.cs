@@ -35,6 +35,32 @@ public sealed class MaterieelTariefRepository(NpgsqlDataSource dataSource)
     return result;
   }
 
+  /// <summary>De stukken achter het getal Stukken in de lijst: alle vestigingen, ook niet-actief. Null = de afspraak bestaat niet.</summary>
+  public async Task<List<MaterieelTariefStukDto>?> StukkenAsync(Guid tariefId, CancellationToken cancellationToken)
+  {
+    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+    await using var command = new NpgsqlCommand("""
+      select m.id, m.omschrijving, m.kenteken, v.naam, m.is_active, k.standaard
+      from materieel_tarieven t
+      left join materieel_tarief_koppeling k on k.tarief_id = t.id
+      left join materieel m on m.id = k.materieel_id
+      left join vestigingen v on v.id = m.standplaats_id
+      where t.id = @id
+      order by m.is_active desc, lower(m.omschrijving), m.kenteken, m.id
+      """, connection);
+    command.Parameters.AddWithValue("id", tariefId);
+    List<MaterieelTariefStukDto>? result = null;
+    await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+    while (await reader.ReadAsync(cancellationToken))
+    {
+      result ??= [];
+      if (reader.IsDBNull(0)) continue; // afspraak zonder gekoppelde stukken
+      result.Add(new(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+        reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5)));
+    }
+    return result;
+  }
+
   public async Task<List<MaterieelCategorieKeuzeDto>> CategorieenAsync(CancellationToken cancellationToken)
   {
     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);

@@ -151,3 +151,5 @@ html{scrollbar-gutter:stable}
 .wo-annuleer-knoppen{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
 .wo-annuleer .btn.danger{background:var(--danger);border-color:var(--danger);color:var(--surface)}
 .wo-annuleer .btn.danger:hover{filter:brightness(.9)}
+.mtgekoppeld .mtscroll{overflow-x:auto}
+.mtgekoppeld .mttabel td:nth-child(3){white-space:nowrap}
