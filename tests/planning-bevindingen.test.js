@@ -21,10 +21,11 @@ test('bevindingen filteren op tekst, status en alleen van mij', () => {
   assert.deepEqual(nummers({ status: 'vraag', mijn: true }), [3]);
 });
 
-test('menuteller: developer ziet nieuwe, een melder of beheerder alleen wat op hem wacht', () => {
-  assert.equal(m.teller({ magStatus: true, developer: true, bevindingen: lijst }).n, 1);
-  assert.equal(m.teller({ magStatus: true, developer: false, bevindingen: lijst }).n, 2);
-  assert.equal(m.teller({ magStatus: false, bevindingen: lijst }).n, 2);
+test('menuteller: voor iedereen het aantal dat klaarstaat om te testen, ook van anderen', () => {
+  const bevindingen = [...lijst, b(5, { status: 'testen', melder: 'Bram' }), b(6, { status: 'afgerond' })];
+  for (const rol of [{ magStatus: true, developer: true }, { magStatus: true, developer: false }, { magStatus: false }])
+    assert.deepEqual({ ...m.teller({ ...rol, bevindingen }) }, { n: 2, tekst: '2 bevindingen staan klaar om te testen' });
+  assert.equal(m.teller({ bevindingen: [b(1)] }).n, 0);
   assert.equal(m.teller(null).n, 0);
 });
 

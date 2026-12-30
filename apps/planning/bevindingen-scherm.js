@@ -31,12 +31,10 @@
     return lijst.filter(b => (!keuze.status || (keuze.status === 'open' ? !GESLOTEN.includes(b.status) : b.status === keuze.status)) && (!keuze.mijn || b.vanMij)
       && (!q || [nummer(b.nummer), b.titel, b.omschrijving, b.scherm, b.melder, b.vestiging].join(' ').toLowerCase().includes(q)));
   }
-  /* Getal in het menu: wat jij moet doen. Developer: nieuwe bevindingen. Ieder ander, ook de beheerder: eigen bevindingen met een vraag of om te testen. */
+  /* Getal in het menu, voor iedereen gelijk: alle zichtbare bevindingen die klaarstaan om te testen (niet alleen eigen meldingen). */
   function teller(antwoord) {
-    const lijst = (antwoord && antwoord.bevindingen) || [];
-    if (antwoord && antwoord.developer) { const n = lijst.filter(b => b.status === 'nieuw').length; return { n, tekst: n + (n === 1 ? ' nieuwe bevinding' : ' nieuwe bevindingen') }; }
-    const n = lijst.filter(b => b.vanMij && (b.status === 'vraag' || b.status === 'testen')).length;
-    return { n, tekst: n + (n === 1 ? ' bevinding van jou wacht' : ' bevindingen van jou wachten') + ' op antwoord of op een test' };
+    const n = ((antwoord && antwoord.bevindingen) || []).filter(b => b.status === 'testen').length;
+    return { n, tekst: n + (n === 1 ? ' bevinding staat' : ' bevindingen staan') + ' klaar om te testen' };
   }
 
   const st = s => `<span class="bvst bvst-${esc(s)}">${esc(STATUS[s] || s)}</span>`;

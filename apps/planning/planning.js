@@ -211,7 +211,7 @@
     }
     /* de overzichtspagina meldt haar telling zelf (zelfde periode), zodat tab en pagina altijd gelijk lopen */
     if (typeof document.addEventListener === 'function') document.addEventListener('vsvk-overzicht-taken', e => ovTeller(e.detail));
-    /* Bevindingen: wat jij moet doen (developer: nieuwe; melder: eigen bevindingen met een vraag of om te testen) */
+    /* Bevindingen: hoeveel er klaarstaan om te testen (zelfde getal voor iedereen binnen de vestiging) */
     const zetBevindingen = t => zetTeller('Bevindingen', t.n, t.tekst);
     const bevindingTeller = antwoord => zetBevindingen(window.VsvkBevindingen.teller(antwoord));
     if (typeof document.addEventListener === 'function') document.addEventListener('vsvk-bevindingen', e => zetBevindingen(e.detail));
