@@ -208,6 +208,15 @@ test('materieel onthoudt de medewerker die het bedient', () => {
   assert.equal(zonder[0].materieel[0].mw, '');
 });
 
+test('snel achter elkaar koppelen: op de verse klus nagaan wie er al staat', () => {
+  const k = { datum: '2026-12-30' }, job = { inzetten: [{ datum: '2026-12-30', medewerkerId: 'm1' }, { datum: '2026-12-31', medewerkerId: 'm2' }, { datum: null, inhuurmedewerkerId: 'h1' }] };
+  assert.equal(m.staatOp(job, k, 'm1'), true);
+  assert.equal(m.staatOp(job, k, 'm2'), false, 'andere dag telt niet');
+  assert.equal(m.staatOp(job, k, 'ext:h1'), true);
+  assert.equal(m.staatOp(job, k, 'h1'), false);
+  assert.equal(m.staatOp({}, k, 'm1'), false);
+});
+
 test('nieuwe ploeg: mensen en materieel erbij, bediener via het stuk en weer eraf', () => {
   const c = { naam: 'Ploeg 3', leden: [], materieel: [] };
   assert.equal(m.conceptErbij(c, 'mat', 'x1'), '');

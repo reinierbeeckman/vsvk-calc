@@ -748,7 +748,11 @@
 
   /* ---------- wijzigen via de werkopdracht (If-Match, geen automatische herhaling) ---------- */
   async function wijzig(orderId, verander, melding, letOp = false) {
-    if (ui.busy || !ctx.canEdit) return false;
+    if (!ctx.canEdit) return false;
+    /* Losgelaten terwijl de vorige koppeling nog wordt opgeslagen: even wachten in plaats van stil overslaan.
+       verander() werkt daarna op de nieuwste werkopdracht. Knoppen wachten niet (een dubbelklik telt één keer). */
+    if (ui.busy && !ui.vanSleep) return false;
+    while (ui.busy) await new Promise(klaar => setTimeout(klaar, 50));
     ui.busy = true;
     let order = null;
     try {
@@ -774,6 +778,7 @@
     const ih = isExt(id) ? String(id).slice(4) : data.ihPool.some(x => x.id === id) && !data.mw.some(m => m.id === id) ? id : null;
     return (mat ? matNaam(id) + ' is niet beschikbaar' : (ih ? ihNaam(ih) : mwNaam(id)) + ' is afwezig') + reden + ' en kan niet worden ingepland.';
   }
+  const staatOp = (job, k, id) => (job.inzetten || []).some(x => (isExt(id) ? 'ext:' + x.inhuurmedewerkerId : x.medewerkerId) === id && (!x.datum || x.datum === k.datum));
   function plaatsMens(k, mwId, lijn = null) {
     if (klusStatus(k) === 'voorbij') return toast('Deze klus is voorbij.', true);
     if (afwezigTekst(mwId, k.datum)) return toast(afwezigTekst(mwId, k.datum), true);
@@ -782,6 +787,7 @@
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
       job.inzetten = job.inzetten || [];
+      if (staatOp(job, k, mwId)) return naam + ' staat al op deze klus.';
       job.inzetten.push({ datum: job.datum || k.datum, medewerkerId: mwId, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null, behoefte: lijn || null });
       return '';
     }, naam + ' ingepland bij ' + k.klant + '.');
@@ -810,6 +816,7 @@
     const naam = matNaam(matId);
     return wijzig(k.werkId, order => {
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
+      if ((job.materieelInzetten || []).some(x => x.materieelId === matId && (!x.datum || x.datum === k.datum))) return naam + ' staat al op deze klus.';
       const bediener = mwId && k.medewerkers.includes(mwId) ? mwId : null;
       (job.materieelInzetten = job.materieelInzetten || []).push({ datum: job.datum || k.datum, materieelId: matId, medewerkerId: bediener, behoefte: lijn || null });
       return '';
@@ -902,6 +909,7 @@
       const job = jobIn(order, k.id); if (!job) return 'Deze klus bestaat niet meer.';
       const item = (job.materieelInzetten || []).find(x => x.materieelId === matId && (!x.datum || x.datum === k.datum));
       if (!item) return 'Dit materieel staat niet meer op de klus.';
+      if (staatOp(job, k, mwId)) { bedienerZet(item, mwId); return ''; } // intussen al ingepland: alleen nog koppelen
       if (isExt(mwId)) { const fout = inhuurInzet(job, k, String(mwId).slice(4)); if (fout) return fout; }
       else (job.inzetten = job.inzetten || []).push({ datum: job.datum || k.datum, medewerkerId: mwId, inhuurmedewerkerId: null, startTijd: job.startTijd, eindTijd: job.eindTijd, werkbon: null });
       bedienerZet(item, mwId); return '';
@@ -2300,16 +2308,19 @@
       const k = d.k;
       if (d.type === 'resize') { if (k && d.gewijzigd) { if (d.per) zetMwTijden(k, d.per, d.ns, d.ne); else zetTijden(k, d.ns, d.ne - d.ns); } else render(); return; }
       const t = d.target; if (!t) return;
-      if (t.kind === 'pool') { if (d.type === 'blok') { if (isExt(d.from)) haalInhuur(k, String(d.from).slice(4)); else haalMens(k, d.from); } else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
-      if (t.kind === 'pn') { if (ui.pn) { conceptErbij(ui.pn, t.soort, t.id, t.op); ui.pick = null; renderPn(); } return; }
-      if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type === 'ih' ? 'mw' : d.type, d.type === 'ih' ? 'ext:' + d.id : d.id); return; }
-      if (t.kind === 'skextra') { const doel = data.klussen.find(x => x.id === t.id); if (doel) behoefteErbij(doel, t.soort, t.waarde, d.id); return; }
-      if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id), pid = d.type === 'ih' ? 'ext:' + d.id : d.id; if (doel) { if (t.bev) bevestigMat(doel, t.mat, pid); else plaatsMensOpMat(doel, pid, t.mat); } return; }
-      if (t.kind === 'vak') { const doel = data.klussen.find(x => x.id === t.id); if (doel) verplaatsNaarVak(doel, d.type, d.id, t.lijn, t.vak); return; }
-      if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id, t.lijn); else if (d.type === 'ih') plaatsInhuur(doel, d.id, t.lijn); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw, t.lijn); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
-      if (t.kind === 'track' && d.type === 'vr') { planVoorraad(d.id, t.h); return; }
-      if (t.kind === 'verplaats' && k) zetTijden(k, t.h, k.duur);
+      ui.vanSleep = true; try { legNeer(d, t, k); } finally { ui.vanSleep = false; }
     } else if (commit && !ctx.canEdit) toast(geenRecht(), true);
+  }
+  function legNeer(d, t, k) {
+    if (t.kind === 'pool') { if (d.type === 'blok') { if (isExt(d.from)) haalInhuur(k, String(d.from).slice(4)); else haalMens(k, d.from); } else if (d.type === 'matblok') haalMat(k, d.t); else if (d.type === 'artblok') haalMateriaal(k, d.t); return; }
+    if (t.kind === 'pn') { if (ui.pn) { conceptErbij(ui.pn, t.soort, t.id, t.op); ui.pick = null; renderPn(); } return; }
+    if (t.kind === 'ploeg') { ploegVoegToe(t.id, d.type === 'ih' ? 'mw' : d.type, d.type === 'ih' ? 'ext:' + d.id : d.id); return; }
+    if (t.kind === 'skextra') { const doel = data.klussen.find(x => x.id === t.id); if (doel) behoefteErbij(doel, t.soort, t.waarde, d.id); return; }
+    if (t.kind === 'skmat') { const doel = data.klussen.find(x => x.id === t.id), pid = d.type === 'ih' ? 'ext:' + d.id : d.id; if (doel) { if (t.bev) bevestigMat(doel, t.mat, pid); else plaatsMensOpMat(doel, pid, t.mat); } return; }
+    if (t.kind === 'vak') { const doel = data.klussen.find(x => x.id === t.id); if (doel) verplaatsNaarVak(doel, d.type, d.id, t.lijn, t.vak); return; }
+    if (t.kind === 'blok') { const doel = data.klussen.find(x => x.id === t.id); if (!doel) return; if (d.type === 'ploeg') ploegOpKlus(d.id, doel); else if (d.type === 'mw') plaatsMens(doel, d.id, t.lijn); else if (d.type === 'ih') plaatsInhuur(doel, d.id, t.lijn); else if (d.type === 'mat') plaatsMat(doel, d.id, t.mw, t.lijn); else if (d.type === 'art') plaatsMateriaal(doel, d.id); return; }
+    if (t.kind === 'track' && d.type === 'vr') { planVoorraad(d.id, t.h); return; }
+    if (t.kind === 'verplaats' && k) zetTijden(k, t.h, k.duur);
   }
 
   /* ---------- acties ---------- */
@@ -2485,7 +2496,9 @@
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }
       // klikken in de lijst links (zoeken, filteren, kaarten) laat de snelkaart open: zo kun je doorwerken
-      if (ui.snel && !(e.target.closest && e.target.closest('#snelkaart,.blok,.pool'))) sluitSnel();
+      // namen en materieel in het bord zijn net zo goed een bron om uit te slepen; staat de klus open voor slepen (slotje),
+      // dan sluit alleen ✕, Escape of een andere klus, dag of weergave het venster
+      if (ui.snel && ui.sleepKlus !== ui.snel && !(e.target.closest && e.target.closest('#snelkaart,.blok,.pool,[data-drag]'))) sluitSnel();
     });
     container.addEventListener('input', e => {
       const t = e.target;
@@ -2622,8 +2635,8 @@
       if (!drag) return;
       if (!drag.started) {
         if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
-        if (drag.geblokt) { toast(drag.geblokt, true); drag = null; return; }
-        if (!ctx.canEdit) { toast(geenRecht(), true); drag = null; return; }
+        if (drag.geblokt) { toast(drag.geblokt, true); drag = null; ui.geweigerd = true; return; }
+        if (!ctx.canEdit) { toast(geenRecht(), true); drag = null; ui.geweigerd = true; return; }
         const k = data.klussen.find(x => x.id === drag.id), st = k ? klusStatus(k) : '';
         if ((drag.type === 'resize' || drag.type === 'blok') && (st === 'voorbij' || (st === 'bezig' && drag.type === 'blok' && drag.from === '_none'))) { toast(st === 'voorbij' ? 'Deze klus is voorbij en kan niet meer verschuiven.' : 'Deze klus is al begonnen; de starttijd ligt vast.', true); drag = null; return; }
         beginSleep();
@@ -2631,6 +2644,7 @@
       beweeg(e);
     });
     document.addEventListener('pointerup', e => {
+      if (ui.geweigerd) { ui.geweigerd = false; ui.sleepEinde = Date.now(); } // de klik na een geweigerde sleep sluit de snelkaart niet
       if (!drag) return; const d = drag;
       if (!d.started) {
         drag = null;
@@ -2785,6 +2799,6 @@
     open,
     overzicht,
     tePlannen,
-    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, ploegIn, conceptErbij, conceptEraf, pnHTML, nietMee, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, vensterConcept, windowWrite, herberekenWrite, data }
+    model: { zonderPloeg, magazijnLijst, magazijnHTML, sleepDicht, sleepOpenZet, matKaart, POOL_TABS, poolKeuze, ts, apiTijd, maakKlussen, vulling, nogNodig, lijnNaam, matLijnNaam, vensterTijden, bezettingPerBehoefte, lanes, conflicten, dagStukken, dagcheck, dagcheckHTML, ocStappen, ocStand, kVoor, klusStatus, ploegVoorstel, ploegBody, ploegIn, staatOp, conceptErbij, conceptEraf, pnHTML, nietMee, datumLabels, datumLabelHTML, mensenPool, mensenVolgorde, mensenSelectie, mensenWaarde, inhuurInzet, inhuurRijen, hkIhHTML, hkMatHTML, persoonTijd, redenMw, kwPersoonVanVoorstel, inhuurWeg, regelSleutel, zetVak, bedienerZet, vensterConcept, windowWrite, herberekenWrite, data }
   };
 }());
