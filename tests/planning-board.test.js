@@ -329,3 +329,10 @@ test('planbord: planninglade filtert mensen op intern, extern of alles en onthou
   byText(container, 'Mensen').click();
   assert.equal(filter().value, 'internal', 'keuze blijft staan na wisselen van tabblad');
 });
+
+test('spoed achteraf blijft spoed bij elke wijziging op het planbord', () => {
+  const { context } = setup();
+  const schrijf = achteraf => context.window.VsvkPlanBoard.writeValue({ ...detail('w1', 'WO-1', []), achteraf }, true);
+  assert.equal(schrijf(true).achteraf, true);
+  assert.equal(schrijf(undefined).achteraf, false);
+});

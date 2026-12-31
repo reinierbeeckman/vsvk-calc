@@ -648,3 +648,19 @@
 /* Eigen vervoer op de werkbon */
 #werkbonnen-scherm .paper table.wbev th:first-child{width:22%}
 #werkbonnen-scherm .paper table.ploeg td small.evbon{font-weight:700;color:inherit}
+
+/* tablet: smallere vaste kolommen en Klant op meer regels, zodat klant, tijden en knoppen zichtbaar blijven; nog smaller schuift de tabel opzij */
+@media (max-width:1240px){
+  #werkbonnen-scherm table.wbt{min-width:930px}
+  #werkbonnen-scherm table.wbt col.k-c{width:52px}
+  #werkbonnen-scherm table.wb.wbt col.k-c{width:84px}
+  #werkbonnen-scherm table.wbt col.k-nr{width:108px}
+  #werkbonnen-scherm table.wbt col.k-mw{width:112px}
+  #werkbonnen-scherm table.wbt col.k-vt{width:74px}
+  #werkbonnen-scherm table.wbt col.k-gp{width:120px}
+  #werkbonnen-scherm table.wbt col.k-st{width:108px}
+  #werkbonnen-scherm table.wbt col.k-ac{width:194px}
+  #werkbonnen-scherm table.wbt tbody tr:not(.wkrij) td{padding-left:8px;padding-right:8px}
+  #werkbonnen-scherm table.wbt td.ell{white-space:normal;overflow-wrap:break-word}
+  #werkbonnen-scherm table.wbt tbody tr:not(.wkrij) td:nth-last-child(2),#werkbonnen-scherm table.wbt tbody td:nth-last-child(2) .chip{white-space:normal}
+}

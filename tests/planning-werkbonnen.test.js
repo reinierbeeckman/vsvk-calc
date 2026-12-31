@@ -8,7 +8,7 @@ const path = require('node:path');
 const window = {};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/bediener.js'), 'utf8'), { window, Date, Math });
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/werkbonnen-scherm.js'), 'utf8'),
-  { window, document: { querySelector: () => null }, console, Date, Math, JSON, Promise, setTimeout, clearTimeout, encodeURIComponent });
+  { window, document: { querySelector: () => null, getElementById: () => ({}) }, console, Date, Math, JSON, Promise, setTimeout, clearTimeout, encodeURIComponent });
 const m = window.VsvkWerkbonnen.model;
 const plain = value => JSON.parse(JSON.stringify(value)); // waarden uit de vm hebben een ander realm
 
@@ -324,4 +324,25 @@ test('de vestiging van de werkopdracht staat kort onder het logo op de bon', () 
     window.VsvkVestiging = { lijst: () => [{ id: 'v2', naam: 'VSVK Wamel BV' }] };
     assert.ok(m.paperHTML(slip, { klussen: [], vestigingId: 'v2' }).includes('>Wamel</div>'), 'anders de lijst uit de header');
   } finally { m.data.vestigingen = []; delete window.VsvkVestiging; }
+});
+
+test('alleen gewijzigde werkbonnen gaan naar de server, en een mislukte opslag telt niet als gemaakt', async () => {
+  const order = () => ({ id: 'w1', nummer: 'WO-26-0099', eTag: '"3"', klussen: [{ id: 'k1', datum: '2026-11-27', inzetten: [
+    { id: 'i1', datum: '2026-11-27', medewerkerId: 'm1', medewerker: 'Jan', werkbon: null },
+    { id: 'i2', datum: '2026-11-27', medewerkerId: 'm2', medewerker: 'Kees', werkbon: { nummer: 'WB-0099-01', status: 'uitgereikt' } }] }] });
+  const rijen = [{ _nieuw: true, orderId: 'w1', inzetId: 'i1' }];
+  const proef = async lukt => {
+    const calls = [];
+    m.testCtx(async (url, opties = {}) => {
+      if (opties.method) { calls.push({ url, ...opties }); if (!lukt) throw Object.assign(new Error('Aanvraag mislukt (403).'), { status: 403 }); return {}; }
+      return url.endsWith('/w1') ? order() : [];
+    });
+    return { n: await m.maakBonnen(rijen), calls };
+  };
+  const goed = await proef(true);
+  assert.equal(goed.n, 1);
+  assert.equal(goed.calls[0].url, '/api/planning/werkopdrachten/w1/werkbonnen');
+  assert.equal(goed.calls[0].headers['If-Match'], '"3"');
+  assert.deepEqual(JSON.parse(goed.calls[0].body).map(x => [x.inzetId, x.werkbon.nummer, x.werkbon.status]), [['i1', 'WB-0099-02', 'aangemaakt']]);
+  assert.equal((await proef(false)).n, 0);
 });

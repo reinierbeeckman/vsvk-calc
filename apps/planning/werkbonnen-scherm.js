@@ -2296,6 +2296,6 @@
 
   window.VsvkWerkbonnen = {
     open,
-    model: { urenOverzicht, extraNaarApi, extraUitApi, aantalGetal, vertrekUur, pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML, kmGetal, normStaat, ukDag, ukKaartHTML, ikLijst, pfLijnen, sbRegelsHTML }
+    model: { maakBonnen, testCtx: request => { ctx = { container: { querySelector: () => null, querySelectorAll: () => [], contains: () => false }, request, canEdit: true, stappen: null }; }, urenOverzicht, extraNaarApi, extraUitApi, aantalGetal, vertrekUur, pasFactor, ronde, normSlip, inMaken, maakLijst, statusOptiesMaken, printRijenVan, maakNieuw, volgendNummer, uur, barcodeSvg, paperHTML, data, ui, normReg, regTotaal, duurMin, tijdenNog, waNummer, waTekst, digitaalActie, modalHTML, kmGetal, normStaat, ukDag, ukKaartHTML, ikLijst, pfLijnen, sbRegelsHTML }
   };
 }());
