@@ -81,6 +81,9 @@ public sealed record PlanningBoardWorkSlipWriteDto(
   string? Nummer, string? Status, bool GewijzigdNaUitgifte = false,
   DateTimeOffset? UitgereiktOp = null, DateTimeOffset? BinnenOp = null);
 
+/// <summary>Werkbon maken of bijwerken bij een bestaande inzet, zonder de planning zelf te wijzigen.</summary>
+public sealed record PlanningWorkSlipChangeDto(Guid InzetId, PlanningBoardWorkSlipWriteDto? Werkbon);
+
 public sealed record PlanningBoardAssignmentWriteDto(
   DateOnly Datum, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
   TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon, string? Behoefte = null,

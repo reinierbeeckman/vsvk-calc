@@ -476,6 +476,47 @@ public sealed class PlanningBoardRepository(
     return new(PlanningBoardSaveStatus.Saved, saved);
   }
 
+  /// <summary>Maakt werkbonnen bij bestaande inzetten of werkt ze bij; de planning zelf blijft ongewijzigd.</summary>
+  public async Task<PlanningBoardSaveResult> SaveWorkSlipsAsync(
+    Guid id, long version, IReadOnlyCollection<PlanningWorkSlipChangeDto> changes, CancellationToken cancellationToken)
+  {
+    await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+    var updated = await context.Werkopdrachten.Where(order => order.Id == id && order.Version == version)
+      .ExecuteUpdateAsync(setters => setters.SetProperty(order => order.Version, order => order.Version + 1), cancellationToken);
+    if (updated == 0)
+    {
+      var exists = await context.Werkopdrachten.AsNoTracking().AnyAsync(order => order.Id == id, cancellationToken);
+      return new(exists ? PlanningBoardSaveStatus.Conflict : PlanningBoardSaveStatus.NotFound, null);
+    }
+    var ids = changes.Select(change => change.InzetId).ToList();
+    var assignments = await context.Inzetten.Include(item => item.Werkbon)
+      .Where(item => ids.Contains(item.Id) && item.Actief && !item.Klus.Verwijderd && item.Klus.WerkopdrachtId == id)
+      .ToDictionaryAsync(item => item.Id, cancellationToken);
+    if (assignments.Count != ids.Count) return new(PlanningBoardSaveStatus.Invalid, null);
+    foreach (var change in changes)
+    {
+      var assignment = assignments[change.InzetId];
+      var request = change.Werkbon!;
+      var nummer = request.Nummer!.Trim();
+      if (assignment.Werkbon is not { } slip)
+        context.Werkbonnen.Add(slip = new Werkbon
+        {
+          Id = Guid.NewGuid(), InzetId = assignment.Id, Nummer = nummer,
+          MedewerkerId = assignment.MedewerkerId, InhuurmedewerkerId = assignment.InhuurmedewerkerId
+        });
+      // een bestaande bon houdt altijd zijn eigen nummer
+      else if (slip.Nummer != nummer) return new(PlanningBoardSaveStatus.Invalid, null);
+      slip.Status = request.Status!;
+      slip.GewijzigdNaUitgifte = request.GewijzigdNaUitgifte;
+      slip.UitgereiktOp = request.UitgereiktOp;
+      slip.BinnenOp = request.BinnenOp;
+    }
+    await context.SaveChangesAsync(cancellationToken);
+    var saved = await GetAsync(id, cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return new(PlanningBoardSaveStatus.Saved, saved);
+  }
+
   public async Task<PlanningSubcontractorSaveResult> CreateSubcontractorAsync(
     PlanningSubcontractorWriteDto request, CancellationToken cancellationToken)
   {

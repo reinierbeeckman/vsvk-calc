@@ -578,6 +578,42 @@ public static class PlanningBoardEndpoints
       .Produces<PlanningBoardWorkOrderDto>(200).Produces(400).Produces(401).Produces(403)
       .Produces(404).Produces(409).Produces(412).Produces(428);
 
+    group.MapPut("/werkopdrachten/{id:guid}/werkbonnen", async (
+      Guid id, List<PlanningWorkSlipChangeDto> request, HttpContext context, VsvkDbContext db,
+      PlanningBoardRepository repository, CancellationToken cancellationToken) =>
+    {
+      var precondition = IfMatchParser.Parse(
+        context.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      if (!VsvkRoles.HasOrganizationWideAccess(context.User))
+      {
+        var branchId = await ResolveBranchIdAsync(context.User, db, cancellationToken);
+        if (branchId is null || !await db.Werkopdrachten.AsNoTracking()
+              .AnyAsync(order => order.Id == id && order.VestigingId == branchId, cancellationToken))
+          return Results.Forbid();
+      }
+      if (request is not { Count: > 0 and <= 1000 } || request.Any(item => item?.Werkbon is not { } slip ||
+            string.IsNullOrWhiteSpace(slip.Nummer) || slip.Nummer.Length > 50 || slip.Status is null || !SlipStatuses.Contains(slip.Status)) ||
+          request.DistinctBy(item => item.InzetId).Count() != request.Count)
+        return Results.BadRequest("Een werkbon heeft een ongeldig nummer of status.");
+      try
+      {
+        var result = await repository.SaveWorkSlipsAsync(id, precondition.Version!.Value, request, cancellationToken);
+        if (result.Status == PlanningBoardSaveStatus.NotFound) return Results.NotFound();
+        if (result.Status == PlanningBoardSaveStatus.Conflict) return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+        if (result.Status == PlanningBoardSaveStatus.Invalid) return Results.BadRequest("Een inzet bestaat niet meer.");
+        SetHeaders(context, result.WorkOrder!.ETag);
+        return Results.Ok(result.WorkOrder);
+      }
+      catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+      {
+        return Results.Conflict("Een werkbonnummer bestaat al.");
+      }
+    }).RequireAuthorization("werkbonnen-muteer")
+      .WithSummary("Werkbonnen maken of hun status bijwerken met If-Match, zonder de planning te wijzigen")
+      .Produces<PlanningBoardWorkOrderDto>(200).Produces(400).Produces(401).Produces(403)
+      .Produces(404).Produces(409).Produces(412).Produces(428);
+
     group.MapDelete("/werkopdrachten/{id:guid}", async (
       Guid id, HttpContext context, VsvkDbContext db,
       PlanningBoardRepository repository, CancellationToken cancellationToken) =>

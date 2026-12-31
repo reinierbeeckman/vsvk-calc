@@ -76,6 +76,15 @@ public static class VsvkRoles
         PlanningRechten.Niveau(user, "pb.bord") == PlanningNiveau.Bewerk
       : user.IsInRole(Planning));
 
+  /// <summary>
+  /// Werkbonnen maken en hun status bijhouden: wie werkopdrachten mag wijzigen, of Bewerken heeft op Maken &amp; printen
+  /// of Binnen &amp; digitaliseren (de bonnenmaker). Geeft geen recht om de planning zelf te wijzigen.
+  /// </summary>
+  public static bool CanEditWorkSlips(ClaimsPrincipal user) =>
+    CanEditWorkOrders(user) || (IsApplicationUser(user) && PlanningRechten.IsGeladen(user) &&
+      (PlanningRechten.Niveau(user, "wb.maak") == PlanningNiveau.Bewerk ||
+       PlanningRechten.Niveau(user, "wb.binnen") == PlanningNiveau.Bewerk));
+
   /// <summary>Recht op een onderdeel van de planning; zonder geladen matrix alleen directie (oude regel).</summary>
   public static bool HasPlanningRecht(ClaimsPrincipal user, string onderdeel, PlanningNiveau minimum) =>
     IsApplicationUser(user) && (PlanningRechten.IsGeladen(user)

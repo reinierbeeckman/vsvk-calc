@@ -115,6 +115,8 @@ builder.Services.AddAuthorization(options =>
   options.AddPolicy("planning-lijsten", policy => policy.RequireAssertion(context => VsvkRoles.CanManagePlanning(context.User)));
   options.AddPolicy("planning-bord-muteer", policy => policy.RequireAuthenticatedUser()
     .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User)));
+  options.AddPolicy("werkbonnen-muteer", policy => policy.RequireAuthenticatedUser()
+    .RequireAssertion(context => VsvkRoles.CanEditWorkSlips(context.User)));
   // Inhuurmedewerkers: vanuit het planbord (werkopdrachten wijzigen) of vanuit Lijsten › Leveranciers (bewerken).
   options.AddPolicy("inhuur-muteer", policy => policy.RequireAuthenticatedUser()
     .RequireAssertion(context => VsvkRoles.CanEditWorkOrders(context.User) ||

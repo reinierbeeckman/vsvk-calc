@@ -246,10 +246,15 @@
     ui.busy = true;
     try {
       const order = await ctx.request('/api/planning/werkopdrachten/' + orderId);
-      const probleem = verander(order);
+      const stand = () => new Map(inzettenVan(order).map(x => [x.i.id, JSON.stringify(x.i.werkbon || null)]));
+      const voor = stand(), probleem = verander(order);
       if (probleem) { toast(probleem, true); return false; }
-      await ctx.request('/api/planning/werkopdrachten/' + orderId, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': order.eTag }, body: JSON.stringify(window.VsvkPlanBoard.writeValue(order, true))
+      /* alleen de bonnen die veranderen: zo wijzigt dit scherm nooit de planning zelf en volstaat het recht op werkbonnen */
+      const na = stand(), bonnen = inzettenVan(order).filter(x => x.i.werkbon && na.get(x.i.id) !== voor.get(x.i.id)).map(({ i }) => ({
+        inzetId: i.id, werkbon: { nummer: i.werkbon.nummer, status: i.werkbon.status, gewijzigdNaUitgifte: !!i.werkbon.gewijzigdNaUitgifte,
+          uitgereiktOp: i.werkbon.uitgereiktOp || null, binnenOp: i.werkbon.binnenOp || null } }));
+      if (bonnen.length) await ctx.request('/api/planning/werkopdrachten/' + orderId + '/werkbonnen', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': order.eTag }, body: JSON.stringify(bonnen)
       });
       if (melding) toast(melding);
       return true;
@@ -270,7 +275,7 @@
     const nummer = pre + pad(n); gebruikt.push(nummer); return nummer;
   }
   async function maakBonnen(rijen) {
-    const alleNieuw = rijen.filter(r => r._nieuw), stop = alleNieuw.filter(geblokt), nieuw = alleNieuw.filter(r => !geblokt(r)); let n = 0;
+    const alleNieuw = rijen.filter(r => r._nieuw), stop = alleNieuw.filter(geblokt), nieuw = alleNieuw.filter(r => !geblokt(r)); let n = 0, klaar = 0;
     if (stop.length) meldGeblokt(stop);
     for (const [orderId, lijst] of perOrder(nieuw)) {
       const ok = await muteer(orderId, order => {
@@ -287,9 +292,10 @@
         }
         return '';
       });
-      if (!ok) return n;
+      if (!ok) return klaar; // alleen tellen wat echt is opgeslagen
+      klaar = n;
     }
-    return n;
+    return klaar;
   }
   async function zetStatus(slips, status, melding) {
     let gelukt = true;
