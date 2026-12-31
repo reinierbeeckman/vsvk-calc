@@ -100,6 +100,7 @@
 #ovpage .wocard .top b{font-size:13.5px}
 #ovpage .dsq{display:flex;flex-wrap:wrap;gap:3px}
 #ovpage .dsq button{min-width:30px;height:24px;border:0;font:600 10px var(--f-mono);color:var(--vsvk-wit);cursor:pointer;padding:0 4px}
+#ovpage .dsq button:disabled{cursor:default;opacity:1}
 #ovpage .dsq .vol{background:var(--ok)}
 #ovpage .dsq .deels{background:var(--warn)}
 #ovpage .dsq .leeg{background:var(--danger)}

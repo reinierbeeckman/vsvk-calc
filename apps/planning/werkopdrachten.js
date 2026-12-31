@@ -23,7 +23,7 @@
   const KLEUREN = ['#ff4e02', '#2f6fb5', '#2f8a5b', '#8b5cc7', '#c48a12', '#c2416b', '#3d8f99', '#5d5a54'];
   const DAGEN_ALLE = 252;       // "Alle weken": vandaag t/m ruim acht maanden vooruit (API: max 63 dagen per aanvraag)
   const DAGEN_TERUG = 63;       // "Afgelopen tonen" en zoeken: twee maanden terug
-  const STATUSTEKST = { open: 'Open', deels: 'Deels', vol: 'Gepland', leeg: 'Niet ingepland', geann: 'Geannuleerd' };
+  const STATUSTEKST = { open: 'Niet ingepland', deels: 'Deels', vol: 'Gepland', leeg: 'Niet ingepland', geann: 'Geannuleerd' };
 
   /* ---------- helpers ---------- */
   const pad = n => String(n).padStart(2, '0');
@@ -434,7 +434,7 @@
         <td class="nw num">${w.zonderTijd ? 'geen vaste tijd' : w.aanwezig != null && w.eindLoc != null ? tijd(w.aanwezig) + '–' + tijd(w.eindLoc) : '—'}</td>
         <td class="ell" title="${esc(w.behoefte)}">${w.mensen} ${w.mensen === 1 ? 'persoon' : 'mensen'}${w.materieel ? ` · ${w.materieel} materieel` : ''}</td>
         <td class="nw"><div class="bez"><div class="fill"><div class="bar"><i class="${pct >= 100 ? 'full' : ''}" style="width:${pct}%"></i></div></div><span class="num hint">${w.bezet}/${w.nodig}</span><span class="chip ws-${w.st}">${STATUSTEKST[w.st]}</span></div></td>
-        <td class="nw acties">${w.open > 0 ? '<button class="btn sm primary" disabled title="Automatisch invullen is nog niet beschikbaar">Invullen</button>' : ''}<button class="btn sm" data-werkplan="${esc(w.id)}">Planbord</button>${kan ? `<button class="btn sm" data-werkedit="${esc(w.id)}">Bewerken</button>` : `<button class="btn sm" data-werkedit="${esc(w.id)}">Bekijken</button>`}</td>
+        <td class="nw acties">${w.open > 0 ? '<button class="btn sm primary" disabled title="Automatisch invullen is nog niet beschikbaar">Invullen</button>' : ''}${ctx.planbord === false ? '' : `<button class="btn sm" data-werkplan="${esc(w.id)}">Planbord</button>`}${kan ? `<button class="btn sm" data-werkedit="${esc(w.id)}">Bewerken</button>` : `<button class="btn sm" data-werkedit="${esc(w.id)}">Bekijken</button>`}</td>
       </tr>`;
     };
     return `<div class="pagehead"><h1>Werkopdrachten</h1><p>Aanvragen van klanten vastleggen, plannen en opvolgen.</p></div>
@@ -1121,7 +1121,7 @@
   function planCapaciteitSoms(t) { if (t && t.dataset && (t.dataset.w === 'van' || t.dataset.w === 'vestigingId' || t.dataset.wtot)) planCapaciteit(); }
 
   async function open(config) {
-    ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, navigate: config.navigate };
+    ctx = { container: config.container, request: config.request, canEdit: (await config.canEdit) === true, planbord: (await config.planbord) !== false, navigate: config.navigate };
     ctx.container.classList.add('wo-scope');
     koppel(ctx.container);
     if (!mijnVestiging) {

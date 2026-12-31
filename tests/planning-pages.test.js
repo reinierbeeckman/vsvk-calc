@@ -96,3 +96,26 @@ test('overview en werkbonnen tonen dezelfde databasegestuurde procesonderdelen',
     assert.match(container.textContent, new RegExp(label.replace('&', '\\&')));
   assert.match(container.textContent, /WB-0001-01/);
 });
+
+test('overzicht toont alleen knoppen die bij de rechten passen', async () => {
+  const toon = async permissions => {
+    const { context, container, request } = setup();
+    await context.window.VsvkPlanningPages.open({ section: 'overzicht', container, request, navigate: () => {}, permissions });
+    return container.innerHTML;
+  };
+  const planner = await toon({ klus: 'bewerk', werkopdracht: 'bewerk' });
+  assert.match(planner, />Invullen</); assert.match(planner, />Bewerken</); assert.match(planner, /Nieuwe werkopdracht/);
+  const leider = await toon({ klus: 'geen', werkopdracht: 'bekijk' });
+  assert.doesNotMatch(leider, /Invullen|Klus openen|Bewerken|Nieuwe werkopdracht/);
+  assert.match(leider, />Bekijken</); assert.match(leider, /<button type="button" disabled class="deels"/);
+  const kijker = await toon({ klus: 'bekijk', werkopdracht: 'bekijk' });
+  assert.doesNotMatch(kijker, /Invullen|Nieuwe werkopdracht/); assert.match(kijker, />Klus openen</);
+});
+
+test('een klus zonder mensen heet overal Niet ingepland, en facturen hebben een jaartal', () => {
+  const lees = naam => fs.readFileSync(path.join(__dirname, '../apps/planning', naam), 'utf8');
+  assert.match(lees('werkopdrachten.js'), /open: 'Niet ingepland'/);
+  assert.match(lees('planning-pages.js'), /open: 'Niet ingepland'/);
+  assert.match(lees('werkbonnen-scherm.js'), /'Factuurdatum ' \+ datumJaar\(/);
+  assert.match(lees('werkbonnen-scherm.js'), /'Datum proforma ' \+ datumJaar\(/);
+});

@@ -69,6 +69,12 @@
     const BEHEER = ['instellingen', 'huisstijl', 'rollen'];
     /* Huisstijl is naslag (altijd binnen Lijsten); Rollen & rechten alleen voor de beheerder. */
     const lijstZichtbaar = (rechten, list) => list === 'huisstijl' ? true : list === 'rollen' ? rechten?.beheerder === true : recht(rechten, 'l.' + list) !== 'geen';
+    /* Overzicht: per doel van een knop of de gebruiker er niets mag, alleen mag bekijken of ook mag wijzigen. */
+    const doelNiveau = (rechten, section, ...ids) => !sectieZichtbaar(rechten, section) ? 'geen' : ids.some(id => recht(rechten, id) === 'bewerk') ? 'bewerk' : 'bekijk';
+    const overzichtRechten = mijnRechten.then(rechten => ({
+      klus: doelNiveau(rechten, 'Planbord', 'pb.bord'), werkopdracht: doelNiveau(rechten, 'Werkopdrachten', 'wk.wo'),
+      werkbonnen: doelNiveau(rechten, 'Werkbonnen', 'wb.maak'), team: doelNiveau(rechten, 'Team', 'team.cert'), klanten: recht(rechten, 'l.klanten')
+    }));
     /* Hoofdmenu: alleen tonen als de rol op minstens één onderdeel ervan Bekijken of Bewerken heeft. */
     const sectieZichtbaar = (rechten, section) => (section === VOOR_IEDEREEN && !!rechten) || !!SECTIE_ONDERDELEN[section] && (rechten?.beheerder === true || SECTIE_ONDERDELEN[section].some(id => recht(rechten, id) !== 'geen'));
     /* Tot de rechten binnen zijn geen menu tonen (geen knoppen die daarna verdwijnen). */
@@ -294,7 +300,7 @@
       document.querySelector('#list-panel').hidden = true;
       if (showsWorkOrders) {
         window.VsvkWorkOrders.open({
-          container: document.querySelector('#werkopdrachten-panel'), request, canEdit: workOrderPermissions,
+          container: document.querySelector('#werkopdrachten-panel'), request, canEdit: workOrderPermissions, planbord: mijnRechten.then(rechten => sectieZichtbaar(rechten, 'Planbord')),
           navigate: (target, extra) => showSection(target, extra || {}), edit: options.edit, nieuw: options.nieuw
         });
         return;
@@ -341,7 +347,7 @@
         window.VsvkPlanningPages.open({
           section: section.toLocaleLowerCase('nl'), container: document.querySelector('#planning-pages-panel'),
           request, navigate: (target, extra) => showSection(target, extra || {}),
-          permissions: currentUser.then(user => user?.permissions || {})
+          permissions: overzichtRechten
         });
         return;
       }

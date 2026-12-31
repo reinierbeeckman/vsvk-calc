@@ -86,6 +86,11 @@
     document.addEventListener('click', e => kluskeusDicht(e.target.closest ? e.target.closest('.kluskeus') : null));
     document.addEventListener('keydown', e => { const open = e.key === 'Escape' && document.querySelector?.('#ovpage .kluskeus[open]'); if (open) { open.open = false; open.querySelector('summary')?.focus(); } });
   }
+  /* Knoppen volgen de rechten: niets bij een scherm waar je niet bij mag, "Bekijken" als je er alleen mag kijken. */
+  const NEUTRAAL = ['Klus openen', 'Openen', 'Team', 'Werkbonnen', 'Werkopdracht', 'Klanten'];
+  const niveau = doel => state.permissions[doel] || 'geen';
+  const ziet = doel => niveau(doel) !== 'geen', mag = doel => niveau(doel) === 'bewerk';
+  const actiesVoor = t => t.acties.filter(([, doel]) => ziet(doel)).map(([l, doel]) => [mag(doel) || NEUTRAAL.includes(l) ? l : 'Bekijken', doel]);
   function overzichtHTML(van, tot, res, orders) {
     const nu = vandaagS(), tk = res.taken, filt = ov.filter, zicht = tk.filter(t => !filt || t.datum === filt);
     const kort = d => parseS(d).getDate() + ' ' + MAANDN[parseS(d).getMonth()].slice(0, 3);
@@ -98,15 +103,15 @@
     const pct = werkdagen.length ? Math.round(rond / werkdagen.length * 100) : 100;
     const groepen = res.groepen.map(([g, titel, kleur, uitleg]) => {
       const items = zicht.map((t, n) => [t, n]).filter(([t]) => t.groep === g); if (!items.length) return '';
-      return `<div class="tgroep" style="--tc:var(--${kleur})"><h3 title="${esc(uitleg)}">${titel} <span class="n">${items.length}</span></h3>${items.map(([t, n]) => `<div class="task"><div class="dt">${t.groep === 'vr' ? 'Voorraad' : esc(datumKortS(t.datum))}${t.tijd ? '<br>' + esc(t.tijd) : ''}</div><div class="tx"><b>${esc(t.tekst)}</b><span>${esc(t.wie)}${t.sub ? ' — ' + esc(t.sub) : ''}</span></div><div class="ac">${t.acties.map(([l, doel], i) => doel === 'klus' && (t.klussen || []).length > 1 ? klusKeuze(l, t.klussen, n) : `<button type="button" class="btn ${i === 0 ? 'sm' : 'link'}" data-ov="taak" data-n="${n}" data-doel="${doel}">${esc(l)}</button>`).join('')}</div></div>`).join('')}</div>`;
+      return `<div class="tgroep" style="--tc:var(--${kleur})"><h3 title="${esc(uitleg)}">${titel} <span class="n">${items.length}</span></h3>${items.map(([t, n]) => `<div class="task"><div class="dt">${t.groep === 'vr' ? 'Voorraad' : esc(datumKortS(t.datum))}${t.tijd ? '<br>' + esc(t.tijd) : ''}</div><div class="tx"><b>${esc(t.tekst)}</b><span>${esc(t.wie)}${t.sub ? ' — ' + esc(t.sub) : ''}</span></div><div class="ac">${actiesVoor(t).map(([l, doel], i) => doel === 'klus' && (t.klussen || []).length > 1 ? klusKeuze(l, t.klussen, n) : `<button type="button" class="btn ${i === 0 ? 'sm' : 'link'}" data-ov="taak" data-n="${n}" data-doel="${doel}">${esc(l)}</button>`).join('')}</div></div>`).join('')}</div>`;
     }).join('');
     const woHTML = orders.map(w => {
       const dagen = Object.entries(w.dagen || {}), alleVol = dagen.length && dagen.every(([, x]) => x.bezetting === 'vol' || !x.nodig), geen = !dagen.some(([, x]) => x.bezet);
-      const st = alleVol ? 'vol' : geen ? 'leeg' : 'deels';
-      return `<div class="wocard"><div class="top"><span><span class="wonr">${esc(w.nummer || '')}</span> <b>${esc(w.klantNaam)}</b></span><span class="chip ws-${st}">${{ deels: 'Deels gepland', vol: 'Gepland', leeg: 'Niet ingepland' }[st]}</span></div>
+      const st = alleVol ? 'vol' : geen ? 'open' : 'deels';
+      return `<div class="wocard"><div class="top"><span><span class="wonr">${esc(w.nummer || '')}</span> <b>${esc(w.klantNaam)}</b></span><span class="chip ws-${st}">${{ deels: 'Deels gepland', vol: 'Gepland', open: 'Niet ingepland' }[st]}</span></div>
       <span class="hint">${w.optie ? 'Optie · ' : ''}${esc(w.kop || '')}</span>
-      <div class="dsq">${dagen.map(([d, x]) => `<button type="button" class="${!x.nodig || x.bezetting === 'vol' ? 'vol' : x.bezet ? 'deels' : 'leeg'}" data-ov="dag" data-d="${d}" title="${esc(langeDatumS(d))}: ${x.bezet}/${x.nodig} gepland">${parseS(d).getDate()}/${parseS(d).getMonth() + 1}</button>`).join('')}</div>
-      <div class="row" style="gap:2px">${w.openPlekken ? `<button type="button" class="btn sm" data-ov="dag" data-d="${esc(w.startDatum)}">Invullen</button>` : ''}<button type="button" class="btn link" data-ov="wo" data-id="${esc(w.id)}">Bewerken</button></div></div>`;
+      <div class="dsq">${dagen.map(([d, x]) => `<button type="button" ${ziet('klus') ? '' : 'disabled '}class="${!x.nodig || x.bezetting === 'vol' ? 'vol' : x.bezet ? 'deels' : 'leeg'}" data-ov="dag" data-d="${d}" title="${esc(langeDatumS(d))}: ${x.bezet}/${x.nodig} gepland">${parseS(d).getDate()}/${parseS(d).getMonth() + 1}</button>`).join('')}</div>
+      <div class="row" style="gap:2px">${w.openPlekken && mag('klus') ? `<button type="button" class="btn sm" data-ov="dag" data-d="${esc(w.startDatum)}">Invullen</button>` : ''}${ziet('werkopdracht') ? `<button type="button" class="btn link" data-ov="wo" data-id="${esc(w.id)}">${mag('werkopdracht') ? 'Bewerken' : 'Bekijken'}</button>` : ''}</div></div>`;
     }).join('');
     return `<div class="ovpage" id="ovpage">
     <div class="ovtop">
@@ -116,10 +121,10 @@
     </div>
     <div class="ovdays">${dagTiles}</div>
     <div class="ovcols">
-      <div class="panel"><div class="row" style="justify-content:space-between"><h2>Te doen${filt ? ' · ' + esc(langeDatumS(filt)) : ''}</h2><div class="row">${filt ? `<button type="button" class="btn sm ghost" data-ov="filter" data-d="">Hele periode</button><button type="button" class="btn sm" data-ov="dag" data-d="${filt}">Naar planbord</button>` : ''}</div></div>
+      <div class="panel"><div class="row" style="justify-content:space-between"><h2>Te doen${filt ? ' · ' + esc(langeDatumS(filt)) : ''}</h2><div class="row">${filt ? `<button type="button" class="btn sm ghost" data-ov="filter" data-d="">Hele periode</button>${ziet('klus') ? `<button type="button" class="btn sm" data-ov="dag" data-d="${filt}">Naar planbord</button>` : ''}` : ''}</div></div>
         ${groepen || `<div class="empty">${werkdagen.length ? '✓ Niets meer te doen. De planning is rond.' : 'Er staat nog geen werk in deze periode.'}</div>`}
       </div>
-      <div class="panel"><h2>Werkopdrachten in deze periode</h2>${woHTML || '<div class="empty">Geen werkopdrachten in deze periode.</div>'}<div><button type="button" class="btn" data-ov="nieuw">+ Nieuwe werkopdracht</button></div></div>
+      <div class="panel"><h2>Werkopdrachten in deze periode</h2>${woHTML || '<div class="empty">Geen werkopdrachten in deze periode.</div>'}${mag('werkopdracht') ? '<div><button type="button" class="btn" data-ov="nieuw">+ Nieuwe werkopdracht</button></div>' : ''}</div>
     </div></div>`;
   }
 
