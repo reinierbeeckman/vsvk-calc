@@ -60,12 +60,12 @@ public sealed class GaatNietDoorTests
     MaterieelInzetten: wie.Contains(Jan) ? [new(dag, Wagen, Jan)] : []);
 
   private static async Task<PlanningBoardWorkOrderDto> OpslaanAsync(string verbinding, Guid id, long versie, DateOnly van, DateOnly tot,
-    List<PlanningBoardJobWriteDto>? klussen, List<DateOnly>? vrij = null)
+    List<PlanningBoardJobWriteDto>? klussen, List<DateOnly>? vrij = null, List<PlanningServiceWriteDto>? diensten = null)
   {
     await using var context = new VsvkDbContext(new DbContextOptionsBuilder<VsvkDbContext>().UseNpgsql(verbinding).Options);
     var klant = await context.Klanten.Select(x => x.Id).SingleAsync();
     var saved = await new PlanningBoardRepository(context, null!).SaveAsync(id, versie, new(id == Werk ? "WO-1" : "WO-2", klant, "Werk", van, tot, false, "#2f8a5b", klussen,
-      VrijeDagen: vrij, WeekendOverslaan: true, Behoeften: [new(1, "Machinist", null)], StartOpLocatie: new(7, 0), EindOpLocatie: new(15, 0)), CancellationToken.None);
+      VrijeDagen: vrij, WeekendOverslaan: true, Behoeften: [new(1, "Machinist", null)], StartOpLocatie: new(7, 0), EindOpLocatie: new(15, 0), MeerdereDiensten: diensten is not null, Diensten: diensten), CancellationToken.None);
     Assert.Equal(PlanningBoardSaveStatus.Saved, saved.Status);
     return saved.WorkOrder!;
   }
@@ -139,5 +139,106 @@ public sealed class GaatNietDoorTests
     na = await Lees();
     Assert.False(na.WeekendOverslaan);
     Assert.Equal((di, za), (na.StartDatum, na.EindDatum));
+  });
+
+  /// <summary>Alles van een klus terugsturen zoals het planbord dat doet.</summary>
+  private static PlanningBoardJobWriteDto Terug(PlanningBoardJobDto job, Func<PlanningBoardAssignmentDto, bool>? wie = null) => new(
+    job.Omschrijving, job.StartDatum, job.EindDatum, job.BenodigdeMedewerkers, job.StartTijd, job.EindTijd, job.Sorteervolgorde,
+    job.Inzetten.Where(wie ?? (_ => true)).Select(item => new PlanningBoardAssignmentWriteDto(item.Datum, item.MedewerkerId, item.InhuurmedewerkerId, item.StartTijd, item.EindTijd,
+      item.Werkbon is { } bon ? new(bon.Nummer, bon.Status) : null)).ToList(),
+    job.Behoeften?.Select(need => new PlanningJobNeedWriteDto(need.Aantal, need.Rol, need.Skill, Soort: need.Soort)).ToList(), job.Datum,
+    MaterieelInzetten: job.MaterieelInzetten?.Select(item => new PlanningBoardMaterialAssignmentWriteDto(item.Datum, item.MaterieelId, item.MedewerkerId)).ToList(), Id: job.Id);
+
+  private static async Task<string> BonnenAsync(NpgsqlDataSource bron)
+  {
+    await using var vraag = bron.CreateCommand("select coalesce(string_agg(nummer || ':' || status, ' ' order by nummer), '') from werkbonnen");
+    return (string)(await vraag.ExecuteScalarAsync())!;
+  }
+
+  [PlanningDatabaseFact]
+  public Task Een_werkbon_blijft_terug_te_vinden_als_iemand_van_de_klus_gaat_of_de_dag_vervalt() => MetDatabaseAsync(async (verbinding, bron) =>
+  {
+    var ma = Maandag(); var di = ma.AddDays(1);
+    await ZaaiAsync(bron, ma);
+    var order = await OpslaanAsync(verbinding, Werk, 1, ma, di, [Klus(ma, "MA", Jan, Kees), Klus(di, "DI", Jan)]);
+
+    // Kees van de klus: zijn bon vervalt, die van Jan blijft
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, di, order.Klussen.Select(job => Terug(job, item => item.MedewerkerId == Jan)).ToList());
+    Assert.Equal("DI-0:uitgereikt MA-0:uitgereikt MA-1:vervallen", await BonnenAsync(bron));
+    Assert.Equal(2, order.Klussen.Sum(job => job.Inzetten.Count));
+
+    // Kees er weer op, met een nieuw bonnummer
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, di, order.Klussen.Select(job => job.Datum == ma
+      ? Terug(job) with { Inzetten = [.. Terug(job).Inzetten!, new(ma, Kees, null, null, null, new("MA-2", "aangemaakt"))] } : Terug(job)).ToList());
+
+    // dinsdag vervalt via het planbord; daarna overleven de vervallen bonnen nog een wijziging en opslaan in het formulier
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, di, order.Klussen.Where(job => job.Datum == ma).Select(job => Terug(job)).ToList());
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, ma, order.Klussen.Select(job => Terug(job, _ => false)).ToList());
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, di, null);
+    Assert.Equal("DI-0:vervallen MA-0:vervallen MA-1:vervallen MA-2:vervallen", await BonnenAsync(bron));
+    Assert.Equal([ma, di], order.Klussen.Select(job => job.Datum!.Value).Order()); // gewoon weer lege dagen om te plannen
+    Assert.All(order.Klussen, job => Assert.Empty(job.Inzetten));
+  });
+
+  [PlanningDatabaseFact]
+  public Task Materieel_zonder_mens_blijft_staan_bij_opslaan_en_bij_een_andere_periode() => MetDatabaseAsync(async (verbinding, bron) =>
+  {
+    var ma = Maandag(); var di = ma.AddDays(1);
+    await ZaaiAsync(bron, ma);
+    var order = await OpslaanAsync(verbinding, Werk, 1, ma, ma, [Klus(ma, null) with { MaterieelInzetten = [new(ma, Wagen)] }]);
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, ma, null);
+    Assert.Equal((Wagen, ma), order.Klussen.Single().MaterieelInzetten!.Select(item => (item.MaterieelId, item.Datum)).Single());
+    order = await OpslaanAsync(verbinding, Werk, order.Version, di, di, null);
+    Assert.Equal((Wagen, di), order.Klussen.Single().MaterieelInzetten!.Select(item => (item.MaterieelId, item.Datum)).Single());
+  });
+
+  [PlanningDatabaseFact]
+  public Task Beide_diensten_blijven_bestaan_bij_opslaan_en_een_andere_periode() => MetDatabaseAsync(async (verbinding, bron) =>
+  {
+    var ma = Maandag(); var di = ma.AddDays(1); var wo = ma.AddDays(2); var vr = ma.AddDays(4);
+    List<PlanningServiceWriteDto> diensten = [new("Vroeg", new(7, 0), new(15, 0)), new("Laat", new(15, 0), new(23, 0))];
+    await ZaaiAsync(bron, ma);
+    var laat = Klus(ma, null) with { StartTijd = new(15, 0), EindTijd = new(23, 0) };
+    var order = await OpslaanAsync(verbinding, Werk, 1, ma, ma, [Klus(ma, null, Jan), laat], null, diensten);
+
+    // alleen de vroege dienst is ingevuld: de lege late dienst blijft bij opslaan bestaan
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, ma, null, null, diensten);
+    Assert.Equal([(ma, 7, 1), (ma, 15, 0)], order.Klussen.OrderBy(job => job.StartTijd).Select(job => (job.Datum!.Value, job.StartTijd!.Value.Hour, job.Inzetten.Count)));
+
+    // late dienst met bon los naar woensdag, daarna de hele opdracht naar vrijdag: allebei mee
+    order = await OpslaanAsync(verbinding, Werk, order.Version, ma, wo, order.Klussen.Select(job => job.StartTijd!.Value.Hour == 7 ? Terug(job)
+      : Klus(wo, "LAAT", Kees) with { Id = job.Id, StartTijd = new(15, 0), EindTijd = new(23, 0) }).ToList(), [di], diensten);
+    order = await OpslaanAsync(verbinding, Werk, order.Version, vr, vr, null, null, diensten);
+    Assert.Equal([(vr, 7, Jan), (vr, 15, Kees)], order.Klussen.OrderBy(job => job.StartTijd).Select(job => (job.Datum!.Value, job.StartTijd!.Value.Hour, job.Inzetten.Single().MedewerkerId!.Value)));
+    Assert.Equal((vr, vr), (order.StartDatum, order.EindDatum));
+    Assert.Equal("LAAT-0:uitgereikt", await BonnenAsync(bron));
+
+    // een dienst uit het formulier halen: de lege dienst komt niet terug
+    order = await OpslaanAsync(verbinding, Werk, order.Version, vr, vr, [Terug(order.Klussen.Single(job => job.StartTijd!.Value.Hour == 7)), laat with { Datum = vr, StartDatum = vr, EindDatum = vr }], null, diensten);
+    order = await OpslaanAsync(verbinding, Werk, order.Version, vr, vr, null, null, [diensten[0]]);
+    Assert.Equal(7, order.Klussen.Single().StartTijd!.Value.Hour);
+  });
+
+  [PlanningDatabaseFact]
+  public Task Werkbon_bijwerken_raakt_de_planning_niet() => MetDatabaseAsync(async (verbinding, bron) =>
+  {
+    var ma = Maandag();
+    await ZaaiAsync(bron, ma);
+    var order = await OpslaanAsync(verbinding, Werk, 1, ma, ma, [Klus(ma, null, Jan, Kees)]);
+    var inzetten = order.Klussen.Single().Inzetten;
+    async Task<PlanningBoardSaveResult> Bonnen(long versie, params PlanningWorkSlipChangeDto[] bonnen)
+    {
+      await using var context = new VsvkDbContext(new DbContextOptionsBuilder<VsvkDbContext>().UseNpgsql(verbinding).Options);
+      return await new PlanningBoardRepository(context, null!).SaveWorkSlipsAsync(Werk, versie, bonnen, CancellationToken.None);
+    }
+
+    var na = await Bonnen(order.Version, new PlanningWorkSlipChangeDto(inzetten[0].Id, new("WB-1", "aangemaakt")));
+    na = await Bonnen(na.WorkOrder!.Version, new PlanningWorkSlipChangeDto(inzetten[0].Id, new("WB-1", "retour")));
+    Assert.Equal("WB-1:retour", await BonnenAsync(bron));
+    Assert.Equal(inzetten.Select(item => item.Id).Order(), na.WorkOrder!.Klussen.Single().Inzetten.Select(item => item.Id).Order());
+    Assert.Equal(Wagen, na.WorkOrder.Klussen.Single().MaterieelInzetten!.Single().MaterieelId);
+    Assert.Equal(PlanningBoardSaveStatus.Conflict, (await Bonnen(order.Version, new PlanningWorkSlipChangeDto(inzetten[1].Id, new("WB-2", "aangemaakt")))).Status);
+    Assert.Equal(PlanningBoardSaveStatus.Invalid, (await Bonnen(na.WorkOrder.Version, new PlanningWorkSlipChangeDto(Guid.NewGuid(), new("WB-2", "aangemaakt")))).Status);
+    Assert.Equal(PlanningBoardSaveStatus.Invalid, (await Bonnen(na.WorkOrder.Version, new PlanningWorkSlipChangeDto(inzetten[0].Id, new("WB-9", "retour")))).Status);
   });
 }
