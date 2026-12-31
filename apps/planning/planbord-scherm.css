@@ -891,3 +891,16 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .vrijtag{font-style:normal;font-weight:600;color:var(--ink)}
 #planbord-scherm .sktijd{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;border-top:1px solid var(--line)}
 #planbord-scherm .sktijd .btn{flex:none}
+/* korte klus: naam over de volle breedte, daaronder de labels die passen (tekorten eerst) en dan pas de omschrijving */
+#planbord-scherm .blok.smal{display:flex;flex-wrap:wrap;align-content:flex-start;gap:3px 5px;padding-right:9px}
+#planbord-scherm .blok.smal>b{flex:0 0 100%;min-width:0}
+#planbord-scherm .blok.smal .tags{position:relative;right:auto;top:auto;flex:0 1 auto;min-width:0;flex-wrap:wrap;gap:1px 3px;height:17px;overflow:hidden}
+#planbord-scherm .blok.smal .tags>*{height:17px;box-sizing:border-box;line-height:15px}
+#planbord-scherm .blok.smal .tags>span{font-size:10.5px;padding:0 3px;white-space:nowrap;order:2}
+#planbord-scherm .blok.smal .tags>.kslot,#planbord-scherm .blok.smal .tags>span.bad{order:0}
+#planbord-scherm .blok.smal .tags>span.need{order:1}
+#planbord-scherm .blok.smal .tags>span.duur{order:3}
+#planbord-scherm .blok.smal>small{flex:1 1 0;min-width:0;order:1;line-height:17px}
+#planbord-scherm .compact .blok.smal{row-gap:0}
+#planbord-scherm .compact .blok.smal .tags,#planbord-scherm .compact .blok.smal .tags>*{height:13px}
+#planbord-scherm .compact .blok.smal .tags>span{font-size:10px;line-height:11px}
