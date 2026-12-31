@@ -387,9 +387,18 @@ public sealed class PlanningBoardRepository(
       behouden = (await context.Klussen.Where(job => job.WerkopdrachtId == id && gevraagd.Contains(job.Id))
         .Select(job => job.Id).ToListAsync(cancellationToken)).ToHashSet();
       var bewaar = behouden.ToList();
-      await context.Klussen.Where(job => job.WerkopdrachtId == id && !bewaar.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+      // Bonnen die in het verzoek staan worden hieronder met hun eigen id opnieuw gezet, ook als ze naar een andere klus gaan.
+      var genoemd = request.Klussen.SelectMany(job => job.Inzetten ?? []).Where(item => item.Werkbon is not null)
+        .Select(item => item.Werkbon!.Nummer!.Trim()).ToList();
+      await context.Inzetten.Where(item => item.Klus.WerkopdrachtId == id && item.Actief && item.Werkbon != null && genoemd.Contains(item.Werkbon.Nummer))
+        .ExecuteDeleteAsync(cancellationToken);
+      await VerwijderKlussenAsync(context.Klussen.Where(job => job.WerkopdrachtId == id && !job.Verwijderd && !bewaar.Contains(job.Id)),
+        "Klus uit planning verwijderd", cancellationToken);
       await context.KlusBehoeften.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
-      await context.Inzetten.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+      // Wie van de klus is gehaald en al een werkbon had: de inzet vervalt, de bon blijft terug te vinden.
+      await LaatWerkbonnenVervallenAsync(context.Inzetten.Where(item => bewaar.Contains(item.KlusId) && item.Actief && item.Werkbon != null),
+        "Medewerker van de klus gehaald", cancellationToken);
+      await context.Inzetten.Where(item => bewaar.Contains(item.KlusId) && item.Werkbon == null).ExecuteDeleteAsync(cancellationToken);
       await context.MaterieelInzetten.Where(item => bewaar.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
       foreach (var job in request.Klussen.Where(job => job.Id.HasValue && behouden.Contains(job.Id.Value)).DistinctBy(job => job.Id))
       {
@@ -407,21 +416,21 @@ public sealed class PlanningBoardRepository(
     else
     {
       if (!request.Werkvoorraad) await KlussenBuitenPeriodeAsync(id, request, dagenZonderTijd, cancellationToken);
-      await context.Klussen.Where(job => job.WerkopdrachtId == id &&
-        job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
+      await VerwijderKlussenAsync(context.Klussen.Where(job => job.WerkopdrachtId == id && !job.Verwijderd &&
+        job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)), "Klus uit planning verwijderd", cancellationToken);
       // Weekend overslaan: ook bezette weekendklussen vanaf vandaag vervallen, anders blijven mensen en materieel op het
       // planbord en de teampagina in het weekend staan. Een klus met een geldige werkbon blijft staan.
       if (request.WeekendOverslaan)
-        await context.Klussen.Where(job => job.WerkopdrachtId == id && job.Datum >= today &&
+        await VerwijderKlussenAsync(context.Klussen.Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.Datum >= today &&
             (job.Datum!.Value.DayOfWeek == DayOfWeek.Saturday || job.Datum!.Value.DayOfWeek == DayOfWeek.Sunday) &&
-            !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen"))
-          .ExecuteDeleteAsync(cancellationToken);
+            !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen")),
+          "Weekend overgeslagen", cancellationToken);
       // Hetzelfde voor losse dagen die in het formulier zijn uitgezet.
       var uitgezet = (request.VrijeDagen ?? []).Where(date => date >= today).Select(date => (DateOnly?)date).ToList();
       if (uitgezet.Count > 0)
-        await context.Klussen.Where(job => job.WerkopdrachtId == id && uitgezet.Contains(job.Datum) &&
-            !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen"))
-          .ExecuteDeleteAsync(cancellationToken);
+        await VerwijderKlussenAsync(context.Klussen.Where(job => job.WerkopdrachtId == id && !job.Verwijderd && uitgezet.Contains(job.Datum) &&
+            !job.Inzetten.Any(assignment => assignment.Werkbon != null && assignment.Werkbon.Status != "vervallen")),
+          "Dag uitgezet in de werkopdracht", cancellationToken);
       // reistijd uit het formulier geldt ook voor de klussen die blijven staan (vanaf vandaag; bij spoed ook eerder)
       // klussen in het verleden alleen aanvullen als ze nog geen reistijd hebben (bijv. omdat het formulier die vroeger niet meestuurde)
       var achteraf = request.Achteraf;
@@ -440,7 +449,7 @@ public sealed class PlanningBoardRepository(
     else
     {
       AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
-        .Where(job => job.WerkopdrachtId == id).Select(job => job.Datum).ToListAsync(cancellationToken));
+        .Where(job => job.WerkopdrachtId == id && !job.Verwijderd).Select(job => job.Datum).ToListAsync(cancellationToken));
       foreach (var job in order.Klussen) job.ZonderTijd = dagenZonderTijd.Contains(job.Datum!.Value);
     }
     AddChildren(order, request);
@@ -607,21 +616,41 @@ public sealed class PlanningBoardRepository(
       .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.Datum >= vandaag && !job.Inzetten.Any(item =>
         item.Werkbon != null && (item.Werkbon.Status == "retour" || item.Werkbon.Status == "binnen" || item.Werkbon.Status == "verwerkt")))
       .Select(job => new { job.Id, MetBon = job.Inzetten.Any(item => item.Werkbon != null) }).ToListAsync(cancellationToken);
+    var ids = los.Select(job => job.Id).ToList();
+    await VerwijderKlussenAsync(context.Klussen.Where(job => ids.Contains(job.Id)), "Werkopdracht terug naar de werkvoorraad", cancellationToken);
+  }
+
+  /// <summary>
+  /// Haalt klussen uit de planning. Hoort er een werkbon bij, dan wordt de klus verborgen in plaats van verwijderd: de bon
+  /// is al uitgereikt of gemaakt en moet met zijn nummer en uren terug te vinden blijven.
+  /// </summary>
+  private async Task VerwijderKlussenAsync(IQueryable<Klus> klussen, string reden, CancellationToken cancellationToken)
+  {
+    var los = await klussen.AsNoTracking()
+      .Select(job => new { job.Id, MetBon = job.Inzetten.Any(item => item.Werkbon != null) }).ToListAsync(cancellationToken);
     var weg = los.Where(job => !job.MetBon).Select(job => job.Id).ToList();
     var verbergen = los.Where(job => job.MetBon).Select(job => job.Id).ToList();
-    await context.Klussen.Where(job => weg.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+    if (weg.Count > 0) await context.Klussen.Where(job => weg.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
     if (verbergen.Count == 0) return;
-    await context.Werkbonnen
-      .Where(slip => verbergen.Contains(slip.Inzet.KlusId) && slip.Status != "vervallen")
-      .ExecuteUpdateAsync(setters => setters
-        .SetProperty(slip => slip.Status, "vervallen")
-        .SetProperty(slip => slip.VervallenOp, DateTimeOffset.UtcNow)
-        .SetProperty(slip => slip.Vervalreden, "Werkopdracht terug naar de werkvoorraad"), cancellationToken);
-    await context.Inzetten.Where(item => verbergen.Contains(item.KlusId))
-      .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Actief, false), cancellationToken);
+    await LaatWerkbonnenVervallenAsync(context.Inzetten.Where(item => verbergen.Contains(item.KlusId)), reden, cancellationToken);
     await context.MaterieelInzetten.Where(item => verbergen.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
     await context.Klussen.Where(job => verbergen.Contains(job.Id))
       .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.Verwijderd, true), cancellationToken);
+  }
+
+  /// <summary>Open werkbonnen vervallen, bonnen die al binnen zijn houden hun status; de inzetten worden inactief.</summary>
+  private async Task LaatWerkbonnenVervallenAsync(IQueryable<Inzet> inzetten, string reden, CancellationToken cancellationToken)
+  {
+    var ids = await inzetten.Select(item => item.Id).ToListAsync(cancellationToken);
+    if (ids.Count == 0) return;
+    await context.Werkbonnen
+      .Where(slip => ids.Contains(slip.InzetId) && (slip.Status == "aangemaakt" || slip.Status == "uitgereikt"))
+      .ExecuteUpdateAsync(setters => setters
+        .SetProperty(slip => slip.Status, "vervallen")
+        .SetProperty(slip => slip.VervallenOp, DateTimeOffset.UtcNow)
+        .SetProperty(slip => slip.Vervalreden, reden), cancellationToken);
+    await context.Inzetten.Where(item => ids.Contains(item.Id))
+      .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Actief, false), cancellationToken);
   }
 
   /// <summary>
@@ -782,7 +811,7 @@ public sealed class PlanningBoardRepository(
     var gevraagdExtern = mensen.Where(need => need.MedewerkerId is null && need.InhuurmedewerkerId.HasValue)
       .GroupBy(need => need.InhuurmedewerkerId!.Value).Select(group => group.First()).ToList();
     var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
-    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
+    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && !job.Verwijderd && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
       .Select(job => new { job.Id, Datum = job.Datum ?? job.StartDatum, job.StartTijd, job.EindTijd })
       .ToListAsync(cancellationToken);
     if (jobs.Count == 0) return;
@@ -841,7 +870,7 @@ public sealed class PlanningBoardRepository(
     var gevraagd = (request.Materieel ?? []).Where(need => need.Aantal > 0 && need.MaterieelId.HasValue)
       .GroupBy(need => need.MaterieelId!.Value).Select(group => group.First()).ToList();
     var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
-    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
+    var jobs = await context.Klussen.Where(job => job.WerkopdrachtId == orderId && !job.Verwijderd && (request.Achteraf || (job.Datum ?? job.StartDatum) >= vandaag))
       .Select(job => new { job.Id, Datum = job.Datum ?? job.StartDatum })
       .ToListAsync(cancellationToken);
     if (jobs.Count == 0) return;
@@ -916,7 +945,7 @@ public sealed class PlanningBoardRepository(
           if (job.ZonderTijd) dagenZonderTijd.Add(datum);
         }
       else if (!groep.Any(job => job.Inzetten.Any(item => item.Werkbon is { Status: not "vervallen" })))
-        await context.Klussen.Where(job => samen.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+        await VerwijderKlussenAsync(context.Klussen.Where(job => samen.Contains(job.Id)), "Dag valt buiten de nieuwe periode", cancellationToken);
     }
     // klussen zonder mensen worden hierna opnieuw opgebouwd; alleen "zonder vaste tijd" verhuist mee
     foreach (var groep in buiten.Where(group => group.All(job => job.Inzetten.Count == 0)))

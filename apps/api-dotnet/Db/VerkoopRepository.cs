@@ -227,7 +227,7 @@ public sealed class VerkoopRepository(NpgsqlDataSource dataSource)
       from werkbonnen wb join inzet i on i.id = wb.inzet_id join klussen k on k.id = i.klus_id
       left join inhuurmedewerkers ih on ih.id = i.inhuurmedewerker_id
       left join werkbon_registraties r on r.werkbon_id = wb.id
-      where k.werkopdracht_id = @wo and coalesce(i.datum, k.datum) = @datum and wb.status <> 'vervallen'
+      where k.werkopdracht_id = @wo and coalesce(i.datum, k.datum) = @datum and wb.status <> 'vervallen' and i.actief
         and (i.medewerker_id is not null or ih.zzp)
       """, connection, transaction))
     {

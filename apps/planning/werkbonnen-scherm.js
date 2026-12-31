@@ -304,7 +304,7 @@
       const ok = await muteer(orderId, order => {
         for (const w of lijst) {
           const hit = inzettenVan(order).find(x => x.i.werkbon && x.i.werkbon.nummer === w.nummer);
-          if (!hit) return 'Werkbon ' + w.nummer + ' bestaat niet meer.';
+          if (!hit) return w.status === 'Vervallen' ? 'Werkbon ' + w.nummer + ' kan niet worden teruggehaald: ' + (w.mw || 'deze medewerker') + ' staat niet meer op deze klus.' : 'Werkbon ' + w.nummer + ' bestaat niet meer.';
           const b = hit.i.werkbon; b.status = API_STATUS[status];
           if (status === 'Uitgereikt') { b.uitgereiktOp = b.uitgereiktOp || nu; b.gewijzigdNaUitgifte = false; b.binnenOp = null; }
           if (status === 'Aangemaakt') { b.uitgereiktOp = null; b.binnenOp = null; b.gewijzigdNaUitgifte = false; }

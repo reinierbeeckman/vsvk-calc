@@ -770,12 +770,17 @@
     let order = null;
     try {
       order = await ctx.request('/api/planning/werkopdrachten/' + orderId);
+      const bonnen = () => (order.klussen || []).flatMap(j => (j.inzetten || []).map(i => i.werkbon).filter(Boolean)), voor = bonnen();
       const probleem = verander(order);
       if (probleem) { toast(probleem, true); return false; }
+      /* wie van de klus gaat, neemt zijn werkbon mee: een open bon vervalt (en dat zeggen we), een ingeleverde bon houdt hem op de klus */
+      const na = new Set(bonnen().map(w => w.nummer)), weg = voor.filter(w => !na.has(w.nummer) && w.status !== 'vervallen');
+      const binnen = weg.find(w => !['aangemaakt', 'uitgereikt'].includes(w.status));
+      if (binnen) { toast('Werkbon ' + binnen.nummer + ' is al binnen. Deze persoon kan daarom niet meer van de klus.', true); return false; }
       await ctx.request('/api/planning/werkopdrachten/' + orderId, {
         method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': order.eTag }, body: JSON.stringify(window.VsvkPlanBoard.writeValue(order, true))
       });
-      if (melding) toast(melding, letOp);
+      if (melding) toast(melding + (weg.length ? ' ' + (weg.length === 1 ? 'Werkbon ' : 'Werkbonnen ') + weg.map(w => w.nummer).join(', ') + (weg.length === 1 ? ' is' : ' zijn') + ' vervallen.' : ''), letOp || weg.some(w => w.status === 'uitgereikt'));
       return true;
     } catch (error) {
       toast(error.status === 412 ? 'De werkopdracht is intussen door iemand anders gewijzigd. Het bord is ververst; probeer het opnieuw.' : foutTekst(error, 'Opslaan mislukt', order), true);
