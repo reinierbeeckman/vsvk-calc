@@ -17,6 +17,11 @@ Zoek op de server het huidige IP-adres van de PostgreSQL-container:
 docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{"\n"}}{{end}}' vsvk-calc-postgres-1
 ```
 
+```bash
+vsvktools@vit-nlpij-ai-1:~/vsvk-planning$ cd /home/vsvktools/vsvk-planning
+grep -E '^PG(USER|DATABASE|PASSWORD)=' .env
+```
+
 Het container-IP kan veranderen na het opnieuw aanmaken van de container. Bij
 meerdere adressen: vraag de beheerder welk adres bij het database-netwerk hoort.
 

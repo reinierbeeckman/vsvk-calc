@@ -7,16 +7,19 @@ public sealed record PlanningSkillDto(string Naam, DateOnly? DiplomaOp, DateOnly
 
 public sealed record PlanningEmployeeDto(
   Guid Id, string? Personeelsnummer, string? Naam, string? Functie, string? Telefoon,
-  string? Email, string? Vestiging, bool Actief, long Version, List<PlanningSkillDto> Skills)
+  string? Email, string? Vestiging, bool Actief, long Version, List<PlanningSkillDto> Skills, bool OpPlanbord = true)
 {
   public string ETag => StrongEtag.Format(Version);
 }
 
 public sealed record PlanningMaterieelDto(
   Guid Id, string? Omschrijving, string? Kenteken, string? Merk, string? Zoeknaam,
-  string? Serienummer, string? Standplaats, string? Materieelgroep, long Version);
+  string? Serienummer, string? Standplaats, string? Materieelgroep, long Version,
+  string? Materieelcategorie = null, Guid? MaterieelCategorieId = null, bool Actief = true);
 
 public sealed record PlanningActiveRequest(bool? Actief);
+/// <summary>Declarabel = op het planbord (op_planbord). Geldt voor eigen medewerkers en inhuurmedewerkers.</summary>
+public sealed record PlanningDeclarabelRequest(bool? Declarabel);
 
 public sealed record PlanningCustomerListDto(
   int Id, bool Actief, string Debiteurnummer, string Bedrijfsnaam, string? Telefoon,
@@ -72,7 +75,7 @@ public sealed record PlanningCustomerDetailDto(
 
 public sealed record PlanningStandardRateDto(
   int FunctieId, string Functie, bool Actief, string? Toelichting,
-  int StandaardTariefId, decimal Prijs, string Eenheid, DateOnly GeldigVanaf);
+  int StandaardTariefId, decimal Prijs, string Eenheid, DateOnly GeldigVanaf, string? Code = null);
 
 public sealed record PlanningStandardPriceDto(decimal Prijs, long Version)
 {

@@ -82,7 +82,7 @@ public sealed class PlanningBoardTests
           MaterieelInzetten =
           [
             new PlanningBoardMaterialAssignmentWriteDto(new DateOnly(2026, 11, 16),
-              Guid.Parse("00000000-0000-0000-0000-000000000701"))
+              Guid.Parse("00000000-0000-0000-0000-000000000701"), employeeId)
           ]
         }
       ]
@@ -95,7 +95,9 @@ public sealed class PlanningBoardTests
     Assert.Equal("GEPLAND", created.Status);
     Assert.Single(created.Klussen);
     Assert.Single(created.Klussen[0].Inzetten);
-    Assert.Equal("MG-02", Assert.Single(created.Klussen[0].MaterieelInzetten!).Materieel);
+    var createdEquipment = Assert.Single(created.Klussen[0].MaterieelInzetten!);
+    Assert.Equal("MG-02", createdEquipment.Materieel);
+    Assert.Equal(employeeId, createdEquipment.MedewerkerId);
     var outside = await client.GetFromJsonAsync<List<PlanningBoardWorkOrderDto>>(
       "/api/planning/planbord?from=2026-11-23&to=2026-11-29");
     Assert.Empty(outside!);
@@ -122,6 +124,77 @@ public sealed class PlanningBoardTests
     };
     stale.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
     Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(stale)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Work_slip_list_keeps_the_issued_employee_snapshot_after_replacement()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var originalEmployeeId = Guid.NewGuid();
+    var replacementEmployeeId = Guid.NewGuid();
+    var branchId = Guid.Parse("00000000-0000-0000-0000-000000000012");
+    await using (var seed = source.CreateCommand("""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ($1, 'Bonvestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'bon@example.test', '1', '1', 'NL00', 1)
+      """))
+    {
+      seed.Parameters.AddWithValue(branchId);
+      await seed.ExecuteNonQueryAsync();
+    }
+    await using (var seed = source.CreateCommand(
+      "insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant')"))
+      await seed.ExecuteNonQueryAsync();
+    await using (var seed = source.CreateCommand("""
+      insert into user_information(keycloak_sub, display_name, job_title, is_active) values
+        ($1, 'Oorspronkelijke medewerker', 'Grondwerker', true),
+        ($2, 'Vervanger', 'Grondwerker', true)
+      """))
+    {
+      seed.Parameters.AddWithValue(originalEmployeeId);
+      seed.Parameters.AddWithValue(replacementEmployeeId);
+      await seed.ExecuteNonQueryAsync();
+    }
+
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Bonvestiging");
+    var original = WorkOrder(originalEmployeeId);
+    var withSlip = original with
+    {
+      VestigingId = branchId,
+      Klussen =
+      [
+        original.Klussen![0] with
+        {
+          Inzetten =
+          [
+            new(new DateOnly(2026, 11, 16), originalEmployeeId, null,
+              new TimeOnly(7, 0), new TimeOnly(16, 0),
+              new PlanningBoardWorkSlipWriteDto("WB-26-0422-01", "aangemaakt"))
+          ]
+        }
+      ]
+    };
+    using var created = await client.PostAsJsonAsync("/api/planning/werkopdrachten", withSlip);
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var order = (await created.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var jobId = Assert.Single(order.Klussen).Id;
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<VsvkDbContext>();
+      var assignment = await db.Inzetten.SingleAsync(item => item.KlusId == jobId);
+      assignment.MedewerkerId = replacementEmployeeId;
+      await db.SaveChangesAsync();
+    }
+
+    var slips = await client.GetFromJsonAsync<List<PlanningWorkSlipListDto>>("/api/planning/werkbonnen");
+    var slip = Assert.Single(slips!);
+    Assert.Equal("Oorspronkelijke medewerker", slip.Medewerker);
+    Assert.Equal("Grondwerker", slip.Functie);
   }
 
   [Fact]
@@ -396,6 +469,466 @@ public sealed class PlanningBoardTests
       (await client.GetAsync($"/api/planning/werkopdrachten/{created.Id}")).StatusCode);
   }
 
+  [Fact]
+  public async Task Job_window_returns_the_job_and_the_work_order_etag()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var employeeId = Guid.NewGuid();
+    var branchId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Venstervestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'window@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, job_title, is_active)
+      values ('{employeeId}', 'Medewerker', 'Grondwerker', true);
+      """))
+      await seed.ExecuteNonQueryAsync();
+
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Venstervestiging");
+    var date = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(1);
+    var job = WorkOrder(employeeId).Klussen![0];
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten",
+      WorkOrder(employeeId) with
+      {
+        VestigingId = branchId, Nummer = null, StartDatum = date, EindDatum = date,
+        Klussen =
+        [
+          job with
+          {
+            StartDatum = date, EindDatum = date,
+            Inzetten = [job.Inzetten![0] with { Datum = date }],
+            Behoeften = [new(1, "Stratenmaker", null), new(1, "Grondwerker", null)]
+          }
+        ]
+      });
+    Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+    var created = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var jobId = Assert.Single(created.Klussen).Id;
+
+    using var windowResponse = await client.GetAsync(
+      $"/api/planning/planbord/klussen/{jobId}/venster");
+    Assert.Equal(HttpStatusCode.OK, windowResponse.StatusCode);
+    Assert.Equal(created.ETag, windowResponse.Headers.ETag?.ToString());
+    using var window = System.Text.Json.JsonDocument.Parse(
+      await windowResponse.Content.ReadAsStringAsync());
+    Assert.Equal(jobId, window.RootElement.GetProperty("klusId").GetGuid());
+    Assert.Equal(created.Id, window.RootElement.GetProperty("werkopdrachtId").GetGuid());
+    Assert.Equal("gepland", window.RootElement.GetProperty("status").GetString());
+    Assert.True(window.RootElement.GetProperty("rechten").GetProperty("bewerken").GetBoolean());
+    var needs = window.RootElement.GetProperty("behoefte").EnumerateArray().ToArray();
+    Assert.Equal(0, needs.Single(item => item.GetProperty("label").GetString() == "Stratenmaker")
+      .GetProperty("gevuld").GetInt32());
+    Assert.Equal(1, needs.Single(item => item.GetProperty("label").GetString() == "Grondwerker")
+      .GetProperty("gevuld").GetInt32());
+
+    var draft = new PlanningKlusWindowDraftDto(date, new TimeOnly(8, 0), new TimeOnly(17, 0),
+      60, 30, [new(null, employeeId, null, null, null)], []);
+    using var preview = await client.PostAsJsonAsync(
+      $"/api/planning/planbord/klussen/{jobId}/venster/herbereken", draft);
+    Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+    using var afterPreview = await client.GetAsync(
+      $"/api/planning/planbord/klussen/{jobId}/venster");
+    Assert.Equal(created.ETag, afterPreview.Headers.ETag?.ToString());
+    var unchanged = await afterPreview.Content.ReadFromJsonAsync<PlanningKlusWindowDto>();
+    Assert.Equal(new TimeOnly(7, 0), unchanged!.Klus.StartTijd);
+    Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(
+      $"/api/planning/planbord/klussen/{jobId}/venster/herbereken",
+      draft with { Datum = DateOnly.MinValue })).StatusCode);
+
+    Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(
+      $"/api/planning/planbord/klussen/{Guid.NewGuid()}/venster")).StatusCode);
+    client.DefaultRequestHeaders.Remove("X-Test-Branch");
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Andere vestiging");
+    Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(
+      $"/api/planning/planbord/klussen/{jobId}/venster")).StatusCode);
+    Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(
+      $"/api/planning/planbord/klussen/{jobId}/venster/herbereken", draft)).StatusCode);
+    client.DefaultRequestHeaders.Remove("X-Test-Branch");
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Venstervestiging");
+
+    var initialAssignmentId = Assert.Single(created.Klussen[0].Inzetten).Id;
+    var write = new PlanningKlusWindowWriteDto(date, new TimeOnly(8, 0), new TimeOnly(17, 0),
+      60, 30, 30, 1, "Sleuf graven", "Sleuf graven aangepast", null, null, null, null,
+      null, null, null, null, created.Kleur,
+      [new(initialAssignmentId, employeeId, null, new TimeOnly(8, 0), new TimeOnly(17, 0))],
+      [], [], [], [], null);
+    using var missingMatch = await client.PutAsJsonAsync(
+      $"/api/planning/planbord/klussen/{jobId}", write);
+    Assert.Equal((HttpStatusCode)428, missingMatch.StatusCode);
+    using var update = new HttpRequestMessage(HttpMethod.Put,
+      $"/api/planning/planbord/klussen/{jobId}") { Content = JsonContent.Create(write) };
+    update.Headers.TryAddWithoutValidation("If-Match", created.ETag);
+    using var saved = await client.SendAsync(update);
+    Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    Assert.Equal("\"2\"", saved.Headers.ETag?.ToString());
+    var savedWindow = await saved.Content.ReadFromJsonAsync<PlanningKlusWindowDto>();
+    Assert.Equal(jobId, savedWindow!.KlusId);
+    Assert.Equal("Sleuf graven aangepast", savedWindow.Klus.Omschrijving);
+    Assert.Equal(initialAssignmentId, Assert.Single(savedWindow.Klus.Inzetten).Id);
+    Assert.Equal(new TimeOnly(8, 0), savedWindow.Klus.StartTijd);
+
+    // klus met materieel, ordernummer, materiaal en een nachtdienst: eerst toevoegen, daarna alleen de kleur wijzigen
+    var equipmentId = Guid.NewGuid();
+    await using (var seedEquipment = source.CreateCommand(
+      $"insert into materieel(id, omschrijving, standplaats_id) values ('{equipmentId}', 'Minigraver', '{branchId}')"))
+      await seedEquipment.ExecuteNonQueryAsync();
+    var full = write with
+    {
+      StartOpLocatie = new TimeOnly(22, 0), EindOpLocatie = new TimeOnly(6, 0),
+      Medewerkers = [new(initialAssignmentId, employeeId, null, new TimeOnly(22, 0), new TimeOnly(6, 0))],
+      Materieel = [new(null, equipmentId, employeeId)],
+      Materialen = [new(null, 2, null, "Zand", "m3")],
+      Ordernummers = ["PO-1"]
+    };
+    async Task<PlanningKlusWindowDto> SaveAsync(PlanningKlusWindowWriteDto body, string etag)
+    {
+      using var message = new HttpRequestMessage(HttpMethod.Put,
+        $"/api/planning/planbord/klussen/{jobId}") { Content = JsonContent.Create(body) };
+      message.Headers.TryAddWithoutValidation("If-Match", etag);
+      using var response = await client.SendAsync(message);
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      return (await response.Content.ReadFromJsonAsync<PlanningKlusWindowDto>())!;
+    }
+    var filled = await SaveAsync(full, "\"2\"");
+    var recolored = await SaveAsync(full with
+    {
+      Kleur = "#2f8a5b", Materialen = [new(Assert.Single(filled.Klus.Materialen!).Id, 2, null, "Zand", "m3")]
+    }, "\"3\"");
+    Assert.Equal("#2f8a5b", recolored.Werkopdracht.Kleur);
+    Assert.Equal(["PO-1"], recolored.Werkopdracht.Ordernummers!);
+    var equipment = Assert.Single(recolored.Klus.MaterieelInzetten!);
+    Assert.Equal(equipmentId, equipment.MaterieelId);
+    Assert.Equal(employeeId, equipment.MedewerkerId);
+    Assert.Equal(new TimeOnly(6, 0), Assert.Single(recolored.Klus.Inzetten).EindTijd);
+  }
+
+  [Fact]
+  public async Task Delete_job_requires_if_match_and_preserves_expired_work_slip_history()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var employeeId = Guid.NewGuid();
+    var branchId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Verwijderklusvestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'delete-job@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active)
+      values ('{employeeId}', 'Medewerker', true);
+      """))
+      await seed.ExecuteNonQueryAsync();
+
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Verwijderklusvestiging");
+    var date = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(1);
+    var baseJob = WorkOrder(employeeId).Klussen![0];
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten",
+      WorkOrder(employeeId) with
+      {
+        VestigingId = branchId, Nummer = null, StartDatum = date, EindDatum = date,
+        Klussen = [baseJob with { StartDatum = date, EindDatum = date,
+          Inzetten = [baseJob.Inzetten![0] with { Datum = date }] }]
+      });
+    Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+    var created = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var job = Assert.Single(created.Klussen);
+    var assignment = Assert.Single(job.Inzetten);
+    await using (var seedSlip = source.CreateCommand($"""
+      insert into werkbonnen(inzet_id, nummer, status, uitgereikt_op)
+      values ('{assignment.Id}', 'WB-DELETE-1', 'uitgereikt', now());
+      """))
+      await seedSlip.ExecuteNonQueryAsync();
+
+    var missing = await client.DeleteAsync($"/api/planning/planbord/klussen/{job.Id}");
+    Assert.Equal((HttpStatusCode)428, missing.StatusCode);
+    using var malformed = new HttpRequestMessage(HttpMethod.Delete,
+      $"/api/planning/planbord/klussen/{job.Id}");
+    malformed.Headers.TryAddWithoutValidation("If-Match", "invalid");
+    Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(malformed)).StatusCode);
+    using var stale = new HttpRequestMessage(HttpMethod.Delete,
+      $"/api/planning/planbord/klussen/{job.Id}");
+    stale.Headers.TryAddWithoutValidation("If-Match", "\"999\"");
+    Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(stale)).StatusCode);
+
+    using var deletion = new HttpRequestMessage(HttpMethod.Delete,
+      $"/api/planning/planbord/klussen/{job.Id}");
+    deletion.Headers.TryAddWithoutValidation("If-Match", created.ETag);
+    using var deleted = await client.SendAsync(deletion);
+    Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+    Assert.Equal("\"2\"", deleted.Headers.ETag?.ToString());
+    var result = await deleted.Content.ReadFromJsonAsync<PlanningKlusWindowDeleteResult>();
+    Assert.Equal(1, result!.WerkbonnenVervallen);
+    Assert.True(result.WerkopdrachtLeeg);
+    Assert.Equal(HttpStatusCode.NotFound,
+      (await client.GetAsync($"/api/planning/planbord/klussen/{job.Id}/venster")).StatusCode);
+    var remainingOrder = await client.GetAsync($"/api/planning/werkopdrachten/{created.Id}");
+    Assert.Equal(HttpStatusCode.OK, remainingOrder.StatusCode);
+    var order = await remainingOrder.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>();
+    Assert.Empty(order!.Klussen);
+
+    await using var verify = source.CreateCommand($"""
+      select w.status || ':' || i.actief::text || ':' || w.vervalreden
+      from werkbonnen w join inzet i on i.id = w.inzet_id
+      where i.id = '{assignment.Id}';
+      """);
+    Assert.Equal("vervallen:false:Klus uit planning verwijderd", await verify.ExecuteScalarAsync());
+    await using var verifySkippedDay = source.CreateCommand($"""
+      select exists(
+        select 1 from werkopdracht_vrije_dagen
+        where werkopdracht_id = '{created.Id}' and datum = '{date:yyyy-MM-dd}');
+      """);
+    Assert.Equal(true, await verifySkippedDay.ExecuteScalarAsync());
+  }
+
+  [Fact]
+  public async Task Cancel_work_order_requires_if_match_and_releases_people_equipment_and_materials()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    Guid employeeId = Guid.NewGuid(), colleagueId = Guid.NewGuid(), branchId = Guid.NewGuid(), equipmentId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Annuleervestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'cancel@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active)
+      values ('{employeeId}', 'Medewerker', true), ('{colleagueId}', 'Collega', true);
+      insert into materieel(id, omschrijving) values ('{equipmentId}', 'Kraan');
+      """))
+      await seed.ExecuteNonQueryAsync();
+
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Annuleervestiging");
+    var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
+    var baseJob = WorkOrder(employeeId).Klussen![0];
+    var baseAssignment = baseJob.Inzetten![0] with { Datum = date };
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten",
+      WorkOrder(employeeId) with
+      {
+        VestigingId = branchId, Nummer = null, StartDatum = date, EindDatum = date,
+        Klussen = [baseJob with { StartDatum = date, EindDatum = date,
+          Inzetten = [baseAssignment, baseAssignment with { MedewerkerId = colleagueId }] }]
+      });
+    Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+    var created = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var job = Assert.Single(created.Klussen);
+    var open = job.Inzetten.Single(item => item.MedewerkerId == employeeId);
+    var returned = job.Inzetten.Single(item => item.MedewerkerId == colleagueId);
+    await using (var seedJob = source.CreateCommand($"""
+      insert into werkbonnen(inzet_id, nummer, status) values
+        ('{open.Id}', 'WB-OPEN', 'uitgereikt'), ('{returned.Id}', 'WB-BINNEN', 'verwerkt');
+      insert into klus_materieelinzet(klus_id, datum, materieel_id) values ('{job.Id}', '{date:yyyy-MM-dd}', '{equipmentId}');
+      insert into klus_materialen(klus_id, aantal, omschrijving) values ('{job.Id}', 2, 'Zand');
+      insert into werkopdracht_materialen(werkopdracht_id, aantal, omschrijving) values ('{created.Id}', 3, 'Grind');
+      """))
+      await seedJob.ExecuteNonQueryAsync();
+
+    async Task<HttpResponseMessage> Cancel(string? etag)
+    {
+      using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/planning/werkopdrachten/{created.Id}/annuleren");
+      if (etag is not null) request.Headers.TryAddWithoutValidation("If-Match", etag);
+      return await client.SendAsync(request);
+    }
+    const string stateSql = """
+      select (select count(*) from inzet where actief) || '/' || (select count(*) from klus_materieelinzet) || '/' ||
+        (select count(*) from klus_materialen) || '/' || (select count(*) from werkopdracht_materialen) || ' ' ||
+        (select string_agg(nummer || '=' || status || coalesce('(' || vervalreden || ')', ''), ',' order by nummer) from werkbonnen)
+      """;
+    async Task<object?> State()
+    {
+      await using var command = source.CreateCommand(stateSql);
+      return await command.ExecuteScalarAsync();
+    }
+
+    Assert.Equal((HttpStatusCode)428, (await Cancel(null)).StatusCode);
+    Assert.Equal(HttpStatusCode.PreconditionFailed, (await Cancel("\"999\"")).StatusCode);
+    Assert.Equal("2/1/1/1 WB-BINNEN=verwerkt,WB-OPEN=uitgereikt", await State());
+
+    using var cancelled = await Cancel(created.ETag);
+    Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+    var order = (await cancelled.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    Assert.All(order.Klussen, item => { Assert.Empty(item.Inzetten); Assert.Empty(item.MaterieelInzetten ?? []); });
+    Assert.Equal("0/0/0/0 WB-BINNEN=verwerkt,WB-OPEN=vervallen(Werkopdracht geannuleerd)", await State());
+    var board = await client.GetFromJsonAsync<List<PlanningBoardWorkOrderDto>>(
+      $"/api/planning/planbord?from={date:yyyy-MM-dd}&to={date:yyyy-MM-dd}");
+    Assert.Empty(board!);
+  }
+
+  [Fact]
+  public async Task Skipping_the_weekend_removes_staffed_weekend_jobs_and_enabling_it_restores_them()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var employeeId = Guid.NewGuid();
+    var branchId = Guid.NewGuid();
+    var equipmentId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Weekendvestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'weekend@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active, vestiging_id) values ('{employeeId}', 'Medewerker', true, '{branchId}');
+      insert into materieel(id, omschrijving, standplaats_id) values ('{equipmentId}', 'Minigraver', '{branchId}');
+      """))
+      await seed.ExecuteNonQueryAsync();
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Weekendvestiging");
+
+    // vrijdag t/m de maandag na het tweede weekend, ruim in de toekomst
+    var friday = DateOnly.FromDateTime(DateTime.Today).AddDays(28);
+    while (friday.DayOfWeek != DayOfWeek.Friday) friday = friday.AddDays(1);
+    var saturday = friday.AddDays(1);
+    var end = friday.AddDays(10);
+    DateOnly[] weekend = [saturday, friday.AddDays(2), friday.AddDays(8), friday.AddDays(9)];
+    // zoals het formulier opslaat: zonder klussen, met een specifieke medewerker en een specifiek stuk
+    var form = new PlanningBoardWorkOrderWriteDto(
+      null, 1, "Sleuf graven", friday, end, false, "#2f8a5b", [], VestigingId: branchId, Soort: "regie",
+      WeekendOverslaan: false, KorteWerkomschrijving: "Sleuf graven", Werkadres: "Parkweg 2",
+      StartOpLocatie: new TimeOnly(7, 0), EindOpLocatie: new TimeOnly(16, 0), PauzeMinuten: 30,
+      Behoeften: [new(1, null, null, MedewerkerId: employeeId)],
+      Materieel: [new(1, null, equipmentId, null)]);
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten", form);
+    Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+    var order = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    form = form with { Nummer = order.Nummer };
+
+    async Task PutAsync(bool skipWeekend, params DateOnly[] daysOff)
+    {
+      using var message = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/werkopdrachten/{order.Id}")
+        { Content = JsonContent.Create(form with { WeekendOverslaan = skipWeekend, VrijeDagen = [.. daysOff] }) };
+      message.Headers.TryAddWithoutValidation("If-Match", order.ETag);
+      using var response = await client.SendAsync(message);
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      order = (await response.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    }
+    async Task AssertDaysAsync(params DateOnly[] expectedWeekend)
+    {
+      var expected = Enumerable.Range(0, 11).Select(friday.AddDays)
+        .Where(date => !weekend.Contains(date) || expectedWeekend.Contains(date)).ToList();
+      var board = await client.GetFromJsonAsync<List<PlanningBoardWorkOrderDto>>(
+        $"/api/planning/planbord?from={friday:yyyy-MM-dd}&to={end:yyyy-MM-dd}");
+      Assert.Equal(expected, Assert.Single(board!).Klussen.Select(job => job.Datum!.Value).Order());
+      var timeline = await client.GetFromJsonAsync<TimelineViewModel>(
+        $"/api/planning/planbord/werkopdrachten?van={friday:yyyy-MM-dd}&tot={end:yyyy-MM-dd}&zoom=week");
+      var row = Assert.Single(timeline!.Groepen.SelectMany(group => group.Werkopdrachten));
+      Assert.Equal(expected, row.Dagen.Keys.Order());
+      foreach (var date in expectedWeekend)
+      {
+        Assert.Equal(1, row.Dagen[date].Nodig);
+        Assert.Equal(1, row.Dagen[date].Bezet);
+      }
+      // de teampagina leest de inzet van mensen en materieel
+      await using var scope = app.Services.CreateAsyncScope();
+      var db = scope.ServiceProvider.GetRequiredService<VsvkDbContext>();
+      Assert.Equal(expected, (await db.Inzetten.Where(item => item.Actief).Select(item => item.Datum).ToListAsync()).Order());
+      Assert.Equal(expected, (await db.MaterieelInzetten.Select(item => item.Datum).ToListAsync()).Order());
+    }
+
+    await AssertDaysAsync(weekend);
+    await PutAsync(skipWeekend: true);
+    await AssertDaysAsync();
+    await PutAsync(skipWeekend: false);
+    await AssertDaysAsync(weekend);
+
+    // een losse dag uitzetten haalt de bezette klus van die dag weg, weer aanzetten brengt hem terug
+    var tuesday = friday.AddDays(4);
+    await PutAsync(false, tuesday);
+    Assert.DoesNotContain(order.Klussen, job => job.Datum == tuesday);
+    Assert.Equal(10, order.Klussen.Count);
+    await PutAsync(skipWeekend: false);
+    await AssertDaysAsync(weekend);
+
+    // een weekendklus met een werkbon blijft staan; een vervallen werkbon houdt hem niet tegen
+    var withSlip = order.Klussen.Single(job => job.Datum == saturday).Inzetten.Single().Id;
+    var expired = order.Klussen.Single(job => job.Datum == friday.AddDays(2)).Inzetten.Single().Id;
+    await using (var slips = source.CreateCommand($"""
+      insert into werkbonnen(id, inzet_id, nummer, status) values
+        (gen_random_uuid(), '{withSlip}', 'WB-1', 'uitgereikt'), (gen_random_uuid(), '{expired}', 'WB-2', 'vervallen');
+      """))
+      await slips.ExecuteNonQueryAsync();
+    await PutAsync(skipWeekend: true);
+    await AssertDaysAsync(saturday);
+
+    // ook op een uitgezette losse dag blijft een klus met werkbon staan
+    var tuesdaySlip = order.Klussen.Single(job => job.Datum == tuesday).Inzetten.Single().Id;
+    await using (var slip = source.CreateCommand(
+      $"insert into werkbonnen(id, inzet_id, nummer, status) values (gen_random_uuid(), '{tuesdaySlip}', 'WB-3', 'aangemaakt')"))
+      await slip.ExecuteNonQueryAsync();
+    await PutAsync(true, tuesday);
+    Assert.Contains(order.Klussen, job => job.Datum == tuesday);
+  }
+
+  [Fact]
+  public async Task Moving_a_job_to_the_weekend_turns_off_skipping_so_the_next_save_keeps_it()
+  {
+    await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    await postgres.StartAsync();
+    await using var source = NpgsqlDataSource.Create(postgres.GetConnectionString());
+    await new DatabaseMigrator(source).MigrateAsync();
+    var employeeId = Guid.NewGuid();
+    var branchId = Guid.NewGuid();
+    await using (var seed = source.CreateCommand($"""
+      insert into vestigingen(id, naam, adres, postcode, plaats, telefoon, email, kvk_nummer, btw_nummer, iban, instellingen_algemeen_id)
+      values ('{branchId}', 'Weekendvestiging', 'Straat 1', '0000AA', 'Plaats', '010', 'weekend@example.test', '1', '1', 'NL00', 1);
+      insert into klanten(id, debiteurnummer, bedrijfsnaam) values (1, 'D1', 'Klant');
+      insert into user_information(keycloak_sub, display_name, is_active) values ('{employeeId}', 'Medewerker', true);
+      """))
+      await seed.ExecuteNonQueryAsync();
+    await using var app = await StartAsync(postgres.GetConnectionString());
+    using var client = Client(app);
+    client.DefaultRequestHeaders.Add("X-Test-Role", VsvkRoles.Planning);
+    client.DefaultRequestHeaders.Add("X-Test-Branch", "Weekendvestiging");
+    var friday = DateOnly.FromDateTime(DateTime.Today).AddDays(28);
+    while (friday.DayOfWeek != DayOfWeek.Friday) friday = friday.AddDays(1);
+    var saturday = friday.AddDays(1);
+    var form = new PlanningBoardWorkOrderWriteDto(
+      null, 1, "Sleuf graven", friday, friday.AddDays(3), false, "#2f8a5b", [], VestigingId: branchId, Soort: "regie",
+      WeekendOverslaan: true, VrijeDagen: [saturday], KorteWerkomschrijving: "Sleuf graven", Werkadres: "Parkweg 2",
+      StartOpLocatie: new TimeOnly(7, 0), EindOpLocatie: new TimeOnly(16, 0),
+      Behoeften: [new(1, null, null, MedewerkerId: employeeId)]);
+    using var createdResponse = await client.PostAsJsonAsync("/api/planning/werkopdrachten", form);
+    var created = (await createdResponse.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    var job = created.Klussen.Single(item => item.Datum == friday);
+    var write = new PlanningKlusWindowWriteDto(saturday, new TimeOnly(7, 0), new TimeOnly(16, 0),
+      0, 0, 30, 1, "Sleuf graven", "Sleuf graven", null, "Parkweg 2", null, null,
+      null, null, null, null, created.Kleur,
+      [new(job.Inzetten.Single().Id, employeeId, null, new TimeOnly(7, 0), new TimeOnly(16, 0))],
+      [], [], [], [], null);
+    using var move = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/planbord/klussen/{job.Id}")
+      { Content = JsonContent.Create(write) };
+    move.Headers.TryAddWithoutValidation("If-Match", created.ETag);
+    using var moved = await client.SendAsync(move);
+    Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+
+    var order = (await client.GetFromJsonAsync<PlanningBoardWorkOrderDto>($"/api/planning/werkopdrachten/{created.Id}"))!;
+    Assert.False(order.WeekendOverslaan);
+    Assert.Equal([saturday.AddDays(1)], order.VrijeDagen!); // de zondag blijft vrij
+
+    using var save = new HttpRequestMessage(HttpMethod.Put, $"/api/planning/werkopdrachten/{created.Id}")
+      { Content = JsonContent.Create(form with { Nummer = created.Nummer, WeekendOverslaan = order.WeekendOverslaan, VrijeDagen = order.VrijeDagen }) };
+    save.Headers.TryAddWithoutValidation("If-Match", order.ETag);
+    using var saved = await client.SendAsync(save);
+    var after = (await saved.Content.ReadFromJsonAsync<PlanningBoardWorkOrderDto>())!;
+    Assert.Contains(after.Klussen, item => item.Datum == saturday && item.Inzetten.Count == 1);
+    Assert.DoesNotContain(after.Klussen, item => item.Datum == saturday.AddDays(1));
+  }
+
   private static PlanningBoardWorkOrderWriteDto WorkOrder(Guid employeeId) =>
     new("WO-26-0422", 1, "Sleuf graven", new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 16),
       false, "#2f8a5b",
@@ -412,8 +945,12 @@ public sealed class PlanningBoardTests
     var builder = WebApplication.CreateSlimBuilder();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddDbContext<VsvkDbContext>(options => options.UseNpgsql(connectionString));
+    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+    builder.Services.AddSingleton<PlanningInstellingenRepository>();
+    builder.Services.AddScoped<TeamRepository>();
     builder.Services.AddScoped<PlanningRepository>();
     builder.Services.AddScoped<PlanningBoardRepository>();
+    builder.Services.AddScoped<PlanningKlusWindowRepository>();
     builder.Services.AddScoped<PlanningWorkOrderNumberAllocator>();
     builder.Services.AddScoped<PlanningTimelineService>();
     builder.Services.AddScoped<IPlanningCustomerService, PlanningCustomerService>();

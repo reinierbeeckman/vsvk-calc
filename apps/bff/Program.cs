@@ -20,6 +20,12 @@ builder.Services
   .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 
 builder.Services.AddScoped<TokenRefreshCookieEvents>();
+// Sessies aan de serverkant: het cookie bevat alleen een sessiesleutel (anders wordt de header te groot).
+var sessionsPath = builder.Configuration["Sessions:Path"] ?? Path.Combine(keysPath, "sessions");
+builder.Services.AddSingleton<FileTicketStore>(services => new FileTicketStore(sessionsPath,
+  services.GetRequiredService<IDataProtectionProvider>(), services.GetRequiredService<ILogger<FileTicketStore>>()));
+builder.Services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
+  .Configure<FileTicketStore>((options, store) => options.SessionStore = store);
 builder.Services.AddSingleton<AccessTokenForwardingTransformer>();
 
 builder.Services
@@ -178,8 +184,22 @@ app.Use(async (ctx, next) =>
 
 app.UseAuthorization();
 
+// De applicatie start standaard in Planning; Calculatie & offerte blijft bereikbaar via /index.html (app-wissel in de header).
+app.Use(async (ctx, next) =>
+{
+  if (ctx.Request.Path == "/" && (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method)))
+  {
+    ctx.Response.Redirect("/planning/" + ctx.Request.QueryString);
+    return;
+  }
+  await next();
+});
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// Altijd opnieuw valideren (ETag): na een deploy krijgt iedereen direct de nieuwe JS en CSS.
+app.UseStaticFiles(new StaticFileOptions
+{
+  OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.MapGet("/bff/login", (HttpContext ctx, string? returnUrl) =>
 {

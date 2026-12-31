@@ -25,7 +25,7 @@ public sealed class PlanningTariffDetailPostgresTests
       await using var setup = new NpgsqlConnection(scoped);
       await setup.OpenAsync();
       await using (var command = new NpgsqlCommand("""
-        create table functies(id integer primary key, naam varchar(255) not null check (naam <> 'Terugrollen'), aan boolean not null, toelichting text);
+        create table functies(id integer primary key, naam varchar(255) not null check (naam <> 'Terugrollen'), aan boolean not null, toelichting text, code varchar(20) unique);
         create table standaard_tarieven(id integer primary key, functie_id integer not null references functies(id), prijs numeric(10,2) not null, eenheid varchar(50) not null, geldig_vanaf date not null, version bigint not null default 1);
         insert into functies values (1, 'Grondwerker', true, null);
         insert into standaard_tarieven values (1, 1, 50, 'uur', '2025-01-01', 1), (2, 1, 60, 'uur', '2025-01-01', 1);

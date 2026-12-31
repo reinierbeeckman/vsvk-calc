@@ -32,7 +32,7 @@ public static class ArtikelEndpoints
       ClaimsPrincipal user, ArtikelRepository repository, CancellationToken cancellationToken) =>
         TypedResults.Ok(await repository.ListAsync(user, cancellationToken)))
       .WithName("GetArticles")
-      .WithSummary("Haalt artikelen uit PostgreSQL op; directie ziet ook inactieve artikelen")
+      .WithSummary("Haalt artikelen uit PostgreSQL op; wie mag wijzigen ziet ook inactieve artikelen")
       .Produces<List<ArtikelDto>>(StatusCodes.Status200OK)
       .RequireAuthorization(VsvkRoles.Default);
 
@@ -47,7 +47,7 @@ public static class ArtikelEndpoints
     app.MapGet("/api/articles/{id:guid}", async Task<Results<Ok<ArtikelDto>, NotFound>> (
       Guid id, HttpContext context, ClaimsPrincipal user, ArtikelRepository repository, CancellationToken cancellationToken) =>
       {
-        var artikel = await repository.GetByIdAsync(id, user.IsInRole(VsvkRoles.Directie), cancellationToken);
+        var artikel = await repository.GetByIdAsync(id, VsvkRoles.CanManageArticles(user), cancellationToken);
         if (artikel is null)
         {
           return TypedResults.NotFound();
@@ -92,7 +92,7 @@ public static class ArtikelEndpoints
       .Produces<ArtikelDto>(StatusCodes.Status201Created)
       .Produces<string>(StatusCodes.Status400BadRequest)
       .Produces<string>(StatusCodes.Status409Conflict)
-      .RequireAuthorization("directie");
+      .RequireAuthorization("artikelen-muteer");
 
     app.MapPut("/api/articles/{id:guid}", async Task<IResult> (HttpContext context, Guid id, ArtikelRequest request, ArtikelRepository repository, CancellationToken cancellationToken) =>
       {
@@ -143,7 +143,7 @@ public static class ArtikelEndpoints
       .Produces<string>(StatusCodes.Status409Conflict)
       .Produces(StatusCodes.Status412PreconditionFailed)
       .Produces(StatusCodes.Status428PreconditionRequired)
-      .RequireAuthorization("directie");
+      .RequireAuthorization("artikelen-muteer");
 
     app.MapDelete("/api/articles/{id:guid}", async Task<IResult> (HttpContext context, Guid id, ArtikelRepository repository, CancellationToken cancellationToken) =>
       {
@@ -175,7 +175,7 @@ public static class ArtikelEndpoints
       .Produces(StatusCodes.Status400BadRequest)
       .Produces(StatusCodes.Status412PreconditionFailed)
       .Produces(StatusCodes.Status428PreconditionRequired)
-      .RequireAuthorization("directie");
+      .RequireAuthorization("artikelen-muteer");
 
     return app;
   }

@@ -1,0 +1,209 @@
+name: Build acceptatie (feature/planning-schermen-klant)
+
+# Bouwt bij elke push naar de feature-branch automatisch de images voor acceptatie.
+# Handmatig starten (Run workflow) kan pas als deze workflow ook op de standaardbranch staat;
+# tot die tijd start een push naar deze branch de build en, met ACC_DEPLOY=true, de deploy.
+on:
+  push:
+    branches:
+      - feature/planning-schermen-klant
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  API_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-calc-api
+  BFF_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-calc-bff
+  KEYCLOAK_IMAGE: ghcr.io/${{ github.repository_owner }}/vsvk-keycloak
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Een nieuwe push mag een lopende build afbreken (niet de deploy, zie hieronder).
+    concurrency:
+      group: acc-build-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api-dotnet/Dockerfile
+          push: true
+          tags: |
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.API_IMAGE }}:acc
+          cache-from: type=gha,scope=acc-api
+          cache-to: type=gha,mode=max,scope=acc-api
+
+      - name: Build & push BFF image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/bff/Dockerfile
+          push: true
+          tags: |
+            ${{ env.BFF_IMAGE }}:${{ github.sha }}
+            ${{ env.BFF_IMAGE }}:acc
+          cache-from: type=gha,scope=acc-bff
+          cache-to: type=gha,mode=max,scope=acc-bff
+
+      - name: Build & push Keycloak theme image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/keycloak
+          file: deploy/keycloak/Dockerfile
+          push: true
+          tags: |
+            ${{ env.KEYCLOAK_IMAGE }}:${{ github.sha }}
+            ${{ env.KEYCLOAK_IMAGE }}:acc
+          cache-from: type=gha,scope=acc-keycloak
+          cache-to: type=gha,mode=max,scope=acc-keycloak
+
+  # Meldt meteen bij een push op acceptatie dat er een nieuwe versie komt (statusbalk in de header).
+  aankondigen:
+    if: ${{ vars.ACC_DEPLOY == 'true' }}
+    runs-on: [self-hosted, acc]
+    steps:
+      - name: Status bouwen
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
+        run: |
+          set -eu
+          cd "$DEPLOY_DIR"
+          status() {
+            # Stand voor de statusbalk in de header; een fout hier mag de uitrol nooit tegenhouden.
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml exec -T postgres \
+              sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 <<SQL || true
+          insert into deploy_status (id, fase, sha, bijgewerkt) values (1, '$1', '$SHA', now())
+          on conflict (id) do update set fase = excluded.fase, sha = excluded.sha, bijgewerkt = now();
+          SQL
+          }
+          status bouwen
+
+  # Build of deploy mislukt: rode statusbalk (de vorige versie draait dan nog, of de deploy stopte halverwege).
+  mislukt:
+    if: ${{ failure() && vars.ACC_DEPLOY == 'true' }}
+    needs: [build, deploy]
+    runs-on: [self-hosted, acc]
+    steps:
+      - name: Status mislukt
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
+        run: |
+          set -eu
+          cd "$DEPLOY_DIR"
+          status() {
+            # Stand voor de statusbalk in de header; een fout hier mag de uitrol nooit tegenhouden.
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml exec -T postgres \
+              sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 <<SQL || true
+          insert into deploy_status (id, fase, sha, bijgewerkt) values (1, '$1', '$SHA', now())
+          on conflict (id) do update set fase = excluded.fase, sha = excluded.sha, bijgewerkt = now();
+          SQL
+          }
+          status mislukt
+
+  # Automatisch uitrollen kan alleen vanaf een runner die de acceptatieserver bereikt (VPN).
+  # Registreer die eenmalig als self-hosted runner met label "acc" en zet de repository-variabele
+  # ACC_DEPLOY op "true". Zonder die variabele wordt deze job overgeslagen.
+  deploy:
+    if: ${{ vars.ACC_DEPLOY == 'true' }}
+    needs: build
+    runs-on: [self-hosted, acc]
+    environment: acc
+    # Nooit een lopende deploy afbreken (dat kan midden in een migratie zijn); een nieuwere wacht erop.
+    concurrency:
+      group: acc-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Acceptatie bijwerken
+        env:
+          SHA: ${{ github.sha }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          DEPLOY_DIR: ${{ vars.ACC_DEPLOY_DIR || '/home/vsvktools/vsvk-planning' }}
+        run: |
+          set -eu
+          cd "$DEPLOY_DIR"
+
+          compose() {
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml "$@"
+          }
+          status() {
+            # Stand voor de statusbalk in de header; een fout hier mag de uitrol nooit tegenhouden.
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.staging.yml exec -T postgres \
+              sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 <<SQL || true
+          insert into deploy_status (id, fase, sha, bijgewerkt) values (1, '$1', '$SHA', now())
+          on conflict (id) do update set fase = excluded.fase, sha = excluded.sha, bijgewerkt = now();
+          SQL
+          }
+
+          if [ ! -w .env ] || [ "$(grep -c '^IMAGE_TAG=' .env || true)" -ne 1 ]; then
+            echo "De .env moet schrijfbaar zijn en precies één IMAGE_TAG-regel bevatten." >&2
+            exit 1
+          fi
+
+          unset GITHUB_REPOSITORY_OWNER
+          export IMAGE_TAG="$SHA"
+
+          owner=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          images=$(compose --profile migrate config --images)
+          for image in vsvk-calc-api vsvk-calc-bff vsvk-keycloak; do
+            if ! printf '%s\n' "$images" | grep -Fxq "ghcr.io/$owner/$image:$SHA"; then
+              echo "De Compose-configuratie gebruikt niet de verwachte image voor $image." >&2
+              exit 1
+            fi
+          done
+
+          echo "Release: $SHA"
+          compose --profile migrate pull api bff keycloak migrate
+
+          # Back-up van beide databases vóór de migratie; de laatste 10 per database blijven bewaard.
+          mkdir -p backups && chmod 700 backups
+          stamp=$(date +%Y%m%d-%H%M%S)
+          for db in postgres keycloak-db; do
+            out="backups/$db-$stamp-${SHA:0:12}.dump"
+            compose exec -T "$db" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$out.tmp"
+            test -s "$out.tmp" || { echo "Back-up van $db is leeg." >&2; exit 1; }
+            mv "$out.tmp" "$out"
+            ls -1t backups/"$db"-*.dump | tail -n +11 | xargs -r rm -f
+          done
+          ls -lh backups | tail -n 4
+
+          status uitrollen
+          compose stop bff api
+          compose --profile migrate run --rm --no-deps migrate
+
+          sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$SHA/" .env
+          unset IMAGE_TAG
+
+          compose up -d --no-build
+          compose ps
+          status klaar
+
+          # Opruimen: per image de 3 nieuwste releases bewaren (de draaiende hoort daarbij); alleen eigen images.
+          for image in vsvk-calc-api vsvk-calc-bff vsvk-keycloak; do
+            docker image ls "ghcr.io/$owner/$image" --format '{{.Tag}}' \
+              | grep -E '^[0-9a-f]{40}$' | grep -vx "$SHA" | tail -n +3 \
+              | while read -r tag; do docker image rm "ghcr.io/$owner/$image:$tag" >/dev/null 2>&1 || true; done
+          done
+          docker image prune -f >/dev/null
+          df -h . | tail -1

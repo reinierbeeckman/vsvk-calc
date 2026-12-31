@@ -299,6 +299,8 @@ where id = 1
     await MigrateSuppliersAsync(cancellationToken);
     await MigratePlanningRatesAsync(cancellationToken);
     await MigratePlanningBoardAsync(cancellationToken);
+    await MigrateTeamAsync(cancellationToken);
+    await MigratePlanningRechtenAsync(cancellationToken);
   }
 
   private async Task MigrateCustomersAsync(CancellationToken cancellationToken)
@@ -385,6 +387,31 @@ where id = 1
     var migration = await reader.ReadToEndAsync(cancellationToken);
     await using var command = _dataSource.CreateCommand(migration);
     await command.ExecuteNonQueryAsync(cancellationToken);
+  }
+
+  public async Task MigrateTeamAsync(CancellationToken cancellationToken = default)
+  {
+    var resourceName = Assembly.GetExecutingAssembly().GetManifestResourceNames()
+      .Single(name => name.EndsWith("Db.TeamMigration.sql", StringComparison.Ordinal));
+    await using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName)
+      ?? throw new InvalidOperationException("Team-migratie ontbreekt.");
+    using var reader = new StreamReader(stream);
+    var migration = await reader.ReadToEndAsync(cancellationToken);
+    await using var command = _dataSource.CreateCommand(migration);
+    await command.ExecuteNonQueryAsync(cancellationToken);
+  }
+
+  public async Task MigratePlanningRechtenAsync(CancellationToken cancellationToken = default)
+  {
+    var resourceName = Assembly.GetExecutingAssembly().GetManifestResourceNames()
+      .Single(name => name.EndsWith("Db.PlanningRechtenMigration.sql", StringComparison.Ordinal));
+    await using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName)
+      ?? throw new InvalidOperationException("Migratie voor rollen, rechten en instellingen ontbreekt.");
+    using var reader = new StreamReader(stream);
+    var migration = await reader.ReadToEndAsync(cancellationToken);
+    await using (var command = _dataSource.CreateCommand(migration))
+      await command.ExecuteNonQueryAsync(cancellationToken);
+    await new PlanningRechtenRepository(_dataSource).SeedAsync(cancellationToken);
   }
 
   public async Task MigratePlanningRatesAsync(CancellationToken cancellationToken = default)

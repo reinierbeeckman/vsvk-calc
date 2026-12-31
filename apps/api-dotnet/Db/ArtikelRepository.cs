@@ -41,7 +41,7 @@ public sealed class ArtikelRepository(VsvkDbContext context)
   public Task<List<ArtikelDto>> ListAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
   {
     var query = context.Artikelen.AsNoTracking();
-    if (!user.IsInRole(VsvkRoles.Directie))
+    if (!VsvkRoles.CanManageArticles(user))
     {
       query = query.Where(artikel => artikel.Actief);
     }
