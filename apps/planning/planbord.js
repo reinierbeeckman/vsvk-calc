@@ -533,6 +533,7 @@
       bestellerId: Number(order.bestellerId) || null, bestellerNaam: order.bestellerNaam || null,
       bestellerTelefoon: order.bestellerTelefoon || null, bestellerEmail: order.bestellerEmail || null,
       optieReden: order.optieReden || null, weekendOverslaan: order.weekendOverslaan !== false,
+      achteraf: !!order.achteraf, // spoed achteraf blijft te wijzigen, ook al ligt de dag in het verleden
       vrijeDagen: order.vrijeDagen || [], werkvoorraad: !!order.werkvoorraad,
       geschatteUren: order.geschatteUren ? Number(order.geschatteUren) : null,
       uiterlijkKlaar: order.uiterlijkKlaar || null, prioriteit: order.prioriteit || 'normaal',
