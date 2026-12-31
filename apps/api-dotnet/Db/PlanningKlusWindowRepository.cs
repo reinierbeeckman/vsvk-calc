@@ -33,11 +33,11 @@ public sealed class PlanningKlusWindowRepository(
       ? need.MaterieelCategorieId == item.CategorieId
       : !need.MaterieelGroepId.HasValue || need.MaterieelGroepId == item.GroepId);
 
-  private sealed record AbsenceRow(
+  internal sealed record AbsenceRow(
     Guid Id, string Soort, Guid? MedewerkerId, Guid? MaterieelId, string Type,
     DateOnly Van, DateOnly Tot, bool HeleDag, decimal? StartUur, decimal? EindUur);
 
-  private sealed record AssignmentInterval(
+  internal sealed record AssignmentInterval(
     string Soort, Guid ResourceId, DateOnly Datum, decimal Start, decimal Duur,
     string Klant, Guid KlusId, bool ZonderTijd = false, Guid? BedienerId = null);
 
@@ -234,7 +234,7 @@ public sealed class PlanningKlusWindowRepository(
         Id = Guid.NewGuid(), WerkopdrachtId = order.Id, Nummer = number.Trim(), Sorteervolgorde = index
       });
 
-    var verplaatst = job.Datum != request.Datum;
+    var oudeDatum = job.Datum ?? job.StartDatum;
     job.Datum = request.Datum;
     job.StartDatum = request.Datum;
     job.EindDatum = request.Datum;
@@ -244,26 +244,7 @@ public sealed class PlanningKlusWindowRepository(
     job.ReisTerug = TimeSpan.FromMinutes(request.ReisTerugMinuten);
     job.PauzeMinuten = request.PauzeMinuten;
     job.Omschrijving = request.KorteWerkomschrijving?.Trim() ?? job.Omschrijving;
-    if (request.Datum < order.StartDatum) order.StartDatum = request.Datum;
-    if (request.Datum > order.EindDatum) order.EindDatum = request.Datum;
-    // Op de nieuwe dag wordt nu gewerkt: dan is het geen vrije dag meer, anders vervalt de klus bij de volgende keer opslaan.
-    if (verplaatst)
-      await context.WerkopdrachtVrijeDagen.Where(item => item.WerkopdrachtId == order.Id && item.Datum == request.Datum)
-        .ExecuteDeleteAsync(cancellationToken);
-    // Bewust naar een weekenddag verplaatst: weekend overslaan gaat uit en de overige weekenddagen zonder klus worden vrije
-    // dagen (zoals "Morgen ook" op het planbord), anders vervalt deze klus bij de volgende keer opslaan van de werkopdracht.
-    if (verplaatst && order.WeekendOverslaan && request.Datum.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-    {
-      order.WeekendOverslaan = false;
-      var bezet = (await context.Klussen.AsNoTracking()
-          .Where(item => item.WerkopdrachtId == order.Id && item.Id != job.Id && !item.Verwijderd && item.Datum != null)
-          .Select(item => item.Datum!.Value).ToListAsync(cancellationToken)).ToHashSet();
-      bezet.UnionWith(await context.WerkopdrachtVrijeDagen.AsNoTracking()
-        .Where(item => item.WerkopdrachtId == order.Id).Select(item => item.Datum).ToListAsync(cancellationToken));
-      for (var date = order.StartDatum; date <= order.EindDatum; date = date.AddDays(1))
-        if (date != request.Datum && date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday && !bezet.Contains(date))
-          context.WerkopdrachtVrijeDagen.Add(new WerkopdrachtVrijeDag { WerkopdrachtId = order.Id, Datum = date });
-    }
+    await KlusVerplaatsing.WerkBijAsync(context, order, job.Id, oudeDatum, request.Datum, cancellationToken);
 
     var retainedAssignmentIds = request.Medewerkers.Where(item => item.Id.HasValue)
       .Select(item => item.Id!.Value).ToHashSet();
@@ -423,6 +404,37 @@ public sealed class PlanningKlusWindowRepository(
     context.ChangeTracker.Clear();
     return new(PlanningBoardSaveStatus.Saved,
       await GetAsync(jobId, true, cancellationToken));
+  }
+
+  /// <summary>
+  /// Verplaatst een klus met ploeg, materieel en werkbonnen naar een andere dag. Wie of wat daar afwezig of bezet is, komt
+  /// los. Met <paramref name="proef"/> verandert er niets en komt alleen terug wat er zou loskomen.
+  /// </summary>
+  public async Task<PlanningKlusMoveResult> MoveAsync(
+    Guid jobId, long expectedVersion, DateOnly datum, bool proef, CancellationToken cancellationToken)
+  {
+    var workOrderId = await context.Klussen.AsNoTracking().Where(item => item.Id == jobId && !item.Verwijderd)
+      .Select(item => (Guid?)item.WerkopdrachtId).SingleOrDefaultAsync(cancellationToken);
+    if (workOrderId is null) return new(PlanningBoardSaveStatus.NotFound, null, datum, [], 0);
+
+    await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+    var order = await context.Werkopdrachten.SingleAsync(item => item.Id == workOrderId, cancellationToken);
+    if (order.Version != expectedVersion) return new(PlanningBoardSaveStatus.Conflict, null, datum, [], 0);
+    var stand = (await board.GetAsync(order.Id, cancellationToken))!;
+    var job = stand.Klussen.Single(item => item.Id == jobId);
+    var nietMee = await KlusVerplaatsing.NietMeeAsync(context, board, stand, job, datum, [], cancellationToken);
+    if (proef) return new(PlanningBoardSaveStatus.Saved, expectedVersion, datum, nietMee, 0);
+
+    var updated = await context.Werkopdrachten.Where(item => item.Id == workOrderId && item.Version == expectedVersion)
+      .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Version, item => item.Version + 1), cancellationToken);
+    if (updated == 0) return new(PlanningBoardSaveStatus.Conflict, null, datum, [], 0);
+    await context.Entry(order).ReloadAsync(cancellationToken);
+    await KlusVerplaatsing.WerkBijAsync(context, order, jobId, job.Datum ?? job.StartDatum, datum, cancellationToken);
+    var vervallen = await KlusVerplaatsing.VerplaatsAsync(context, jobId, datum, nietMee, cancellationToken);
+    await context.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    context.ChangeTracker.Clear();
+    return new(PlanningBoardSaveStatus.Saved, expectedVersion + 1, datum, nietMee, vervallen);
   }
 
   public async Task<PlanningKlusWindowDeleteResult> DeleteAsync(
@@ -906,7 +918,7 @@ public sealed class PlanningKlusWindowRepository(
     }
   }
 
-  private static (Guid Id, string Type)? FindAbsence(
+  internal static (Guid Id, string Type)? FindAbsence(
     List<AbsenceRow> absences, string kind, Guid resourceId, AssignmentInterval interval)
   {
     foreach (var absence in absences)
@@ -920,7 +932,7 @@ public sealed class PlanningKlusWindowRepository(
     return null;
   }
 
-  private static List<AssignmentInterval> Intervals(PlanningBoardWorkOrderDto order)
+  internal static List<AssignmentInterval> Intervals(PlanningBoardWorkOrderDto order)
   {
     var result = new List<AssignmentInterval>();
     foreach (var job in order.Klussen)
@@ -942,7 +954,7 @@ public sealed class PlanningKlusWindowRepository(
     return result;
   }
 
-  private static AssignmentInterval JobInterval(
+  internal static AssignmentInterval JobInterval(
     PlanningBoardJobDto job, PlanningBoardWorkOrderDto order, DateOnly date,
     TimeOnly? ownStart, TimeOnly? ownEnd, int? travelOutMinutes = null, int? travelBackMinutes = null)
   {
@@ -966,7 +978,7 @@ public sealed class PlanningKlusWindowRepository(
       (decimal)(endHours - startHours) + travelOut + travelBack, order.Klant, job.Id, job.ZonderTijd);
   }
 
-  private static bool Overlaps(AssignmentInterval first, AssignmentInterval second)
+  internal static bool Overlaps(AssignmentInterval first, AssignmentInterval second)
   {
     // Klus zonder vaste tijd: geen tijdconflict. Materieel botst alleen als het die dag bij iemand anders staat.
     if (first.ZonderTijd || second.ZonderTijd)
@@ -977,7 +989,7 @@ public sealed class PlanningKlusWindowRepository(
     return firstStart < secondStart + second.Duur && secondStart < firstStart + first.Duur;
   }
 
-  private static string GetStatus(AssignmentInterval interval)
+  internal static string GetStatus(AssignmentInterval interval)
   {
     var zone = TimeZoneInfo.FindSystemTimeZoneById(
       OperatingSystem.IsWindows() ? "W. Europe Standard Time" : "Europe/Amsterdam");

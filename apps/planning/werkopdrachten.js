@@ -549,8 +549,7 @@
     ${verhuurFout ? '<p class="foutmelding" role="alert">Geen mensen nodig: vink bij 4 · Wie &amp; wat nodig bij elk materieel <b>losse verhuur</b> aan. Eerder kun je niet opslaan.</p>' : ''}
     ${ontbreekt.length ? `<p class="wnog">Nog invullen: ${ontbreekt.map(esc).join(', ')}</p>` : '<p class="wklaar">✓ Alles ingevuld</p>'}
     ${ui.bericht ? `<p class="foutmelding" role="alert">${esc(ui.bericht)}${ui.conflict ? ' <button class="btn sm" data-act="nieuwste">Nieuwste versie ophalen</button>' : ''}</p>` : ''}
-    <div class="wfoot2">${tab === 'opslaan' ? '<button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>' : ''}${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''}>Werkopdracht annuleren</button>` : ''}<span class="wspacer"></span>
-    ${ctx.canEdit && !w._isNew && !w.voorraad ? `<button class="btn" data-act="wterug" ${ui.busy ? 'disabled' : ''} title="Niet af? De opdracht gaat terug naar de werkvoorraad">↩ Terug naar werkvoorraad</button>` : ''}
+    <div class="wfoot2">${tab === 'opslaan' ? '<button type="button" class="btn wvorige" data-wtab="nodig">← Vorige</button>' : ''}${ctx.canEdit && !w._isNew ? `<button class="btn sm danger" data-act="werkdel" ${ui.busy ? 'disabled' : ''} title="Verplaatsen, een dag laten vervallen, terug naar de voorraad of annuleren">Gaat niet door…</button>` : ''}<span class="wspacer"></span>
     <button class="btn ghost" data-act="werkcancel">${ctx.canEdit ? 'Annuleren' : 'Sluiten'}</button>${ctx.canEdit ? `<button class="btn ${tab === 'opslaan' || !w._isNew ? 'primary' : ''}" data-act="werksave" ${ui.busy ? 'disabled' : ''}>${w.voorraad ? 'Opslaan in werkvoorraad' : 'Opslaan'}</button>` : ''}${navKnoppen.join('')}</div>
    </div>`;
     return `<div class="pagehead"><span class="wonr">${w._isNew ? 'Het WO-nummer volgt bij opslaan' : esc(w.nummer || '')}</span><h1>${w._isNew ? 'Nieuwe werkopdracht' : 'Werkopdracht ' + esc(w.nummer || '') + (ctx.canEdit ? ' bewerken' : ' bekijken')}</h1></div>
@@ -733,7 +732,7 @@
     try {
       const refs = await laadReferenties();
       const d = await ctx.request('/api/planning/werkopdrachten/' + id);
-      ui.edit = uitApi(d, refs); ui.wtab = 'klant'; ui.wklaar = new Set(['klant', 'wanneer', 'werk', 'nodig']); ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = [];
+      ui.edit = uitApi(d, refs); ui.edit._start = JSON.stringify(naarApi(ui.edit, refs)); ui.wtab = 'klant'; ui.wklaar = new Set(['klant', 'wanneer', 'werk', 'nodig']); ui.bericht = ''; ui.conflict = false; ui.cap = null; ui.eerder = [];
       window.scrollTo(0, 0); render();
     } catch (error) { toast('Werkopdracht laden mislukt: ' + error.message, true); }
   }
@@ -871,12 +870,26 @@
     return false;
   }
 
-  /* overgeslagen weekend of uitgezette dag, maar een klus met werkbon blijft op de server staan: dat meteen melden */
-  function vrijMetBon(order) {
+  /* wat er bij opslaan met al geplande dagen gebeurde: ploeg mee naar de nieuwe dag, vrijgekomen, of blijven staan om een werkbon */
+  function planGevolg(voor, order, van, tot) {
     if (!order || order.werkvoorraad) return '';
-    const vrij = d => (order.weekendOverslaan !== false && isWeekend(d)) || (order.vrijeDagen || []).includes(d);
-    const dagen = [...new Set((order.klussen || []).filter(k => k.datum && k.datum >= vandaag() && vrij(k.datum)).map(k => k.datum))].sort();
-    return dagen.length ? ' Let op: ' + dagen.map(datumKort).join(', ') + (dagen.length === 1 ? ' blijft' : ' blijven') + ' gepland, want daar is al een werkbon voor.' : '';
+    const dag = k => k.datum || k.startDatum, buiten = d => d < van || d > tot;
+    const wie = k => (k.inzetten || []).filter(i => i.medewerkerId || i.inhuurmedewerkerId).map(i => ({ id: i.medewerkerId || i.inhuurmedewerkerId, naam: i.medewerker || i.inhuurmedewerker || 'Medewerker' }));
+    const regels = [], blijft = new Set();
+    for (const k of (voor && voor.klussen || []).filter(k => dag(k) >= vandaag() && wie(k).length)) {
+      const na = (order.klussen || []).find(x => x.id === k.id);
+      if (na && dag(na) === dag(k)) continue;
+      const over = new Set(na ? wie(na).map(x => x.id) : []), los = wie(k).filter(x => !over.has(x.id)).map(x => x.naam);
+      if (na) regels.push('De ploeg van ' + datumKort(dag(k)) + ' staat nu op ' + datumKort(dag(na)) + '.' + (los.length ? ' Niet mee, die dag bezet of afwezig: ' + los.join(', ') + '.' : ''));
+      else regels.push(datumKort(dag(k)) + ' is vervallen, vrij: ' + los.join(', ') + '.');
+    }
+    for (const k of order.klussen || []) {
+      const d = dag(k); if (!k.datum || d < vandaag()) continue;
+      if (buiten(d) || (order.weekendOverslaan !== false && isWeekend(d)) || (order.vrijeDagen || []).includes(d)) blijft.add(d);
+    }
+    const dagen = [...blijft].sort();
+    if (dagen.length) regels.push('Let op: ' + dagen.map(datumKort).join(', ') + (dagen.length === 1 ? ' blijft' : ' blijven') + ' gepland, want daar is al een werkbon voor of de ploeg is al vertrokken. Gaat dat niet door? Gebruik dan de knop Gaat niet door… op het planbord.');
+    return regels.length ? ' ' + regels.join(' ') : '';
   }
   async function opslaan() {
     const w = ui.edit; if (!w || ui.busy) return;
@@ -905,7 +918,7 @@
       const headers = { 'Content-Type': 'application/json' };
       if (!w._isNew) headers['If-Match'] = w.eTag;
       const opgeslagen = await ctx.request('/api/planning/werkopdrachten' + (w._isNew ? '' : '/' + w.id), { method: w._isNew ? 'POST' : 'PUT', headers, body: JSON.stringify(naarApi(w, refs)) });
-      toast((opgeslagen?.nummer || w.nummer || 'Werkopdracht') + (w._isNew ? ' aangemaakt' : ' opgeslagen') + (w.voorraad ? ' in de werkvoorraad' : '') + '.' + vrijMetBon(opgeslagen));
+      toast((opgeslagen?.nummer || w.nummer || 'Werkopdracht') + (w._isNew ? ' aangemaakt' : ' opgeslagen') + (w.voorraad ? ' in de werkvoorraad' : '') + '.' + planGevolg(w._basis, opgeslagen, w.van, w.tot || w.van));
       ui.busy = false; ui.edit = null; render();
       if (w.voorraad) laadLijst(); else if (ctx.navigate) ctx.navigate('Planbord', { date: w.van }); else laadLijst();
     } catch (error) {
@@ -925,42 +938,11 @@
     } catch (error) { ui.bericht = 'Ophalen mislukt: ' + error.message; render(); }
   }
 
-  /* Annuleren kan niet per ongeluk: een venster vraagt het expliciet. "Nee" heeft de focus; Escape is ook nee. */
-  function vraagAnnuleren() {
-    const w = ui.edit; if (!w || ui.busy) return;
-    const venster = document.createElement('dialog');
-    venster.className = 'wo-annuleer';
-    venster.setAttribute('aria-labelledby', 'wo_annuleer_kop');
-    venster.setAttribute('aria-describedby', 'wo_annuleer_tekst');
-    venster.innerHTML = `<h2 id="wo_annuleer_kop">Werkopdracht ${esc(w.nummer || '')} annuleren?</h2>
-      <div id="wo_annuleer_tekst"><p>Weet je zeker dat je deze werkopdracht wilt annuleren?</p>
-      <ul><li>Alle mensen, materieel en materiaal worden van de klussen losgekoppeld.</li>
-      <li>Werkbonnen die nog niet binnen zijn, vervallen.</li>
-      <li>De opdracht verdwijnt uit de planning. Het nummer blijft bewaard.</li></ul>
-      <p><b>Dit kun je niet ongedaan maken.</b></p></div>
-      <div class="wo-annuleer-knoppen"><button type="button" class="btn" data-annuleer="nee" autofocus>Nee, niet annuleren</button><button type="button" class="btn danger" data-annuleer="ja">Ja, opdracht annuleren</button></div>`;
-    venster.addEventListener('click', e => {
-      const knop = e.target.closest ? e.target.closest('[data-annuleer]') : null; if (!knop) return;
-      venster.close();
-      if (knop.dataset.annuleer === 'ja' && ui.edit === w) levenscyclus('annuleren');
-    });
-    venster.addEventListener('close', () => venster.remove());
-    document.body.append(venster); // buiten het paneel: het formulier tekent zichzelf intussen soms opnieuw
-    venster.showModal();
-  }
-
-  async function levenscyclus(soort) {
-    const w = ui.edit; if (!w || ui.busy) return; ui.busy = true; samenVernieuw();
-    try {
-      await ctx.request('/api/planning/werkopdrachten/' + w.id + '/' + soort, { method: 'POST', headers: { 'If-Match': w.eTag } });
-      toast(w.nummer + (soort === 'annuleren' ? ' geannuleerd · het nummer blijft bewaard' : ' staat weer in de werkvoorraad') + '.');
-      ui.busy = false; sluitFormulier(true);
-    } catch (error) {
-      ui.busy = false;
-      if (error.status === 412) { ui.bericht = 'Deze werkopdracht is intussen gewijzigd. Haal de nieuwste versie op en probeer het opnieuw.'; ui.conflict = true; }
-      else ui.bericht = (soort === 'annuleren' ? 'Annuleren' : 'Terugzetten') + ' mislukt: ' + error.message;
-      render();
-    }
+  /* zelfde venster als op het planbord en in het klusvenster */
+  function gaatNietDoor() {
+    const w = ui.edit; if (!w || w._isNew || ui.busy) return;
+    window.VsvkNietDoor.open({ request: ctx.request, toast, orderId: w.id, onbewaard: JSON.stringify(naarApi(w, data.refs)) !== w._start,
+      klaar: () => { if (ui.edit === w) sluitFormulier(true); else laadLijst(); } });
   }
 
   function klik(b) {
@@ -1014,8 +996,7 @@
     if (a === 'nieuwste') { nieuwsteVersie(); return true; }
     if (a === 'werkcancel') { sluitFormulier(false); return true; }
     if (a === 'werksave') { opslaan(); return true; }
-    if (a === 'wterug') { levenscyclus('voorraad'); return true; }
-    if (a === 'werkdel') { vraagAnnuleren(); return true; }
+    if (a === 'werkdel') { gaatNietDoor(); return true; }
     return false;
   }
 
@@ -1156,6 +1137,6 @@
   window.VsvkWorkOrders = {
     open,
     /* zuivere functies, ook gebruikt door de tests */
-    model: { planDag, komendInfo, leegHTML, alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, vrijMetBon, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
+    model: { planDag, komendInfo, leegHTML, alleVerhuur, isMateriaal, MATERIAAL_CAT, tabVerlaten, mwLabel, mwVanTekst, stukLabel, stukkenVoor, stukVanTekst, mensKeuzelijst, perStuk, datumMin, verledenFout, wTijden, werkDagen, uitApi, naarApi, planGevolg, lijstRegel, nieuwConcept, leesTijd, urenVan, apiTijd, dienstInfo, isNacht, mapsLink, kaartInfo, kaartTekst, klantAdresVol, kleurVoorKlant, vensters }
   };
 }());

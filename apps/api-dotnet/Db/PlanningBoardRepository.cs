@@ -406,6 +406,7 @@ public sealed class PlanningBoardRepository(
     }
     else
     {
+      if (!request.Werkvoorraad) await KlussenBuitenPeriodeAsync(id, request, dagenZonderTijd, cancellationToken);
       await context.Klussen.Where(job => job.WerkopdrachtId == id &&
         job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
       // Weekend overslaan: ook bezette weekendklussen vanaf vandaag vervallen, anders blijven mensen en materieel op het
@@ -469,6 +470,7 @@ public sealed class PlanningBoardRepository(
     await SchrijfVoorraadBehoeftenAsync(id, request, cancellationToken);
     if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekeMedewerkersAsync(id, request, cancellationToken);
     if (request.Klussen is not { Count: > 0 }) await ZetSpecifiekMaterieelAsync(id, request, cancellationToken);
+    if (request.Klussen is not { Count: > 0 }) await PeriodeOmGeplandeDagenAsync(id, request, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
@@ -835,6 +837,73 @@ public sealed class PlanningBoardRepository(
   {
     var trimmed = value?.Trim();
     return string.IsNullOrEmpty(trimmed) ? null : trimmed.Length > 300 ? trimmed[..300] : trimmed;
+  }
+
+  /// <summary>
+  /// De periode in het formulier is gewijzigd en er staan nog klussen op dagen daarbuiten. Die gaan met ploeg, materieel en
+  /// werkbonnen naar de nieuwe dagen, in dezelfde volgorde. Zijn er minder dagen dan voorheen, dan vervallen de overgebleven
+  /// dagen; een dag met een open werkbon blijft staan. Gewerkte en begonnen dagen blijven altijd staan.
+  /// </summary>
+  private async Task KlussenBuitenPeriodeAsync(
+    Guid id, PlanningBoardWorkOrderWriteDto request, HashSet<DateOnly> dagenZonderTijd, CancellationToken cancellationToken)
+  {
+    var order = await GetAsync(id, cancellationToken);
+    if (order is null) return;
+    static DateOnly Dag(PlanningBoardJobDto job) => job.Datum ?? job.StartDatum;
+    var buiten = order.Klussen.Where(job => Dag(job) < request.StartDatum || Dag(job) > request.EindDatum)
+      .GroupBy(Dag).OrderBy(group => group.Key)
+      .Where(group => group.All(job => (request.Achteraf || KlusVerplaatsing.NogTeDoen(order, job, group.Key)) &&
+        !job.Inzetten.Any(item => item.Werkbon is { Status: "retour" or "binnen" or "verwerkt" })))
+      .ToList();
+    if (buiten.Count == 0) return;
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var bezet = order.Klussen.Select(Dag).Concat(request.VrijeDagen ?? []).ToHashSet();
+    var nieuw = new Queue<DateOnly>();
+    for (var date = request.StartDatum; date <= request.EindDatum; date = date.AddDays(1))
+      if (!bezet.Contains(date) && (request.Achteraf || date >= vandaag) &&
+          !(request.WeekendOverslaan && date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday))
+        nieuw.Enqueue(date);
+
+    foreach (var groep in buiten.Where(group => group.Any(job => job.Inzetten.Count > 0)))
+    {
+      var samen = groep.Select(job => job.Id).ToList();
+      if (nieuw.TryDequeue(out var datum))
+        foreach (var job in groep)
+        {
+          var nietMee = await KlusVerplaatsing.NietMeeAsync(context, this, order, job, datum, samen, cancellationToken);
+          await KlusVerplaatsing.VerplaatsAsync(context, job.Id, datum, nietMee, cancellationToken);
+          if (job.ZonderTijd) dagenZonderTijd.Add(datum);
+        }
+      else if (!groep.Any(job => job.Inzetten.Any(item => item.Werkbon is { Status: not "vervallen" })))
+        await context.Klussen.Where(job => samen.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+    }
+    // klussen zonder mensen worden hierna opnieuw opgebouwd; alleen "zonder vaste tijd" verhuist mee
+    foreach (var groep in buiten.Where(group => group.All(job => job.Inzetten.Count == 0)))
+      if (nieuw.TryDequeue(out var datum) && groep.Any(job => job.ZonderTijd)) dagenZonderTijd.Add(datum);
+  }
+
+  /// <summary>
+  /// Dagen met mensen die buiten de gevraagde periode blijven staan (gewerkt, begonnen of met een open werkbon) horen bij de
+  /// periode, anders verdwijnen ze van het planbord. De lege dagen ertussen worden vrije dagen.
+  /// </summary>
+  private async Task PeriodeOmGeplandeDagenAsync(Guid id, PlanningBoardWorkOrderWriteDto request, CancellationToken cancellationToken)
+  {
+    if (request.Werkvoorraad) return;
+    var dagen = (await context.Klussen.AsNoTracking()
+        .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.Datum != null && job.Inzetten.Any(item => item.Actief))
+        .Select(job => job.Datum!.Value).ToListAsync(cancellationToken)).ToHashSet();
+    if (dagen.Count == 0) return;
+    var van = dagen.Min() < request.StartDatum ? dagen.Min() : request.StartDatum;
+    var tot = dagen.Max() > request.EindDatum ? dagen.Max() : request.EindDatum;
+    if (van == request.StartDatum && tot == request.EindDatum) return;
+    var vrij = (request.VrijeDagen ?? []).ToHashSet();
+    for (var date = van; date <= tot; date = date.AddDays(1))
+      if ((date < request.StartDatum || date > request.EindDatum) && !dagen.Contains(date) && !vrij.Contains(date) &&
+          !(request.WeekendOverslaan && date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday))
+        context.WerkopdrachtVrijeDagen.Add(new WerkopdrachtVrijeDag { WerkopdrachtId = id, Datum = date });
+    await context.SaveChangesAsync(cancellationToken);
+    await context.Werkopdrachten.Where(order => order.Id == id).ExecuteUpdateAsync(setters => setters
+      .SetProperty(order => order.StartDatum, van).SetProperty(order => order.EindDatum, tot), cancellationToken);
   }
 
   private static void AddGeneratedJobs(

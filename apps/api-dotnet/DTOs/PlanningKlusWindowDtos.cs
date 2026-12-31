@@ -53,6 +53,16 @@ public sealed record PlanningKlusWindowSaveResult(
 public sealed record PlanningKlusWindowDeleteResult(
   PlanningBoardSaveStatus Status, long? Version, int WerkbonnenVervallen, bool WerkopdrachtLeeg);
 
+/// <param name="Proef">Alleen tonen wie en wat niet mee kan, zonder iets te wijzigen.</param>
+public sealed record PlanningKlusMoveWriteDto(DateOnly Datum, bool Proef = false);
+
+/// <param name="Soort">"mens" of "materieel".</param>
+public sealed record PlanningKlusMoveLossDto(string Soort, Guid Id, string Naam, string Reden);
+
+public sealed record PlanningKlusMoveResult(
+  PlanningBoardSaveStatus Status, long? Version, DateOnly Datum,
+  List<PlanningKlusMoveLossDto> NietMee, int WerkbonnenVervallen);
+
 public sealed record PlanningKlusPersonWriteDto(
   Guid? Id, Guid? MedewerkerId, Guid? InhuurmedewerkerId,
   TimeOnly? StartTijd, TimeOnly? EindTijd, bool EigenVervoer = false, int? EigenVervoerKm = null);

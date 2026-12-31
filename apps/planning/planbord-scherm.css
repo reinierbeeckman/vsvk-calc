@@ -711,6 +711,7 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 /* lade Voorraad: werkopdrachten zonder datum, sleepbaar naar het bord */
 #planbord-scherm .pi.pivr{display:grid;gap:1px;border-left:4px solid var(--kc,#2f8a5b);cursor:grab;touch-action:none}
 #planbord-scherm .pivr .vrkop{display:flex;align-items:center;gap:6px}
+#planbord-scherm .vropen{margin-left:auto}
 #planbord-scherm .pivr .wonr{font:600 11px var(--f-mono);color:var(--signal)}
 #planbord-scherm .pivr .vrprio{font:700 9.5px var(--f-body);text-transform:uppercase;letter-spacing:.05em;padding:0 5px;border:1px solid var(--line);color:var(--muted)}
 #planbord-scherm .pivr .vrprio.hoog{border-color:var(--danger);color:var(--danger)}

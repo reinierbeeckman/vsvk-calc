@@ -1310,7 +1310,7 @@
         const nodig = [...mens.map(n => n.aantal + '× ' + (n.rol || 'Elke functie') + (n.skill ? ' (' + n.skill + ')' : '')), ...mat.map(n => n.aantal + '× ' + (n.rol || 'materieel'))].join(', ');
         const laat = o.uiterlijkKlaar && o.uiterlijkKlaar < ui.datum;
         return `<div class="pi pivr" data-drag="vr" data-id="${esc(o.id)}" style="--kc:${esc(o.kleur || '#2f8a5b')}" title="Sleep op het bord of op een medewerker om in te plannen op ${esc(datumKort(ui.datum))}">
-          <div class="vrkop"><span class="wonr">${esc(o.nummer || '')}</span>${o.prioriteit && o.prioriteit !== 'normaal' ? `<span class="vrprio ${esc(o.prioriteit)}">${esc(o.prioriteit)}</span>` : ''}</div>
+          <div class="vrkop"><span class="wonr">${esc(o.nummer || '')}</span>${o.prioriteit && o.prioriteit !== 'normaal' ? `<span class="vrprio ${esc(o.prioriteit)}">${esc(o.prioriteit)}</span>` : ''}<button type="button" class="btn sm vropen" data-vropen="${esc(o.id)}" aria-label="Werkopdracht ${esc(o.nummer || '')} openen">Openen</button></div>
           <b>${esc(o.klant)}</b><small>${esc(o.kop || '')}</small>
           <small class="vrmeta">${o.geschatteUren ? `<span>⏱ ${esc(o.geschatteUren)} u</span>` : ''}${o.uiterlijkKlaar ? `<span class="${laat ? 'laat' : ''}">klaar vóór ${esc(datumKort(o.uiterlijkKlaar))}</span>` : ''}${o.werkPlaats ? `<span>${esc(o.werkPlaats)}</span>` : ''}</small>
           ${nodig ? `<small class="vrnodig">${esc(nodig)}</small>` : ''}</div>`;
@@ -1741,7 +1741,7 @@
       </div>
       ${kan ? `<div class="sktijd"><span class="hint">${k.vrij ? 'Zonder vaste tijd: geen tijdconflict met andere klussen op deze dag.' : 'Meer klussen op deze dag combineren? Laat dan de tijd los.'}</span><button type="button" class="btn sm" data-sk="vrijetijd">${k.vrij ? 'Weer een vaste tijd' : 'Tijd loslaten'}</button></div>` : ''}
       ${skMorgenHTML(k)}
-      <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && opKlusIds(k).length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
+      <div class="skfoot"><span class="hint">Nog een keer klikken op de klus = alles wijzigen</span>${ctx.canEdit && isOptie(k) ? `<button type="button" class="btn sm primary" data-sk="bevestig" title="${esc(optieTekst(k))}">✓ Optie definitief maken</button>` : ''}${ctx.canEdit && opKlusIds(k).length ? '<button type="button" class="btn sm ghost" data-sk="alsploeg" title="Bewaar de mensen en het materieel van deze klus als vaste ploeg">Bewaar als ploeg</button>' : ''}${ctx.canEdit ? '<button type="button" class="btn sm" data-sk="nietdoor" title="Verplaatsen, deze dag laten vervallen, terug naar de voorraad of annuleren">Gaat niet door…</button>' : ''}<button type="button" class="btn sm" data-sk="open">Klus openen</button></div>`;
   }
   /* ---------- morgen ook: dezelfde werkopdracht een dag verlengen met dezelfde tijden, ploeg en materieel (1-op-1 het prototype) ---------- */
   function morgenDatum(k) { let d = addDays(k.datum, 1); const nu = vandaag(); if (d < nu) d = nu; return d; }
@@ -2060,7 +2060,7 @@
       </div>
       <div class="dfoot">
         <div class="row"><button type="button" class="btn primary" data-kw-save ${locked || drawer.saving ? 'disabled' : ''}>${drawer.saving ? 'Opslaan…' : 'Opslaan'}</button><button type="button" class="btn" data-kw-werkbonnen>Werkbonnen</button><span class="hint kwstat">${drawerDirty(drawer) ? 'Niet opgeslagen' : ''}</span></div>
-        <div class="row">${!locked && !started ? `<button type="button" class="btn sm danger" data-kw-delete ${drawer.saving ? 'disabled' : ''}>${drawer.confirmDelete ? 'Zeker?' : 'Deze dag verwijderen'}</button>` : ''}</div>
+        <div class="row">${ctx.canEdit ? `<button type="button" class="btn sm danger" data-kw-delete ${drawer.saving ? 'disabled' : ''}>Gaat niet door…</button>` : ''}</div>
       </div>
     </aside>`;
   }
@@ -2143,32 +2143,9 @@
       renderDrawer();
     }
   }
-  async function deleteEditor() {
-    const drawer = ui.drawer;
-    if (!drawer || drawer.saving || !ctx.canEdit) return;
-    if (!drawer.confirmDelete) {
-      drawer.confirmDelete = true;
-      renderDrawer();
-      return;
-    }
-    drawer.saving = true; renderDrawer();
-    try {
-      const result = await ctx.request(`/api/planning/planbord/klussen/${encodeURIComponent(drawer.data.klusId)}`, {
-        method: 'DELETE', headers: { 'If-Match': drawer.data.eTag }
-      });
-      ui.drawer = null;
-      toast(`Dag uit werkopdracht verwijderd · ${result.werkbonnenVervallen} werkbonnen op Vervallen.`);
-      await laad();
-      if (result.werkopdrachtLeeg &&
-          window.confirm('De werkopdracht bevat nu geen klussen meer. Wil je de werkopdracht bewerken?'))
-        ctx.navigate('Werkopdrachten', { edit: drawer.data.werkopdrachtId });
-    } catch (error) {
-      drawer.saving = false;
-      if (error.status === 412) {
-        toast('De werkopdracht is intussen gewijzigd. Vernieuw de planning voordat je deze klus verwijdert.', true);
-      } else toast(foutTekst(error, 'Klus verwijderen mislukt'), true);
-      renderDrawer();
-    }
+  /* zelfde venster als in Werkopdrachten; hierna staat het bord weer op de nieuwste stand */
+  function gaatNietDoor(orderId, klusId, onbewaard) {
+    window.VsvkNietDoor.open({ request: ctx.request, toast, orderId, klusId, onbewaard, klaar: async () => { ui.drawer = null; sluitSnel(); await laad(); } });
   }
   function scheduleRecalculate() {
     clearTimeout(recalcTimer);
@@ -2381,7 +2358,7 @@
   function klik(b) {
     const d = b.dataset, a = d.act;
     if (d.kwClose != null) { closeEditor(); return true; }
-    if (d.kwDelete != null) { deleteEditor(); return true; }
+    if (d.kwDelete != null) { const w = ui.drawer; if (w && !w.saving) gaatNietDoor(w.data.werkopdrachtId, w.data.klusId, drawerDirty(w)); return true; }
     if (d.kwSave != null) { saveEditor(); return true; }
     if (d.kwWorkorder != null) {
       const workOrderId = ui.drawer?.data.werkopdrachtId;
@@ -2486,6 +2463,8 @@
     if (ui.pn && d.pnzone) { if (ui.pick) { conceptErbij(ui.pn, 'mw', ui.pick, d.pnzone); ui.pick = null; renderPn(); } else toast('Klik eerst op een naam in de ploeg, of sleep een medewerker hierheen.'); return true; }
     if (d.sk === 'sluit') { sluitSnel(); return true; }
     if (d.sk === 'open') { const k = data.klussen.find(x => x.id === ui.snel); if (k) openEditor(k.id); return true; }
+    if (d.vropen) { ctx.navigate('Werkopdrachten', { edit: d.vropen }); return true; }
+    if (d.sk === 'nietdoor') { const k = data.klussen.find(x => x.id === ui.snel); if (k) gaatNietDoor(k.werkId, k.id); return true; }
     if (d.sk === 'alsploeg') { const k = data.klussen.find(x => x.id === ui.snel); if (k) { sluitSnel(); ploegVanKlus(k); } return true; }
     if (d.sk === 'morgen' || d.sk === 'naarma') { const k = data.klussen.find(x => x.id === ui.snel); if (k && ui.snelOvz) morgenOok(k, d.d || null); return true; }
     if (d.sk === 'ander') { ui.skAnder = true; const k = data.klussen.find(x => x.id === ui.snel), sk = ctx.container.querySelector('#snelkaart'); if (k && sk) { sk.innerHTML = snelHTML(k); setTimeout(() => sk.querySelector('#sk_datum')?.focus(), 0); } return true; }
@@ -2545,7 +2524,7 @@
       if (drag && drag.started) return;
       if (Date.now() - (ui.sleepEinde || 0) < 400) return; // klik die bij het loslaten van een sleep hoort: snelkaart niet sluiten
       if (ui.oc && e.target.matches && e.target.matches('.modal[data-modalbg]')) { sluitOc(); return; }
-      const knop = e.target.closest ? e.target.closest('[data-act],[data-pn],[data-pnweg],[data-pnlos],[data-pnchip],[data-pnzone],[data-mpdel],[data-pool],[data-mwsoort],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-ih],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-ev],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
+      const knop = e.target.closest ? e.target.closest('[data-act],[data-vropen],[data-pn],[data-pnweg],[data-pnlos],[data-pnchip],[data-pnzone],[data-mpdel],[data-pool],[data-mwsoort],[data-zoom],[data-sk],[data-skweg-mw],[data-skweg-ih],[data-skweg-mat],[data-sklos],[data-skzone],[data-skchip],[data-kw-close],[data-kw-save],[data-kw-delete],[data-kw-workorder],[data-kw-werkbonnen],[data-kw-add-equipment],[data-kw-remove-person],[data-kw-remove-equipment],[data-kw-add-material],[data-kw-remove-material],[data-kw-suggest],[data-kw-needopen],[data-kw-autovul],[data-kw-vervang],[data-kw-inhuurmat],[data-kw-ihplus],[data-kw-ihdel],[data-kw-tijd],[data-kw-ev],[data-kw-otreset],[data-kw-kleur],[data-kw-matlos],[data-kw-zone],[data-kw-mwchip]') : null;
       if (knop && !knop.disabled && container.contains(knop)) { if (klik(knop)) e.preventDefault(); return; }
       const open = e.target.closest ? e.target.closest('[data-open]') : null;
       if (open && container.contains(open)) { const k = data.klussen.find(x => x.id === open.dataset.open); if (k) ctx.navigate('Werkopdrachten', { edit: k.werkId }); return; }

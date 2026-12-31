@@ -242,6 +242,44 @@ public static class PlanningBoardEndpoints
       .Produces<PlanningKlusWindowDto>(200).Produces(400).Produces(401).Produces(403)
       .Produces(404).Produces(409).Produces(412).Produces(428).Produces(422);
 
+    group.MapPost("/planbord/klussen/{id:guid}/verplaatsen", async (
+      Guid id, PlanningKlusMoveWriteDto request, ClaimsPrincipal user, HttpContext http, VsvkDbContext db,
+      PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>
+    {
+      var precondition = IfMatchParser.Parse(
+        http.Request.Headers.TryGetValue("If-Match", out var values) ? values.ToString() : null);
+      if (!precondition.IsValid) return Results.StatusCode(precondition.StatusCode);
+      if (request.Datum.Year is < 2000 or > 2200) return Results.BadRequest("Kies een geldige datum.");
+      var current = await repository.GetAsync(id, true, cancellationToken);
+      if (current is null) return Results.NotFound();
+      if (!VsvkRoles.HasOrganizationWideAccess(user))
+      {
+        var branchId = await ResolveBranchIdAsync(user, db, cancellationToken);
+        if (branchId is null || current.Werkopdracht.VestigingId != branchId) return Results.Forbid();
+      }
+      if (current.Version != precondition.Version)
+        return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      if (current.Status != "gepland")
+        return Results.Conflict("Deze dag is al begonnen of voorbij en kan niet meer worden verplaatst.");
+      if (request.Datum == current.DatumOpLocatie)
+        return Results.Conflict("De klus staat al op deze dag. Kies een andere dag.");
+      if (!KlusVerplaatsing.NogTeDoen(current.Werkopdracht, current.Klus, request.Datum))
+        return Results.Conflict("Plannen in het verleden kan niet. Kies een latere dag.");
+      if (!current.Werkopdracht.MeerdereDiensten && current.Werkopdracht.Klussen.Any(item =>
+            item.Id != id && (item.Datum ?? item.StartDatum) == request.Datum))
+        return Results.Conflict("Deze opdracht staat die dag al gepland. Kies een andere dag.");
+
+      var result = await repository.MoveAsync(id, precondition.Version!.Value, request.Datum, request.Proef, cancellationToken);
+      if (result.Status == PlanningBoardSaveStatus.NotFound) return Results.NotFound();
+      if (result.Status == PlanningBoardSaveStatus.Conflict)
+        return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+      SetHeaders(http, StrongEtag.Format(result.Version!.Value));
+      return Results.Ok(result);
+    }).RequireAuthorization("planning-bord-muteer")
+      .WithSummary("Klus met ploeg, materieel en werkbonnen naar een andere dag, of als proef tonen wat niet mee kan")
+      .Produces<PlanningKlusMoveResult>(200).Produces(400).Produces(401).Produces(403)
+      .Produces(404).Produces(409).Produces(412).Produces(428);
+
     group.MapDelete("/planbord/klussen/{id:guid}", async (
       Guid id, ClaimsPrincipal user, HttpContext http, VsvkDbContext db,
       PlanningKlusWindowRepository repository, CancellationToken cancellationToken) =>

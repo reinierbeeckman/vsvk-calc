@@ -36,10 +36,10 @@ test('werkdagen slaan weekend en vrije dagen over', () => {
 
 test('weekend overslaan: een weekendklus met werkbon die blijft staan wordt gemeld', () => {
   const order = { weekendOverslaan: true, klussen: [{ datum: '2099-01-02' }, { datum: '2099-01-03' }] }; // vrijdag en zaterdag
-  assert.match(m.vrijMetBon(order), /^ Let op: .* blijft gepland, want daar is al een werkbon voor\.$/);
-  assert.equal(m.vrijMetBon({ ...order, weekendOverslaan: false }), '');
-  assert.equal(m.vrijMetBon({ ...order, klussen: [{ datum: '2099-01-02' }] }), '');
-  assert.match(m.vrijMetBon({ weekendOverslaan: false, vrijeDagen: ['2099-01-02'], klussen: [{ datum: '2099-01-02' }] }), /blijft gepland/); // losse dag uitgezet
+  assert.match(m.planGevolg(null, order), /^ Let op: .* blijft gepland, want daar is al een werkbon voor/);
+  assert.equal(m.planGevolg(null, { ...order, weekendOverslaan: false }), '');
+  assert.equal(m.planGevolg(null, { ...order, klussen: [{ datum: '2099-01-02' }] }), '');
+  assert.match(m.planGevolg(null, { weekendOverslaan: false, vrijeDagen: ['2099-01-02'], klussen: [{ datum: '2099-01-02' }] }), /blijft gepland/); // losse dag uitgezet
 });
 
 test('opslaan stuurt klussen: [] zodat de API de klussen genereert en bestaande inzet ongemoeid blijft', () => {
@@ -315,7 +315,7 @@ async function openFormulier() {
     append(...k) { this.children.push(...k); }, remove() { this.weg = true; }, contains: () => true, querySelector: () => null, querySelectorAll: () => [],
     showModal() { this.open = true; vensters.push(this); }, close() { this.open = false; (this.events.close || []).forEach(f => f()); }
   });
-  const container = node(), win = { scrollTo() {} };
+  const nietDoor = [], container = node(), win = { scrollTo() {}, VsvkNietDoor: { open: o => nietDoor.push(o) } };
   const document = { createElement: node, body: node(), activeElement: null, getElementById: () => null, addEventListener() {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../apps/planning/werkopdrachten.js'), 'utf8'),
     { window: win, document, navigator: {}, console, Date, Math, JSON, Promise, setTimeout: () => 0, clearTimeout() {} });
@@ -328,31 +328,31 @@ async function openFormulier() {
   };
   await win.VsvkWorkOrders.open({ container, request, canEdit: true, edit: 'w1' });
   const klik = (doel, dataset) => { const knop = { dataset, closest: () => knop }; doel.events.click.forEach(f => f({ target: { closest: s => /tijdvoor/.test(s) ? null : knop }, preventDefault() {} })); };
-  return { container, klik, vensters, geannuleerd: () => calls.filter(c => c.url.endsWith('/annuleren')) };
+  return { container, klik, vensters, nietDoor, geannuleerd: () => calls.filter(c => c.url.endsWith('/annuleren')) };
 }
 
-test('annuleren vraagt eerst in een venster om bevestiging; Nee verandert niets', async () => {
+test('knop Gaat niet door… opent het gedeelde venster en meldt niet-opgeslagen wijzigingen', async () => {
   const f = await openFormulier();
-  assert.match(f.container.innerHTML, /data-act="werkdel"[^>]*>Werkopdracht annuleren</);
+  assert.match(f.container.innerHTML, /data-act="werkdel"[^>]*>Gaat niet door…</);
+  assert.doesNotMatch(f.container.innerHTML, /data-act="wterug"/);
   f.klik(f.container, { act: 'werkdel' });
-  assert.equal(f.vensters.length, 1);
-  assert.ok(f.vensters[0].open);
-  assert.match(f.vensters[0].innerHTML, /Weet je zeker dat je deze werkopdracht wilt annuleren\?/);
-  assert.match(f.vensters[0].innerHTML, /WO-26-0001/);
-  assert.equal(f.geannuleerd().length, 0);
-  f.klik(f.vensters[0], { annuleer: 'nee' });
-  assert.ok(f.vensters[0].weg);
-  assert.equal(f.geannuleerd().length, 0);
+  assert.deepEqual(plain(f.nietDoor.map(o => [o.orderId, o.onbewaard])), [['w1', false]]);
+  assert.equal(f.geannuleerd().length, 0, 'het formulier zelf annuleert niets meer');
+  f.klik(f.container, { act: 'wprio', v: 'hoog' });
+  f.klik(f.container, { act: 'werkdel' });
+  assert.equal(f.nietDoor[1].onbewaard, true);
 });
 
-test('annuleren gaat pas na "Ja" naar de API, met If-Match', async () => {
-  const f = await openFormulier();
-  f.klik(f.container, { act: 'werkdel' });
-  f.klik(f.vensters[0], { annuleer: 'ja' });
-  await new Promise(r => setImmediate(r));
-  assert.equal(f.geannuleerd().length, 1);
-  assert.equal(f.geannuleerd()[0].method, 'POST');
-  assert.equal(f.geannuleerd()[0].headers['If-Match'], '"3"');
+test('opslaan met een andere periode meldt wie mee is, wie niet mee kon en welke dag verviel', () => {
+  const mw = (id, naam) => ({ medewerkerId: id, medewerker: naam });
+  const voor = { klussen: [{ id: 'a', datum: '2099-01-05', inzetten: [mw('j', 'Jan'), mw('k', 'Kees')] }, { id: 'b', datum: '2099-01-06', inzetten: [mw('p', 'Piet')] }] };
+  const na = { weekendOverslaan: true, klussen: [{ id: 'a', datum: '2099-01-08', inzetten: [mw('j', 'Jan')] }] };
+  const t = m.planGevolg(voor, na, '2099-01-08', '2099-01-08');
+  assert.match(t, /De ploeg van ma 5 jan staat nu op do 8 jan\. Niet mee, die dag bezet of afwezig: Kees\./);
+  assert.match(t, /di 6 jan is vervallen, vrij: Piet\./);
+  assert.doesNotMatch(t, /Let op/);
+  assert.equal(m.planGevolg(voor, voor, '2099-01-05', '2099-01-06'), '');
+  assert.match(m.planGevolg(voor, voor, '2099-01-05', '2099-01-05'), /Let op: di 6 jan blijft gepland/);
 });
 
 test('lege week: meldt wat er in de komende weken staat, met dezelfde telling als het menu', () => {
