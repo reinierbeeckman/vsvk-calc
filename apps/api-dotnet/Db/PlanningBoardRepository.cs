@@ -378,6 +378,9 @@ public sealed class PlanningBoardRepository(
     // dienstnaam); alleen behoefte, inzet en materieelinzet worden vervangen. Klussen die niet terugkomen vervallen.
     var behouden = new HashSet<Guid>();
     // dagen die zonder vaste tijd gepland staan: het formulier kent dit niet en bouwt klussen zonder inzet opnieuw op
+    // Lege klussen (nog geen mens erop) bouwt het formulier opnieuw op. Hier staat wat daarvan moet terugkomen: het
+    // materieel dat er al op stond en, bij meerdere diensten, de dienst zelf.
+    var leeg = new List<LegeKlus>();
     var dagenZonderTijd = (await context.Klussen.AsNoTracking()
       .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.ZonderTijd && job.Datum != null)
       .Select(job => job.Datum!.Value).ToListAsync(cancellationToken)).ToHashSet();
@@ -416,6 +419,10 @@ public sealed class PlanningBoardRepository(
     else
     {
       if (!request.Werkvoorraad) await KlussenBuitenPeriodeAsync(id, request, dagenZonderTijd, cancellationToken);
+      leeg.AddRange((await context.Klussen.AsNoTracking().Include(job => job.MaterieelInzetten)
+        .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief))
+        .OrderBy(job => job.Datum).ThenBy(job => job.Sorteervolgorde).ToListAsync(cancellationToken))
+        .Select(job => new LegeKlus(job.Datum!.Value, job.StartTijd, job.EindTijd, [.. job.MaterieelInzetten.OrderBy(item => item.Sorteervolgorde)])));
       await VerwijderKlussenAsync(context.Klussen.Where(job => job.WerkopdrachtId == id && !job.Verwijderd &&
         job.Datum >= today && !job.Inzetten.Any(assignment => assignment.Actief)), "Klus uit planning verwijderd", cancellationToken);
       // Weekend overslaan: ook bezette weekendklussen vanaf vandaag vervallen, anders blijven mensen en materieel op het
@@ -451,6 +458,7 @@ public sealed class PlanningBoardRepository(
       AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
         .Where(job => job.WerkopdrachtId == id && !job.Verwijderd).Select(job => job.Datum).ToListAsync(cancellationToken));
       foreach (var job in order.Klussen) job.ZonderTijd = dagenZonderTijd.Contains(job.Datum!.Value);
+      ZetMaterieelTerug(order, leeg);
     }
     AddChildren(order, request);
     foreach (var job in order.Klussen)
@@ -901,6 +909,26 @@ public sealed class PlanningBoardRepository(
     await context.SaveChangesAsync(cancellationToken);
   }
 
+  /// <summary>Klus zonder mensen die het formulier opnieuw opbouwt, met wat er al op stond.</summary>
+  private sealed record LegeKlus(DateOnly Datum, TimeOnly? Start, TimeOnly? Eind, List<MaterieelInzet> Materieel);
+
+  /// <summary>Zet materieel van een opnieuw opgebouwde klus terug op dezelfde dag en, als dat kan, dezelfde dienst.</summary>
+  private static void ZetMaterieelTerug(Werkopdracht order, List<LegeKlus> leeg)
+  {
+    foreach (var oud in leeg.Where(item => item.Materieel.Count > 0))
+    {
+      var dag = order.Klussen.Where(job => job.Datum == oud.Datum).ToList();
+      var job = dag.FirstOrDefault(item => item.StartTijd == oud.Start && item.EindTijd == oud.Eind) ?? dag.FirstOrDefault();
+      if (job is null) continue;
+      foreach (var stuk in oud.Materieel.Where(stuk => job.MaterieelInzetten.All(item => item.MaterieelId != stuk.MaterieelId)))
+        job.MaterieelInzetten.Add(new MaterieelInzet
+        {
+          Id = Guid.NewGuid(), KlusId = job.Id, Datum = oud.Datum, MaterieelId = stuk.MaterieelId, MedewerkerId = stuk.MedewerkerId,
+          InhuurmedewerkerId = stuk.InhuurmedewerkerId, Behoefte = stuk.Behoefte, Sorteervolgorde = job.MaterieelInzetten.Count
+        });
+    }
+  }
+
   private static TimeSpan? Minuten(int? minuten) => minuten is >= 0 and <= 24 * 60 ? TimeSpan.FromMinutes(minuten.Value) : null;
 
   internal static string? BehoefteSleutel(string? value)
@@ -934,7 +962,8 @@ public sealed class PlanningBoardRepository(
           !(request.WeekendOverslaan && date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday))
         nieuw.Enqueue(date);
 
-    foreach (var groep in buiten.Where(group => group.Any(job => job.Inzetten.Count > 0)))
+    static bool Gepland(PlanningBoardJobDto job) => job.Inzetten.Count > 0 || job.MaterieelInzetten is { Count: > 0 };
+    foreach (var groep in buiten.Where(group => group.Any(Gepland)))
     {
       var samen = groep.Select(job => job.Id).ToList();
       if (nieuw.TryDequeue(out var datum))
@@ -947,8 +976,8 @@ public sealed class PlanningBoardRepository(
       else if (!groep.Any(job => job.Inzetten.Any(item => item.Werkbon is { Status: not "vervallen" })))
         await VerwijderKlussenAsync(context.Klussen.Where(job => samen.Contains(job.Id)), "Dag valt buiten de nieuwe periode", cancellationToken);
     }
-    // klussen zonder mensen worden hierna opnieuw opgebouwd; alleen "zonder vaste tijd" verhuist mee
-    foreach (var groep in buiten.Where(group => group.All(job => job.Inzetten.Count == 0)))
+    // klussen zonder mensen en materieel worden hierna opnieuw opgebouwd; alleen "zonder vaste tijd" verhuist mee
+    foreach (var groep in buiten.Where(group => !group.Any(Gepland)))
       if (nieuw.TryDequeue(out var datum) && groep.Any(job => job.ZonderTijd)) dagenZonderTijd.Add(datum);
   }
 
