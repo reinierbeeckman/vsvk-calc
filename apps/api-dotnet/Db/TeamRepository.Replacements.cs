@@ -229,14 +229,14 @@ public sealed partial class TeamRepository
         string.Equals(skill.Naam, requiredSkill, StringComparison.OrdinalIgnoreCase) &&
         (!skill.GeldigTot.HasValue || skill.GeldigTot.Value >= job.Datum)))
       .Where(item => !absences.Any(absence => absence.Soort == "mw" && absence.MedewerkerId == item.Id &&
-        absence.Van <= job.Datum.AddDays(1) && absence.Tot >= job.Datum.AddDays(-1) &&
+        (!job.ZonderTijd || absence.HeleDag) && absence.Van <= job.Datum.AddDays(1) && absence.Tot >= job.Datum.AddDays(-1) &&
         TeamScheduleRules.Overlaps(job.Datum, Hours(job.Start!.Value), Duration(job.Start.Value, job.Eind!.Value),
           absence.Van, absence.Tot, absence.HeleDag, absence.StartUur, absence.EindUur)))
       .Select(item =>
       {
         var alreadyPlanned = assignments.Any(assignment => assignment.Soort == "mw" &&
           assignment.ResourceId == item.Id && assignment.KlusId != job.KlusId &&
-          Overlaps(job.Datum, job.Start!.Value, job.Eind!.Value, assignment));
+          !job.ZonderTijd && Overlaps(job.Datum, job.Start!.Value, job.Eind!.Value, assignment));
         var knowsJob = assignments.Any(assignment => assignment.Soort == "mw" &&
           assignment.ResourceId == item.Id && assignment.WerkopdrachtId == job.WerkopdrachtId &&
           assignment.Datum != job.Datum);
@@ -259,12 +259,12 @@ public sealed partial class TeamRepository
         assignment.ResourceId == item.Id && assignment.KlusId == job.KlusId && assignment.Datum == job.Datum))
       .Where(item => !item.KeuringTot.HasValue || item.KeuringTot.Value >= job.Datum)
       .Where(item => !absences.Any(absence => absence.Soort == "mat" && absence.MaterieelId == item.Id &&
-        absence.Van <= job.Datum.AddDays(1) && absence.Tot >= job.Datum.AddDays(-1) &&
+        (!job.ZonderTijd || absence.HeleDag) && absence.Van <= job.Datum.AddDays(1) && absence.Tot >= job.Datum.AddDays(-1) &&
         TeamScheduleRules.Overlaps(job.Datum, Hours(job.Start!.Value), Duration(job.Start.Value, job.Eind!.Value),
           absence.Van, absence.Tot, absence.HeleDag, absence.StartUur, absence.EindUur)))
       .Select(item => new TeamReplacementCandidateDto(item.Id, item.Naam, false,
         assignments.Any(assignment => assignment.Soort == "mat" && assignment.ResourceId == item.Id &&
-          assignment.KlusId != job.KlusId && Overlaps(job.Datum, job.Start!.Value, job.Eind!.Value, assignment))))
+          assignment.KlusId != job.KlusId && !job.ZonderTijd && Overlaps(job.Datum, job.Start!.Value, job.Eind!.Value, assignment))))
       .OrderBy(item => item.AlGepland).ThenBy(item => item.Naam, StringComparer.CurrentCulture).ToList();
   }
 
@@ -275,13 +275,13 @@ public sealed partial class TeamRepository
     if (job.Datum < today) return false;
     var assignment = assignments.FirstOrDefault(item => item.Soort == kind &&
       item.ResourceId == resourceId && item.KlusId == job.KlusId && item.Datum == job.Datum);
-    return assignment?.Eind is null ||
+    return assignment?.Eind is null || assignment.ZonderTijd ||
       assignment.Eind.Value.ToTimeSpan() > TeamScheduleRules.NetherlandsNow.TimeOfDay;
   }
 
   private static bool Overlaps(DateOnly date, TimeOnly start, TimeOnly end, TeamAssignment other)
   {
-    if (!other.Start.HasValue || !other.Eind.HasValue) return false;
+    if (other.ZonderTijd || !other.Start.HasValue || !other.Eind.HasValue) return false;
     var firstStart = (long)date.DayNumber * 24_00 + (long)(Hours(start) * 100);
     var firstEnd = firstStart + (long)(Duration(start, end) * 100);
     var secondStart = (long)other.Datum.DayNumber * 24_00 + (long)(Hours(other.Start.Value) * 100);

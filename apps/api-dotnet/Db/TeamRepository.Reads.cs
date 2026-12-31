@@ -11,7 +11,7 @@ public sealed partial class TeamRepository
   private sealed record TeamAssignment(
     string Soort, Guid ResourceId, Guid KlusId, Guid WerkopdrachtId, long WerkopdrachtVersion,
     DateOnly Datum, TimeOnly? Start, TimeOnly? Eind, string Klant, string WerkopdrachtNummer,
-    string Omschrijving, string ResourceName, Guid? MedewerkerId, string? WerkbonStatus);
+    string Omschrijving, string ResourceName, Guid? MedewerkerId, string? WerkbonStatus, bool ZonderTijd = false);
 
   private sealed record EmployeeRow(
     Guid Id, string Naam, string? Functie, string? Vestiging, long Version,
@@ -333,10 +333,12 @@ public sealed partial class TeamRepository
     Guid? resourceId = null, string? resourceKind = null)
   {
     // Geannuleerd werk houdt niemand bezet, ook niet als er van vóór het loskoppelen nog inzet aan hangt.
+    // Werk dat terug is in de werkvoorraad houdt vanaf vandaag ook niemand meer bezet.
+    var vandaag = TeamScheduleRules.NetherlandsToday;
     var employeeQuery = context.Inzetten.AsNoTracking()
-      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && item.Actief && item.MedewerkerId != null && item.Datum >= from && item.Datum <= to);
+      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && (!item.Klus.Werkopdracht.Voorraad || item.Datum < vandaag) && item.Actief && item.MedewerkerId != null && item.Datum >= from && item.Datum <= to);
     var materialQuery = context.MaterieelInzetten.AsNoTracking()
-      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && item.Datum >= from && item.Datum <= to);
+      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && (!item.Klus.Werkopdracht.Voorraad || item.Datum < vandaag) && item.Datum >= from && item.Datum <= to);
     if (resourceKind == "mw") employeeQuery = employeeQuery.Where(item => item.MedewerkerId == resourceId);
     if (resourceKind == "mat") materialQuery = materialQuery.Where(item => item.MaterieelId == resourceId);
     if (branchId.HasValue)
@@ -348,7 +350,7 @@ public sealed partial class TeamRepository
     }
 
     var inhuurQuery = context.Inzetten.AsNoTracking()
-      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && item.Actief && item.MedewerkerId == null && item.InhuurmedewerkerId != null && item.Datum >= from && item.Datum <= to);
+      .Where(item => !item.Klus.Werkopdracht.Geannuleerd && (!item.Klus.Werkopdracht.Voorraad || item.Datum < vandaag) && item.Actief && item.MedewerkerId == null && item.InhuurmedewerkerId != null && item.Datum >= from && item.Datum <= to);
     if (resourceKind == "mw") inhuurQuery = inhuurQuery.Where(item => item.InhuurmedewerkerId == resourceId);
     if (resourceKind == "mat") inhuurQuery = inhuurQuery.Where(item => false);
     if (branchId.HasValue)
@@ -359,7 +361,7 @@ public sealed partial class TeamRepository
       item.StartTijd ?? item.Klus.StartTijd, item.EindTijd ?? item.Klus.EindTijd,
       item.Klus.Werkopdracht.Klant.Bedrijfsnaam, item.Klus.Werkopdracht.Nummer,
       item.Klus.Omschrijving, item.Inhuurmedewerker!.Naam,
-      null, item.Werkbon == null ? null : item.Werkbon.Status))
+      null, item.Werkbon == null ? null : item.Werkbon.Status, item.Klus.ZonderTijd))
       .ToListAsync(cancellationToken);
     var employees = await employeeQuery.Select(item => new TeamAssignment(
       "mw", item.MedewerkerId!.Value, item.KlusId, item.Klus.WerkopdrachtId,
@@ -367,7 +369,7 @@ public sealed partial class TeamRepository
       item.StartTijd ?? item.Klus.StartTijd, item.EindTijd ?? item.Klus.EindTijd,
       item.Klus.Werkopdracht.Klant.Bedrijfsnaam, item.Klus.Werkopdracht.Nummer,
       item.Klus.Omschrijving, item.Medewerker!.DisplayName ?? "Onbekende medewerker",
-      item.MedewerkerId, item.Werkbon == null ? null : item.Werkbon.Status))
+      item.MedewerkerId, item.Werkbon == null ? null : item.Werkbon.Status, item.Klus.ZonderTijd))
       .ToListAsync(cancellationToken);
     var materials = await materialQuery.Select(item => new TeamAssignment(
       "mat", item.MaterieelId, item.KlusId, item.Klus.WerkopdrachtId,
@@ -375,7 +377,7 @@ public sealed partial class TeamRepository
       item.Klus.Werkopdracht.Klant.Bedrijfsnaam, item.Klus.Werkopdracht.Nummer,
       item.Klus.Omschrijving,
       item.Materieel.Kenteken ?? item.Materieel.Zoeknaam ?? item.Materieel.Omschrijving ?? "Materieel",
-      item.MedewerkerId, null))
+      item.MedewerkerId, null, item.Klus.ZonderTijd))
       .ToListAsync(cancellationToken);
     return employees.Concat(inhuur).Concat(materials).ToList();
   }
@@ -386,13 +388,13 @@ public sealed partial class TeamRepository
     var resourceId = absence.MedewerkerId ?? absence.InhuurmedewerkerId ?? absence.MaterieelId;
     if (resourceId is null) return [];
     return assignments.Where(item => item.Soort == absence.Soort && item.ResourceId == resourceId &&
-        item.Datum >= notBefore && item.Start.HasValue && item.Eind.HasValue)
+        item.Datum >= notBefore && item.Start.HasValue && item.Eind.HasValue && (!item.ZonderTijd || absence.HeleDag))
       .Where(item => TeamScheduleRules.Overlaps(item.Datum, Hours(item.Start!.Value),
         Duration(item.Start.Value, item.Eind!.Value), absence.Van, absence.Tot,
         absence.HeleDag, absence.StartUur, absence.EindUur))
       .OrderBy(item => item.Datum).ThenBy(item => item.Start)
       .Select(item => new TeamJobImpactDto(item.KlusId, item.Datum,
-        FormatTime(item.Start!.Value, item.Eind!.Value), item.Klant,
+        JobTime(item), item.Klant,
         item.Omschrijving, item.WerkopdrachtNummer))
       .DistinctBy(item => (item.KlusId, item.Datum))
       .ToList();
@@ -403,9 +405,12 @@ public sealed partial class TeamRepository
     assignments.Where(item => item.ResourceId == resourceId && item.Soort == kind && item.Datum >= today)
       .OrderBy(item => item.Datum).ThenBy(item => item.Start)
       .Select(item => new TeamUpcomingJobDto(item.KlusId, item.Datum,
-        item.Start.HasValue && item.Eind.HasValue ? FormatTime(item.Start.Value, item.Eind.Value) : "—",
+        JobTime(item),
         item.Klant, item.WerkopdrachtNummer, item.Omschrijving))
       .DistinctBy(item => item.Id).Take(8).ToList();
+
+  private static string JobTime(TeamAssignment item) => item.ZonderTijd ? "zonder vaste tijd"
+    : item.Start.HasValue && item.Eind.HasValue ? FormatTime(item.Start.Value, item.Eind.Value) : "—";
 
   private static List<string> SearchTerms(params string?[] values) =>
     values.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim())
@@ -428,13 +433,13 @@ public sealed partial class TeamRepository
       var jobs = assignments.Where(item => item.Soort == kind && item.ResourceId == id &&
         (item.Datum == date || item.Datum.AddDays(1) == date) && item.Start.HasValue && item.Eind.HasValue).ToList();
       var activeJobs = jobs.Where(item => item.Datum == date).ToList();
-      var conflicts = absence is not null && jobs.Any(item =>
+      var conflicts = absence is not null && jobs.Any(item => (!item.ZonderTijd || absence.HeleDag) &&
         TeamScheduleRules.Overlaps(item.Datum, Hours(item.Start!.Value), Duration(item.Start.Value, item.Eind!.Value),
           date, date, absence.HeleDag, absence.StartUur, absence.EindUur));
       var tooltips = new List<string>();
       if (absence is not null) tooltips.Add($"{absence.Type} · {absence.Opmerking}".TrimEnd(' ', '·'));
       tooltips.AddRange(jobs.Select(item =>
-        $"{(item.Datum == date ? "" : "☾ ")}{FormatTime(item.Start!.Value, item.Eind!.Value)} · {item.WerkopdrachtNummer} · {item.Klant}"));
+        $"{(item.Datum == date ? "" : "☾ ")}{JobTime(item)} · {item.WerkopdrachtNummer} · {item.Klant}"));
       if (absence is not null || jobs.Count > 0)
       {
         var day = false;

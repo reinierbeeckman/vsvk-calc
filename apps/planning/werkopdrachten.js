@@ -309,7 +309,7 @@
       besteller: d.bestellerNaam || '', aanwezig: aanw, eindLoc: eind, mensen: som((d.behoeften || []).filter(n => (n.soort || 'mens') === 'mens')) || (d.klussen?.[0]?.benodigdeMedewerkers || 0),
       materieel: som(d.materieel), behoefte: [...(d.behoeften || []).map(n => n.aantal + '× ' + (n.rol || 'Elke functie')), ...(d.materieel || []).map(n => n.aantal + '× ' + (n.rol || 'materieel'))].join(', '),
       nodig, bezet, open: nodig - bezet, st, bonnen: item.bonnen || 0, fase, dagen: dagen.length, planDag: planDag(item, vandaag()),
-      reisHeen: eerste ? urenVan(eerste.reisHeen) : null
+      zonderTijd: !!(d.klussen || []).length && d.klussen.every(k => k.zonderTijd), reisHeen: eerste ? urenVan(eerste.reisHeen) : null
     };
   }
 
@@ -431,7 +431,7 @@
         <td class="wocel"><span class="wonr">${esc(w.nummer || '—')}</span>${w.optie ? ` <span class="chip optchip" title="${esc(w.optieTekst)}">optie</span>` : ''}${w.optieVerlopen ? ' <span class="chip optchip oud">optie verlopen</span>' : ''}${w.soort === 'aangenomen' ? ` <span class="chip soortA" title="Aangenomen${w.internNr ? ' · intern ' + esc(w.internNr) : ''}">A${w.internNr ? ' · ' + esc(w.internNr) : ''}</span>` : ''}${data.refs.vestigingen.length > 1 && w.vestiging ? ` <span class="chip vchip">${esc(vestKort(w.vestiging))}</span>` : ''}${w.fase ? ` <span class="chip wofase wf-${esc(w.fase.f.replace(/ /g, ''))}" title="${esc(w.fase.txt)}">${esc(w.fase.f)}</span>` : ''}${w.bonnen ? ` <button class="btn link inl" data-act="wbvanwo" title="Toon de werkbonnen">${w.bonnen} bon${w.bonnen > 1 ? 'nen' : ''}</button>` : ''}</td>
         <td class="ell" title="${esc([w.klant, w.kop, w.titel, w.besteller ? 'Besteller: ' + w.besteller : ''].filter(Boolean).join(' · '))}">${esc(w.klant)}${w.kop || w.titel ? ` <span class="hint">· ${esc([w.kop, w.titel].filter(Boolean).join(' · '))}</span>` : ''}</td>
         <td class="nw num" title="${esc(datumKort(w.van))}${w.tot !== w.van ? ' – ' + esc(datumKort(w.tot)) : ''} · ${w.dagen} ${nacht ? 'nacht(en)' : 'dag(en)'}">${kort(w.van)}${w.tot !== w.van ? ' – ' + kort(w.tot) : ''}</td>
-        <td class="nw num">${w.aanwezig != null && w.eindLoc != null ? tijd(w.aanwezig) + '–' + tijd(w.eindLoc) : '—'}</td>
+        <td class="nw num">${w.zonderTijd ? 'geen vaste tijd' : w.aanwezig != null && w.eindLoc != null ? tijd(w.aanwezig) + '–' + tijd(w.eindLoc) : '—'}</td>
         <td class="ell" title="${esc(w.behoefte)}">${w.mensen} ${w.mensen === 1 ? 'persoon' : 'mensen'}${w.materieel ? ` · ${w.materieel} materieel` : ''}</td>
         <td class="nw"><div class="bez"><div class="fill"><div class="bar"><i class="${pct >= 100 ? 'full' : ''}" style="width:${pct}%"></i></div></div><span class="num hint">${w.bezet}/${w.nodig}</span><span class="chip ws-${w.st}">${STATUSTEKST[w.st]}</span></div></td>
         <td class="nw acties">${w.open > 0 ? '<button class="btn sm primary" disabled title="Automatisch invullen is nog niet beschikbaar">Invullen</button>' : ''}<button class="btn sm" data-werkplan="${esc(w.id)}">Planbord</button>${kan ? `<button class="btn sm" data-werkedit="${esc(w.id)}">Bewerken</button>` : `<button class="btn sm" data-werkedit="${esc(w.id)}">Bekijken</button>`}</td>
@@ -472,12 +472,12 @@
   }
   function klantLabel(k) { return (k.naam || 'Klant') + (k.plaats ? ' · ' + k.plaats : ''); }
   function woCapaciteit(w) {
-    const refs = data.refs, cap = ui.cap || { mens: {}, mat: {}, totMens: null, totMat: null };
+    const refs = data.refs, cap = (!w.voorraad && ui.cap) || { mens: {}, mat: {}, totMens: null, totMat: null };
     const hier = (soort, key) => (soort === 'mens' ? (w.mensen || []).filter(l => key === '_elk' ? !l.rol : l.rol === key) : (w.materieel || []).filter(l => l.type === key)).reduce((a, l) => a + (+l.aantal || 0), 0);
     const reken = (soort, key, lbl) => {
       const item = (soort === 'mens' ? cap.mens : cap.mat)[key === '_elk' ? 'Elke functie' : key];
       const nu = hier(soort, key);
-      return { key, lbl, nu, cap: item ? item.beschikbaar : 0, gevraagd: item ? item.gevraagd : nu, dag: item && item.druksteDag && werkDagen(w).length > 1 ? item.druksteDag : '', bekend: !!item, uitleg: item ? `${item.beschikbaar} beschikbaar, ${item.gevraagd} gevraagd (alle opdrachten samen)` : 'Drukte wordt berekend…' };
+      return { key, lbl, nu, cap: item ? item.beschikbaar : 0, gevraagd: item ? item.gevraagd : nu, dag: item && item.druksteDag && werkDagen(w).length > 1 ? item.druksteDag : '', bekend: !!item, uitleg: item ? `${item.beschikbaar} beschikbaar, ${item.gevraagd} gevraagd (alle opdrachten samen)` : w.voorraad ? 'Telt pas mee na inplannen' : 'Drukte wordt berekend…' };
     };
     const mens = refs.functies.map(f => reken('mens', f, f));
     if ((w.mensen || []).some(l => !l.rol)) mens.push(reken('mens', '_elk', 'Elke functie'));
@@ -634,9 +634,9 @@
     <section class="wsec wstap ${w._mensFout && !nMens && !nMat ? 'fout' : ''}" id="sec_mensen" data-tab="nodig" ${zicht('nodig')}>${kop(4, 'nodig', 'Wie &amp; wat nodig')}
       ${w._mensFout && !nMens && !nMat ? '<p class="foutmelding">Minstens 1 persoon of 1 materieelstuk nodig.</p>' : ''}
       ${verhuurFout ? '<p class="foutmelding" role="alert">Geen mensen nodig: vink bij elk materieel <b>losse verhuur</b> aan, anders kun je niet opslaan.</p>' : ''}
-      <div class="capkolom"><div class="capgroep"><h3>Mensen <span>${nMens}</span><em class="captot" title="${esc(cap.mensTot.uitleg)}">${cap.mensTot.cap ? `${cap.mensTot.gevraagd} van ${cap.mensTot.cap} mensen gevraagd` : `${nMens} ${nMens === 1 ? 'mens' : 'mensen'} gevraagd`}</em></h3><div class="capgrid">${cap.mens.map(c => tegel('mens', c.key, c.lbl, c)).join('')}</div></div>
+      ${w.voorraad ? '<p class="hint capvoorraad">Werkvoorraad: dit telt pas mee in de beschikbaarheid na het inplannen.</p>' : ''}<div class="capkolom"><div class="capgroep"><h3>Mensen <span>${nMens}</span><em class="captot" title="${esc(cap.mensTot.uitleg)}">${cap.mensTot.cap ? `${cap.mensTot.gevraagd} van ${cap.mensTot.cap} mensen gevraagd` : `${nMens} ${nMens === 1 ? 'mens' : 'mensen'} gevraagd`}</em></h3><div class="capgrid">${cap.mens.map(c => tegel('mens', c.key, c.lbl, c)).join('')}</div></div>
       <div class="capgroep"><h3>Materieel <span>${nMat}</span><em class="captot" title="${esc(cap.matTot.uitleg)}">${cap.matTot.cap ? `${cap.matTot.gevraagd} van ${cap.matTot.cap} stuks gevraagd` : `${nMat} ${nMat === 1 ? 'stuk' : 'stuks'} gevraagd`}</em></h3><div class="capgrid">${cap.mat.map(c => tegel('mat', c.key, c.lbl, c)).join('') || '<span class="hint">Nog geen materieel in de lijsten.</span>'}</div></div></div>
-      <details class="wnodig weisen" ${w._eisenOpen ? 'open' : ''}><summary><h3>Specifiek maken</h3><span class="hint">${nSpec ? nSpec + ' gekozen · ' : ''}optioneel: kies per plek een medewerker of één bepaald stuk</span></summary>
+      <details class="wnodig weisen" ${w._eisenOpen ? 'open' : ''}><summary><h3>Specifiek maken</h3><span class="hint">${nSpec ? nSpec + ' gekozen · ' : ''}${w.voorraad ? 'medewerkers kies je pas bij het inplannen' : 'optioneel: kies per plek een medewerker of één bepaald stuk'}</span></summary>
         ${!(w.mensen || []).length && !(w.materieel || []).length ? '<p class="hint">Kies hierboven eerst hoeveel mensen en welk materieel er nodig zijn; elke persoon en elk stuk krijgt hier een eigen regel.</p>' : ''}
         ${(w.mensen || []).map((l, i) => { const bezet = new Set(w.mensen.filter((x, j) => j !== i && x.mw).map(x => x.mw)); const keuze = mwKeuze(l.rol).filter(m => !bezet.has(m.id) || m.id === l.mw); const gekozen = refs.medewerkers.find(m => m.id === l.mw);
           return `<div class="nrow srow"><span class="slabel">${esc(l.rol || 'Elke functie')}</span>${comboHTML({ id: 'wm_s_' + l.id, attr: 'mwzoek', idx: i, waarde: gekozen ? mwLabel(gekozen) : (l.mw ? 'Onbekende medewerker' : ''), opties: keuze.map(mwLabel), gekozen: gekozen ? mwLabel(gekozen) : '', leeg: 'Geen voorkeur', label: 'Medewerker voor ' + (l.rol || 'deze plek') })}
@@ -708,6 +708,7 @@
   function planCapaciteit() { clearTimeout(capTimer); capTimer = setTimeout(laadCapaciteit, 200); }
   async function laadCapaciteit() {
     const w = ui.edit; if (!w || !w.van) return;
+    if (w.voorraad) { capSeq++; if (ui.cap) { ui.cap = null; render(); } return; } // zonder datum telt niets mee: geen drukte tonen
     const seq = ++capSeq, tot = w.voorraad ? w.van : (w.tot && w.tot >= w.van ? w.tot : w.van);
     const uit = []; for (let d = w.van; d <= tot; d = addDays(d, 1)) if ((w.skip && isWeekend(d)) || (w.uitDagen || []).includes(d)) uit.push(d);
     const refs = data.refs;
@@ -715,7 +716,7 @@
     if (w.mensen.some(l => !l.rol)) mens.push({ aantal: som(w.mensen.filter(l => !l.rol)), rol: null, skill: null, soort: 'mens' });
     const mat = refs.materieelTypes.map(t => ({ aantal: w.materieel.filter(l => l.type === t.naam).reduce((a, l) => a + (+l.aantal || 0), 0), materieelCategorieId: t.id, materieelGroepId: null, materieelId: null, type: t.naam, losseVerhuur: false }));
     try {
-      const r = await ctx.request('/api/planning/werkopdrachten/drukte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ van: w.van, tot, vrijeDagen: uit, mensen: mens, materieel: mat, vestigingId: w.vestigingId || null }) });
+      const r = await ctx.request('/api/planning/werkopdrachten/drukte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ van: w.van, tot, vrijeDagen: uit, mensen: mens, materieel: mat, vestigingId: w.vestigingId || null, werkopdrachtId: w.id || null }) });
       if (seq !== capSeq || ui.edit !== w) return;
       ui.cap = {
         mens: Object.fromEntries((r.mensen || []).map(i => [i.naam, i])), mat: Object.fromEntries((r.materieel || []).map(i => [i.naam, i])),

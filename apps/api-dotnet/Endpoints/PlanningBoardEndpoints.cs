@@ -223,7 +223,10 @@ public static class PlanningBoardEndpoints
       var departureTime = TimeOnly.MinValue.AddMinutes((departureMinutes % 1440 + 1440) % 1440);
       var departureLocal = departureDate.ToDateTime(departureTime);
       var departureInstant = new DateTimeOffset(departureLocal, zone.GetUtcOffset(departureLocal));
-      if (current.Status == "gepland" && !current.Werkopdracht.Achteraf && departureInstant <= TeamScheduleRules.NetherlandsNow)
+      // zonder vaste tijd telt alleen de dag: vandaag plannen mag de hele dag
+      if (current.Klus.ZonderTijd && !current.Werkopdracht.Achteraf && request.Datum < TeamScheduleRules.NetherlandsToday)
+        return Results.Conflict("Plannen in het verleden kan niet. Kies vandaag of een latere dag.");
+      if (current.Status == "gepland" && !current.Klus.ZonderTijd && !current.Werkopdracht.Achteraf && departureInstant <= TeamScheduleRules.NetherlandsNow)
         return Results.Conflict($"Plannen in het verleden kan niet. Kies een tijd na {TeamScheduleRules.NetherlandsNow:HH:mm}.");
 
       var result = await repository.SaveAsync(id, precondition.Version!.Value, request, cancellationToken);
@@ -309,7 +312,7 @@ public static class PlanningBoardEndpoints
           slip.Inzet.Klus.Werkopdracht.Klant.Bedrijfsnaam,
           slip.Inzet.Klus.Werkopdracht.KorteWerkomschrijving
             ?? slip.Inzet.Klus.Werkopdracht.Omschrijving,
-          slip.UitgereiktOp, slip.BinnenOp, null, null) })
+          slip.UitgereiktOp, slip.BinnenOp, null, null, slip.Inzet.Klus.ZonderTijd) })
         .ToListAsync(cancellationToken);
       // Functie van de plek in Wie & wat nodig (de rol in de behoeftesleutel) en de code daarvan uit Lijsten › Arbeid.
       // Op de werkbon komt alleen de code; de administratie gebruikt de functie als standaard bij het digitaliseren.
@@ -392,7 +395,8 @@ public static class PlanningBoardEndpoints
         foreach (var day in days)
         {
           var requestedOther = await db.Klussen.AsNoTracking()
-            .Where(job => job.Datum == day && job.Werkopdracht.Geannuleerd == false &&
+            .Where(job => job.Datum == day && !job.Werkopdracht.Geannuleerd && !job.Werkopdracht.Voorraad && !job.Verwijderd &&
+              job.WerkopdrachtId != request.WerkopdrachtId &&
               (branch == null || job.Werkopdracht.VestigingId == branch) &&
               job.Behoeften.Any(need => grouped.Key == "Elke functie" || need.Rol == grouped.Key))
             .Select(job => job.Behoeften.Where(need => grouped.Key == "Elke functie" || need.Rol == grouped.Key)
@@ -427,7 +431,8 @@ public static class PlanningBoardEndpoints
             machineIds.Contains(item.MaterieelId.Value) && item.Van <= lastDay && item.Tot >= firstDay)
           .Select(item => new { MaterieelId = item.MaterieelId!.Value, item.Van, item.Tot }).ToListAsync(cancellationToken);
         var requestedByDay = await db.Klussen.AsNoTracking()
-          .Where(job => job.Datum >= firstDay && job.Datum <= lastDay && job.Werkopdracht.Geannuleerd == false &&
+          .Where(job => job.Datum >= firstDay && job.Datum <= lastDay && !job.Werkopdracht.Geannuleerd && !job.Werkopdracht.Voorraad && !job.Verwijderd &&
+            job.WerkopdrachtId != request.WerkopdrachtId &&
             (branch == null || job.Werkopdracht.VestigingId == branch))
           .SelectMany(job => job.Behoeften
             .Where(need => need.Soort == "materieel" && need.MaterieelCategorieId == category)

@@ -55,6 +55,9 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
       schrijf.Parameters.Add(new NpgsqlParameter("reden", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)Leeg(request.InkoopReden) ?? DBNull.Value });
       if (await schrijf.ExecuteNonQueryAsync(cancellationToken) == 0) return new(WerkbonRegistratieMutatie.Conflict, null);
     }
+    if ((huidig.Uren?.Vertrek != request.Vertrek || huidig.Uren?.Terug != request.Terug) &&
+        await WerktijdControle.ZoekAsync(connection, transaction, werkbonId, cancellationToken) is { } overlap)
+      return new(WerkbonRegistratieMutatie.Overlap, null, overlap);
     // Tijden ingevuld terwijl de bon nog buiten is: dan is hij binnen (zoals bij digitaliseren).
     if (request.Vertrek is not null && request.Terug is not null && status is "aangemaakt" or "uitgereikt")
     {
@@ -89,6 +92,9 @@ public sealed class WerkbonInkoopRepository(NpgsqlDataSource dataSource)
         : reg.Uren?.InkoopMin is not null && string.IsNullOrWhiteSpace(reg.Uren.InkoopReden) ? "reden ontbreekt"
         : reg.Version != item.Version ? "intussen gewijzigd"
         : reg.GeredenKm is null && await EigenVervoerAsync(connection, transaction, item.Id, cancellationToken) ? "gereden kilometers ontbreken" : null;
+      // Laatste controle: ook bonnen van vóór deze regel worden niet dubbel vastgesteld.
+      if (reden is null && await WerktijdControle.ZoekAsync(connection, transaction, item.Id, cancellationToken) is { } overlap)
+        reden = overlap.Melding;
       if (reden is null)
       {
         await using var vast = new NpgsqlCommand("""

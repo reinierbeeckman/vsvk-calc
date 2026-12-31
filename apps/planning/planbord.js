@@ -555,7 +555,7 @@
         omschrijving: job.omschrijving, startDatum: job.startDatum, eindDatum: job.eindDatum,
         benodigdeMedewerkers: job.benodigdeMedewerkers, startTijd: job.startTijd, eindTijd: job.eindTijd,
         sorteervolgorde: job.sorteervolgorde, behoeften: job.behoeften || [], datum: job.datum,
-        reisHeen: job.reisHeen, reisTerug: job.reisTerug,
+        reisHeen: job.reisHeen, reisTerug: job.reisTerug, zonderTijd: job.zonderTijd ?? null,
         inzetten: (job.inzetten || []).map(item => ({
           datum: item.datum, medewerkerId: item.medewerkerId || null, inhuurmedewerkerId: item.inhuurmedewerkerId || null,
           startTijd: item.startTijd, eindTijd: item.eindTijd, behoefte: item.behoefte || null,

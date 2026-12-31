@@ -884,3 +884,9 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 #planbord-scherm .blok.oplicht{z-index:6;scroll-margin:180px 0 40px;outline:3px solid var(--signal,#ff4e02);outline-offset:1px;animation:pb-oplicht 4s ease-in-out both}
 @keyframes pb-oplicht{0%,24%,48%{outline-color:var(--signal,#ff4e02);background-color:#ffd9c7}12%,36%{outline-color:rgba(255,78,2,.25)}72%{outline-color:var(--signal,#ff4e02);background-color:#ffd9c7}100%{outline-color:rgba(255,78,2,0)}}
 @media (prefers-reduced-motion:reduce){#planbord-scherm .blok.oplicht{animation:none;background-color:#ffd9c7}}
+
+/* klus zonder vaste tijd: gestippelde rand, want de plek op de tijdbalk is alleen een richtlijn */
+#planbord-scherm .blok.zondertijd{border-style:dashed;border-left-style:solid}
+#planbord-scherm .vrijtag{font-style:normal;font-weight:600;color:var(--ink)}
+#planbord-scherm .sktijd{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;border-top:1px solid var(--line)}
+#planbord-scherm .sktijd .btn{flex:none}

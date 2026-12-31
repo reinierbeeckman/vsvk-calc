@@ -204,7 +204,7 @@
       const row = node('tr');
       row.append(node('td', 'num', slip.nummer), node('td', '', slip.medewerker),
         node('td', '', `${slip.werkopdrachtNummer} · ${slip.klant} · ${slip.omschrijving}`),
-        node('td', 'num', `${slip.startTijd || '—'}–${slip.eindTijd || '—'}`),
+        node('td', 'num', slip.zonderTijd ? 'geen vaste tijd' : `${slip.startTijd || '—'}–${slip.eindTijd || '—'}`),
         node('td', '', slip.status.replaceAll('_', ' ')));
       body.append(row);
     }

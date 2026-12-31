@@ -39,7 +39,7 @@ public sealed class PlanningKlusWindowRepository(
 
   private sealed record AssignmentInterval(
     string Soort, Guid ResourceId, DateOnly Datum, decimal Start, decimal Duur,
-    string Klant, Guid KlusId);
+    string Klant, Guid KlusId, bool ZonderTijd = false, Guid? BedienerId = null);
 
   /// <summary>Mag de gebruiker de reden van afwezigheid van eigen personeel zien? Standaard niet (veiligste stand).</summary>
   public bool AfwezigheidRedenZichtbaar { get; set; }
@@ -154,6 +154,7 @@ public sealed class PlanningKlusWindowRepository(
         item.Van, item.Tot, item.HeleDag, item.StartUur, item.EindUur))
       .ToListAsync(cancellationToken))
     {
+      if (draftInterval.ZonderTijd && !absence.HeleDag) continue; // zonder vaste tijd: er is nog tijd buiten de afwezigheid
       if (TeamScheduleRules.Overlaps(draftInterval.Datum, draftInterval.Start, draftInterval.Duur,
             absence.Van, absence.Tot, absence.HeleDag, absence.StartUur, absence.EindUur))
       {
@@ -168,7 +169,8 @@ public sealed class PlanningKlusWindowRepository(
         warnings.Add(new("dubbel", id, "", "Medewerker dubbel geboekt"));
     foreach (var id in equipmentIds)
       if (intervals.Any(item => item.Soort == "mat" && item.ResourceId == id &&
-          Overlaps(draftInterval, item)))
+          Overlaps(draftInterval with { Soort = "mat", BedienerId = draft.Materieel.Where(stuk => stuk.MaterieelId == id)
+            .Select(stuk => stuk.MedewerkerId ?? stuk.InhuurmedewerkerId).FirstOrDefault() }, item)))
         warnings.Add(new("dubbel_materieel", id, "", "Materieel dubbel geboekt"));
     return warnings;
   }
@@ -910,7 +912,7 @@ public sealed class PlanningKlusWindowRepository(
     foreach (var absence in absences)
     {
       var absenceResourceId = kind == "mw" ? absence.MedewerkerId : absence.MaterieelId;
-      if (absence.Soort == kind && absenceResourceId == resourceId &&
+      if (absence.Soort == kind && absenceResourceId == resourceId && (!interval.ZonderTijd || absence.HeleDag) &&
           TeamScheduleRules.Overlaps(interval.Datum, interval.Start, interval.Duur,
             absence.Van, absence.Tot, absence.HeleDag, absence.StartUur, absence.EindUur))
         return (absence.Id, absence.Type);
@@ -933,7 +935,8 @@ public sealed class PlanningKlusWindowRepository(
       foreach (var assignment in job.MaterieelInzetten ?? [])
         result.Add(JobInterval(job, order, assignment.Datum, null, null) with
         {
-          Soort = "mat", ResourceId = assignment.MaterieelId
+          Soort = "mat", ResourceId = assignment.MaterieelId,
+          BedienerId = assignment.MedewerkerId ?? assignment.InhuurmedewerkerId
         });
     }
     return result;
@@ -960,11 +963,15 @@ public sealed class PlanningKlusWindowRepository(
       intervalDate = date.AddDays(-1);
     }
     return new("", Guid.Empty, intervalDate, departure,
-      (decimal)(endHours - startHours) + travelOut + travelBack, order.Klant, job.Id);
+      (decimal)(endHours - startHours) + travelOut + travelBack, order.Klant, job.Id, job.ZonderTijd);
   }
 
   private static bool Overlaps(AssignmentInterval first, AssignmentInterval second)
   {
+    // Klus zonder vaste tijd: geen tijdconflict. Materieel botst alleen als het die dag bij iemand anders staat.
+    if (first.ZonderTijd || second.ZonderTijd)
+      return first.Soort == "mat" && second.Soort == "mat" && first.Datum == second.Datum &&
+        first.BedienerId is { } eerste && second.BedienerId is { } tweede && eerste != tweede;
     var firstStart = first.Datum.DayNumber * 24m + first.Start;
     var secondStart = second.Datum.DayNumber * 24m + second.Start;
     return firstStart < secondStart + second.Duur && secondStart < firstStart + first.Duur;
@@ -977,6 +984,8 @@ public sealed class PlanningKlusWindowRepository(
     var start = AmsterdamTime(interval.Datum, interval.Start, zone);
     var end = start.AddHours((double)interval.Duur);
     var now = TeamScheduleRules.NetherlandsNow;
+    // zonder vaste tijd blijft de klus de hele dag te wijzigen
+    if (interval.ZonderTijd) return DateOnly.FromDateTime(now.DateTime) > interval.Datum ? "voorbij" : "gepland";
     return now >= end ? "voorbij" : now >= start ? "bezig" : "gepland";
   }
 

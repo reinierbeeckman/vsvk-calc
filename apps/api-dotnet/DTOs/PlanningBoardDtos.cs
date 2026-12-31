@@ -10,7 +10,7 @@ public sealed record PlanningWorkSlipListDto(
   DateOnly Datum, TimeOnly? StartTijd, TimeOnly? EindTijd,
   string Medewerker, string Functie, Guid WerkopdrachtId, string WerkopdrachtNummer,
   string Klant, string Omschrijving, DateTimeOffset? UitgereiktOp, DateTimeOffset? BinnenOp,
-  int? FunctieId = null, string? FunctieCode = null);
+  int? FunctieId = null, string? FunctieCode = null, bool ZonderTijd = false);
 
 public sealed record PlanningBoardAssignmentDto(
   Guid Id, DateOnly Datum, Guid? MedewerkerId, string? Medewerker,
@@ -26,7 +26,7 @@ public sealed record PlanningBoardJobDto(
   List<PlanningBoardMaterialAssignmentDto>? MaterieelInzetten = null,
   List<PlanningKlusArticleDto>? Materialen = null,
   List<PlanningKlusExternalWriteDto>? InhuurRegels = null,
-  PlanningKlusRateDto? Tarief = null);
+  PlanningKlusRateDto? Tarief = null, bool ZonderTijd = false);
 
 public sealed record PlanningKlusArticleDto(
   Guid Id, decimal Aantal, Guid? ArtikelId, string? Omschrijving, string? Eenheid);
@@ -50,7 +50,7 @@ public sealed record PlanningBoardWorkOrderDto(
   string Soort = "regie", string? InternProjectnummer = null, int? BestellerId = null,
   string? BestellerNaam = null, string? BestellerTelefoon = null, string? BestellerEmail = null,
   string? OptieReden = null, bool WeekendOverslaan = true, List<DateOnly>? VrijeDagen = null,
-  bool Werkvoorraad = false, int? GeschatteUren = null, DateOnly? UiterlijkKlaar = null,
+  bool Werkvoorraad = false, decimal? GeschatteUren = null, DateOnly? UiterlijkKlaar = null,
   string Prioriteit = "normaal", string? KorteWerkomschrijving = null, string? WerkInhoud = null,
   string? Instructies = null, string? Werkadres = null, string? WerkPostcode = null, string? WerkPlaats = null,
   string? GpsLocatie = null, string? ContactLocatieNaam = null, string? ContactLocatieTelefoon = null,
@@ -86,12 +86,13 @@ public sealed record PlanningBoardAssignmentWriteDto(
   TimeOnly? StartTijd, TimeOnly? EindTijd, PlanningBoardWorkSlipWriteDto? Werkbon, string? Behoefte = null,
   bool EigenVervoer = false, int? EigenVervoerKm = null);
 
+/// <param name="ZonderTijd">Klus zonder vaste tijd; null (oud scherm) laat een bestaande klus zoals hij is.</param>
 public sealed record PlanningBoardJobWriteDto(
   string? Omschrijving, DateOnly StartDatum, DateOnly EindDatum, int BenodigdeMedewerkers,
   TimeOnly? StartTijd, TimeOnly? EindTijd, int Sorteervolgorde,
   List<PlanningBoardAssignmentWriteDto>? Inzetten, List<PlanningJobNeedWriteDto>? Behoeften = null,
   DateOnly? Datum = null, TimeSpan? ReisHeen = null, TimeSpan? ReisTerug = null,
-  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null);
+  List<PlanningBoardMaterialAssignmentWriteDto>? MaterieelInzetten = null, Guid? Id = null, bool? ZonderTijd = null);
 
 /// <param name="Behoefte">Sleutel van de behoefteregel waarop het stuk bewust is gezet (zie planbord), of null.</param>
 /// <param name="InhuurmedewerkerId">Inhuurmedewerker die het stuk bedient; alleen als <paramref name="MedewerkerId"/> leeg is.</param>
@@ -105,7 +106,7 @@ public sealed record PlanningBoardWorkOrderWriteDto(
   string? InternProjectnummer = null, int? BestellerId = null, string? BestellerNaam = null,
   string? BestellerTelefoon = null, string? BestellerEmail = null, string? OptieReden = null,
   bool WeekendOverslaan = true, List<DateOnly>? VrijeDagen = null, bool Werkvoorraad = false,
-  int? GeschatteUren = null, DateOnly? UiterlijkKlaar = null, string Prioriteit = "normaal",
+  decimal? GeschatteUren = null, DateOnly? UiterlijkKlaar = null, string Prioriteit = "normaal",
   string? KorteWerkomschrijving = null, string? WerkInhoud = null, string? Instructies = null,
   string? Werkadres = null, string? WerkPostcode = null, string? WerkPlaats = null, string? GpsLocatie = null,
   string? ContactLocatieNaam = null, string? ContactLocatieTelefoon = null,
@@ -137,9 +138,10 @@ public sealed record PlanningWorkOrderCapacityDto(
   List<PlanningCapacityItemDto> Mensen, List<PlanningCapacityItemDto> Materieel,
   DateOnly? DruksteDag, int MensenGevraagd, int MensenBeschikbaar,
   int MaterieelGevraagd, int MaterieelBeschikbaar);
+/// <param name="WerkopdrachtId">De werkopdracht die bewerkt wordt: telt niet nog een keer mee als opgeslagen klus.</param>
 public sealed record PlanningWorkOrderCapacityRequest(
   DateOnly Van, DateOnly Tot, List<string> VrijeDagen, List<PlanningJobNeedWriteDto>? Mensen,
-  List<PlanningMaterialNeedWriteDto>? Materieel, Guid? VestigingId = null);
+  List<PlanningMaterialNeedWriteDto>? Materieel, Guid? VestigingId = null, Guid? WerkopdrachtId = null);
 
 public sealed record PlanningCapacityItemDto(
   string Naam, int Gevraagd, int Beschikbaar, string Label, DateOnly? DruksteDag);
@@ -229,7 +231,7 @@ public sealed record PlanningBoardAvailabilityDto(
 
 /// <summary>Werkvoorraad: opvulwerk zonder vaste datum, voor het overzicht.</summary>
 public sealed record PlanningOverviewStockDto(
-  Guid Id, string Nummer, string Klant, string Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit);
+  Guid Id, string Nummer, string Klant, string Kop, DateOnly? UiterlijkKlaar, decimal? GeschatteUren, string Prioriteit);
 
 /// <summary>Ontbrekende gegevens bij een werkopdracht in de periode (besteller, klantadres).</summary>
 public sealed record PlanningOverviewInfoDto(
@@ -241,5 +243,5 @@ public sealed record PlanningOverviewSignalsDto(
 
 /// <summary>Werkvoorraad-opdracht (nog geen datum) voor de lade Voorraad op het planbord, met de behoefte.</summary>
 public sealed record PlanningStockOrderDto(
-  Guid Id, string Nummer, string Klant, string? Kop, DateOnly? UiterlijkKlaar, int? GeschatteUren, string Prioriteit,
+  Guid Id, string Nummer, string Klant, string? Kop, DateOnly? UiterlijkKlaar, decimal? GeschatteUren, string Prioriteit,
   Guid? VestigingId, string? Werkadres, string? WerkPlaats, TimeOnly? StartOpLocatie, string Kleur, List<PlanningJobNeedDto> Behoeften);

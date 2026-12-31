@@ -973,3 +973,13 @@ alter table inhuurmedewerkers add column if not exists km_tarief numeric(12,2);
 alter table urenstaat_regels drop constraint if exists ck_urenstaat_regels_soort;
 alter table urenstaat_regels add constraint ck_urenstaat_regels_soort check (soort in ('uren', 'mat', 'extra', 'km'));
 alter table selfbill_regels add column if not exists km integer;
+
+-- Klus zonder vaste tijd: meerdere klussen op een dag zonder tijdconflict. Start/eind blijven staan als richtlijn.
+alter table klussen add column if not exists zonder_tijd boolean not null default false;
+-- Geschatte uren van opvulwerk mogen ook halve uren zijn.
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'werkopdrachten'
+    and column_name = 'geschatte_uren' and data_type = 'integer') then
+    alter table werkopdrachten alter column geschatte_uren type numeric(6,2);
+  end if;
+end $$;

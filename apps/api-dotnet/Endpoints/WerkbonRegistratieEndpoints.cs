@@ -36,7 +36,7 @@ public static class WerkbonRegistratieEndpoints
       var result = await repository.SaveAsync(id, request, null, Actor(user), ActorNaam(user), Branch(user), cancellationToken);
       return Resultaat(result, http, created: true);
     }).WithSummary("Werkbon digitaliseren: uren en extra's voor het eerst vastleggen")
-      .Produces<WerkbonRegistratieResultDto>(201).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409);
+      .Produces<WerkbonRegistratieResultDto>(201).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).ProducesProblem(422);
 
     group.MapPut("/{id:guid}/registratie", async (Guid id, WerkbonRegistratieWriteRequest request, ClaimsPrincipal user,
       HttpContext http, WerkbonRegistratieRepository repository, CancellationToken cancellationToken) =>
@@ -47,7 +47,7 @@ public static class WerkbonRegistratieEndpoints
       var result = await repository.SaveAsync(id, request, precondition.Version, Actor(user), ActorNaam(user), Branch(user), cancellationToken);
       return Resultaat(result, http, created: false);
     }).WithSummary("Gedigitaliseerde uren en extra's wijzigen met If-Match")
-      .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(412).Produces(428);
+      .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412).ProducesProblem(422).Produces(428);
 
     // Ordernummers van de klant (horen bij de werkopdracht) vanuit Digitaliseren; If-Match = versie van de werkopdracht.
     group.MapPut("/{id:guid}/ordernummers", async (Guid id, WerkbonOrdernummersRequest request, ClaimsPrincipal user,
@@ -77,7 +77,7 @@ public static class WerkbonRegistratieEndpoints
       var result = await repository.SaveUrenAsync(id, precondition.Version!.Value, request, Actor(user), Branch(user), cancellationToken);
       return Resultaat(result, http, created: false);
     }).WithSummary("Inkoop: tijden van een werkbon corrigeren met If-Match")
-      .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412).Produces(428);
+      .Produces<WerkbonRegistratieResultDto>(200).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(412).ProducesProblem(422).Produces(428);
 
     group.MapPost("/inkoop/vaststellen", async (WerkbonVaststellenRequest request, ClaimsPrincipal user,
       HttpContext http, WerkbonInkoopRepository repository, CancellationToken cancellationToken) =>
@@ -129,6 +129,15 @@ public static class WerkbonRegistratieEndpoints
         return Results.StatusCode(StatusCodes.Status412PreconditionFailed);
       case WerkbonRegistratieMutatie.Vast:
         return Results.Conflict("De inkoop van deze werkbon staat vast. Heropen hem eerst in Inkoop.");
+      case WerkbonRegistratieMutatie.Overlap:
+        // Melding voor het scherm, losse velden voor de telefoon-app.
+        var overlap = result.Overlap!;
+        return Results.Problem(overlap.Melding, statusCode: StatusCodes.Status422UnprocessableEntity, title: "Tijd is al geschreven",
+          extensions: new Dictionary<string, object?>
+          {
+            ["code"] = "tijd_overlapt", ["werkbonId"] = overlap.WerkbonId, ["werkbon"] = overlap.Nummer,
+            ["werkopdracht"] = overlap.Werkopdracht, ["van"] = overlap.Van, ["tot"] = overlap.Tot
+          });
       case WerkbonRegistratieMutatie.BestaatAl:
         return Results.Conflict("Deze werkbon is intussen al gedigitaliseerd. Haal de nieuwste versie op.");
       default:

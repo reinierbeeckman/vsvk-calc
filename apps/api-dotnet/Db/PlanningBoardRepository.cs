@@ -55,7 +55,7 @@ public sealed class PlanningBoardRepository(
               item.Id, item.Aantal, item.ArtikelId,
               item.Omschrijving ?? (item.Artikel != null ? item.Artikel.Naam : null),
               item.Eenheid ?? (item.Artikel != null ? item.Artikel.Eenheid.Naam : null))).ToList(),
-            null, null)).ToList(),
+            null, null, job.ZonderTijd)).ToList(),
         order.VestigingId, order.OptieTot, order.Soort, order.InternProjectnummer, order.BestellerId,
         order.BestellerNaam, order.BestellerTelefoon, order.BestellerEmail, order.OptieReden,
         order.WeekendOverslaan, order.VrijeDagen.Select(item => item.Datum).ToList(), order.Voorraad,
@@ -81,9 +81,10 @@ public sealed class PlanningBoardRepository(
   public async Task<PlanningBoardWorkOrderDto?> GetAsync(Guid id, CancellationToken cancellationToken)
   {
     var item = (await ListAsync(DateOnly.MinValue, DateOnly.MaxValue, cancellationToken, id)).FirstOrDefault(order => order.Id == id);
-    if (item is null || !item.Werkvoorraad || (item.Behoeften?.Count ?? 0) + (item.Materieel?.Count ?? 0) > 0) return item;
-    var behoeften = await VoorraadBehoeftenAsync([id], cancellationToken);
-    var lijst = behoeften.Where(need => need.WerkopdrachtId == id).ToList();
+    if (item is null || !item.Werkvoorraad) return item;
+    // in de voorraad is de bewaarde behoefte leidend, ook als er nog gewerkte dagen aan de werkopdracht hangen
+    var lijst = await VoorraadBehoeftenAsync([id], cancellationToken);
+    if (lijst.Count == 0) return item;
     return item with
     {
       Behoeften = lijst.Where(need => need.Soort == "mens").Select(need => new PlanningJobNeedDto(need.Aantal, need.Rol, need.Skill, null, false, null, "mens", null)).ToList(),
@@ -376,6 +377,10 @@ public sealed class PlanningBoardRepository(
     // Klussen die met hun id terugkomen blijven bestaan (zelfde id, met hun materialen, inhuur, tarief, pauze en
     // dienstnaam); alleen behoefte, inzet en materieelinzet worden vervangen. Klussen die niet terugkomen vervallen.
     var behouden = new HashSet<Guid>();
+    // dagen die zonder vaste tijd gepland staan: het formulier kent dit niet en bouwt klussen zonder inzet opnieuw op
+    var dagenZonderTijd = (await context.Klussen.AsNoTracking()
+      .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.ZonderTijd && job.Datum != null)
+      .Select(job => job.Datum!.Value).ToListAsync(cancellationToken)).ToHashSet();
     if (request.Klussen is { Count: > 0 })
     {
       var gevraagd = request.Klussen.Where(job => job.Id.HasValue).Select(job => job.Id!.Value).ToList();
@@ -395,7 +400,8 @@ public sealed class PlanningBoardRepository(
           .SetProperty(item => item.BenodigdeMedewerkers, benodigd)
           .SetProperty(item => item.StartTijd, job.StartTijd).SetProperty(item => item.EindTijd, job.EindTijd)
           .SetProperty(item => item.Sorteervolgorde, job.Sorteervolgorde).SetProperty(item => item.Datum, job.Datum)
-          .SetProperty(item => item.ReisHeen, job.ReisHeen).SetProperty(item => item.ReisTerug, job.ReisTerug), cancellationToken);
+          .SetProperty(item => item.ReisHeen, job.ReisHeen).SetProperty(item => item.ReisTerug, job.ReisTerug)
+          .SetProperty(item => item.ZonderTijd, item => job.ZonderTijd ?? item.ZonderTijd), cancellationToken);
       }
     }
     else
@@ -430,8 +436,12 @@ public sealed class PlanningBoardRepository(
     await context.WerkopdrachtMaterialen.Where(item => item.WerkopdrachtId == id).ExecuteDeleteAsync(cancellationToken);
     var order = new Werkopdracht { Id = id };
     if (request.Klussen is { Count: > 0 }) AddJobs(order, request.Klussen, werkbonIds, behouden);
-    else AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
-      .Where(job => job.WerkopdrachtId == id).Select(job => job.Datum).ToListAsync(cancellationToken));
+    else
+    {
+      AddGeneratedJobs(order, request, await context.Klussen.AsNoTracking()
+        .Where(job => job.WerkopdrachtId == id).Select(job => job.Datum).ToListAsync(cancellationToken));
+      foreach (var job in order.Klussen) job.ZonderTijd = dagenZonderTijd.Contains(job.Datum!.Value);
+    }
     AddChildren(order, request);
     foreach (var job in order.Klussen)
     {
@@ -518,13 +528,57 @@ public sealed class PlanningBoardRepository(
       var exists = await context.Werkopdrachten.AsNoTracking().AnyAsync(order => order.Id == id, cancellationToken);
       return new(exists ? PlanningBoardSaveStatus.Conflict : PlanningBoardSaveStatus.NotFound, null);
     }
-    if (state == "voorraad")
-      await context.Klussen.Where(job => job.WerkopdrachtId == id && job.Datum >= DateOnly.FromDateTime(DateTime.Today)
-        && !job.Inzetten.Any(assignment => assignment.Actief)).ExecuteDeleteAsync(cancellationToken);
+    if (state == "voorraad") await NaarVoorraadAsync(id, cancellationToken);
     if (state == "annuleren") await ReleaseResourcesAsync(id, cancellationToken);
     var saved = await GetAsync(id, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return new(PlanningBoardSaveStatus.Saved, saved);
+  }
+
+  /// <summary>
+  /// Terug naar de werkvoorraad: de behoefte van de eerstvolgende klus wordt bewaard bij de werkopdracht en alle klussen
+  /// vanaf vandaag vervallen, met mensen en materieel. Gewerkte dagen (eerdere dagen, of een bon die al binnen is) blijven.
+  /// Een klus met een open werkbon wordt verborgen in plaats van verwijderd, zodat de vervallen bon terug te vinden is.
+  /// </summary>
+  private async Task NaarVoorraadAsync(Guid id, CancellationToken cancellationToken)
+  {
+    var vandaag = Vsvk.Api.Services.TeamScheduleRules.NetherlandsToday;
+    var bron = await context.Klussen.AsNoTracking()
+      .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.Behoeften.Any(need => need.Aantal > 0))
+      .OrderBy(job => job.Datum == null || job.Datum < vandaag).ThenBy(job => job.Datum).ThenBy(job => job.Sorteervolgorde)
+      .Select(job => (Guid?)job.Id).FirstOrDefaultAsync(cancellationToken);
+    if (bron is { } klusId)
+    {
+      await context.Database.ExecuteSqlInterpolatedAsync($"delete from werkopdracht_behoeften where werkopdracht_id = {id}", cancellationToken);
+      var volgorde = 0;
+      // zonder de specifiek gekozen medewerker: die kies je pas weer bij het inplannen
+      foreach (var need in await context.KlusBehoeften.AsNoTracking().Where(item => item.KlusId == klusId && item.Aantal > 0)
+        .OrderBy(item => item.Volgorde).ThenBy(item => item.Id).ToListAsync(cancellationToken))
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+          insert into werkopdracht_behoeften (werkopdracht_id, soort, aantal, rol, skill, materieel_id, materieel_groep_id, materieel_categorie_id, losse_verhuur, sorteervolgorde)
+          values ({id}, {need.Soort}, {need.Aantal}, {need.Rol}, {need.Skill}, {need.MaterieelId}, {need.MaterieelGroepId}, {need.MaterieelCategorieId}, {need.LosseVerhuur}, {volgorde++})
+          """, cancellationToken);
+    }
+
+    var los = await context.Klussen.AsNoTracking()
+      .Where(job => job.WerkopdrachtId == id && !job.Verwijderd && job.Datum >= vandaag && !job.Inzetten.Any(item =>
+        item.Werkbon != null && (item.Werkbon.Status == "retour" || item.Werkbon.Status == "binnen" || item.Werkbon.Status == "verwerkt")))
+      .Select(job => new { job.Id, MetBon = job.Inzetten.Any(item => item.Werkbon != null) }).ToListAsync(cancellationToken);
+    var weg = los.Where(job => !job.MetBon).Select(job => job.Id).ToList();
+    var verbergen = los.Where(job => job.MetBon).Select(job => job.Id).ToList();
+    await context.Klussen.Where(job => weg.Contains(job.Id)).ExecuteDeleteAsync(cancellationToken);
+    if (verbergen.Count == 0) return;
+    await context.Werkbonnen
+      .Where(slip => verbergen.Contains(slip.Inzet.KlusId) && slip.Status != "vervallen")
+      .ExecuteUpdateAsync(setters => setters
+        .SetProperty(slip => slip.Status, "vervallen")
+        .SetProperty(slip => slip.VervallenOp, DateTimeOffset.UtcNow)
+        .SetProperty(slip => slip.Vervalreden, "Werkopdracht terug naar de werkvoorraad"), cancellationToken);
+    await context.Inzetten.Where(item => verbergen.Contains(item.KlusId))
+      .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Actief, false), cancellationToken);
+    await context.MaterieelInzetten.Where(item => verbergen.Contains(item.KlusId)).ExecuteDeleteAsync(cancellationToken);
+    await context.Klussen.Where(job => verbergen.Contains(job.Id))
+      .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.Verwijderd, true), cancellationToken);
   }
 
   /// <summary>
@@ -621,7 +675,8 @@ public sealed class PlanningBoardRepository(
           ? jobRequest.Behoeften.Where(item => item.Soort == "mens").Sum(item => item.Aantal)
           : jobRequest.BenodigdeMedewerkers, StartTijd = jobRequest.StartTijd,
         EindTijd = jobRequest.EindTijd, Sorteervolgorde = jobRequest.Sorteervolgorde,
-        Datum = jobRequest.Datum, ReisHeen = jobRequest.ReisHeen, ReisTerug = jobRequest.ReisTerug
+        Datum = jobRequest.Datum, ReisHeen = jobRequest.ReisHeen, ReisTerug = jobRequest.ReisTerug,
+        ZonderTijd = jobRequest.ZonderTijd ?? false
       };
       foreach (var (need, volgorde) in (jobRequest.Behoeften ?? []).Select((item, index) => (item, index)))
         job.Behoeften.Add(new KlusBehoefte

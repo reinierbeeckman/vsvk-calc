@@ -129,3 +129,27 @@ begin
     );
   end if;
 end $$;
+
+-- Alle geschreven werktijd per persoon, één rij per aaneengesloten tijdblok. Basis voor "niemand schrijft dezelfde tijd
+-- twee keer". Nu is dat één blok per werkbon; tijdblokken uit de telefoon-app komen hier later met union all bij.
+-- Dag: normaal de dag van de inzet. Lag het geplande vertrek vóór middernacht, dan hoort een avondtijd bij de dag ervoor;
+-- een nachttijd bij een dienst die 's avonds begint hoort bij de dag erna.
+create or replace view geschreven_werktijden as
+select t.werkbon_id, 1 as blok, t.persoon_id, t.dag + t.vertrek as van,
+       t.dag + t.terug + case when t.terug < t.vertrek then interval '1 day' else interval '0' end as tot
+from (
+  select r.werkbon_id, coalesce(wb.medewerker_id, i.medewerker_id, wb.inhuurmedewerker_id, i.inhuurmedewerker_id) as persoon_id,
+         coalesce(r.vertrek, r.start_tijd) as vertrek, coalesce(r.terug, r.eind_tijd) as terug,
+         i.datum + case
+           when k.zonder_tijd then 0
+           when coalesce(i.start_tijd, k.start_tijd)::interval < coalesce(k.reis_heen, interval '0')
+             and coalesce(r.vertrek, r.start_tijd) >= time '12:00' then -1
+           when coalesce(i.start_tijd, k.start_tijd)::interval - coalesce(k.reis_heen, interval '0') >= interval '18 hours'
+             and coalesce(r.vertrek, r.start_tijd) < time '06:00' then 1
+           else 0 end as dag
+  from werkbon_registraties r
+  join werkbonnen wb on wb.id = r.werkbon_id and wb.status <> 'vervallen'
+  join inzet i on i.id = wb.inzet_id
+  join klussen k on k.id = i.klus_id
+) t
+where t.persoon_id is not null and t.vertrek is not null and t.terug is not null and t.vertrek <> t.terug;

@@ -74,7 +74,7 @@ public sealed class VsvkDbContext : DbContext
     workOrder.Property(item => item.OptieReden).HasColumnName("optie_reden");
     workOrder.Property(item => item.WeekendOverslaan).HasColumnName("weekend_overslaan");
     workOrder.Property(item => item.Achteraf).HasColumnName("achteraf");
-    workOrder.Property(item => item.GeschatteUren).HasColumnName("geschatte_uren");
+    workOrder.Property(item => item.GeschatteUren).HasColumnName("geschatte_uren").HasColumnType("numeric(6,2)");
     workOrder.Property(item => item.UiterlijkKlaar).HasColumnName("uiterlijk_klaar").HasColumnType("date");
     workOrder.Property(item => item.Prioriteit).HasColumnName("prioriteit");
     workOrder.Property(item => item.KorteWerkomschrijving).HasColumnName("korte_werkomschrijving");
@@ -114,6 +114,7 @@ public sealed class VsvkDbContext : DbContext
     job.Property(item => item.ReisTerug).HasColumnName("reis_terug");
     job.Property(item => item.PauzeMinuten).HasColumnName("pauze_minuten");
     job.Property(item => item.DienstNaam).HasColumnName("dienst_naam");
+    job.Property(item => item.ZonderTijd).HasColumnName("zonder_tijd");
     job.Property(item => item.Verwijderd).HasColumnName("verwijderd");
     job.HasIndex(item => new { item.WerkopdrachtId, item.Sorteervolgorde });
     job.HasOne(item => item.Werkopdracht).WithMany(item => item.Klussen).HasForeignKey(item => item.WerkopdrachtId).OnDelete(DeleteBehavior.Cascade);

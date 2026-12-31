@@ -10,10 +10,12 @@ public enum WerkbonRegistratieMutatie
   Conflict,
   BestaatAl,
   Ongeldig,
-  Vast
+  Vast,
+  Overlap
 }
 
-public sealed record WerkbonRegistratieMutatieResultaat(WerkbonRegistratieMutatie Status, WerkbonRegistratieResultDto? Resultaat);
+public sealed record WerkbonRegistratieMutatieResultaat(WerkbonRegistratieMutatie Status, WerkbonRegistratieResultDto? Resultaat,
+  WerktijdOverlap? Overlap = null);
 
 /// <summary>
 /// Gedigitaliseerde werkbonnen (Binnen &amp; digitaliseren). Eén registratie per werkbon met eigen versieteller.
@@ -189,6 +191,9 @@ public sealed class WerkbonRegistratieRepository(NpgsqlDataSource dataSource)
     if (urenOpnieuw)
       await UrenUitRegistratieAsync(connection, transaction, werkbonId, request.Start!.Value, request.Eind!.Value,
         request.ReistijdMin, request.ReistijdTerugMin, cancellationToken);
+    // Alleen als de tijden wijzigen: een opmerking bij een oude bon blijft gewoon op te slaan.
+    if (ingevuld && tijdenAnders && await WerktijdControle.ZoekAsync(connection, transaction, werkbonId, cancellationToken) is { } overlap)
+      return new(WerkbonRegistratieMutatie.Overlap, null, overlap);
 
     if (ingevuld && status is "aangemaakt" or "uitgereikt")
     {

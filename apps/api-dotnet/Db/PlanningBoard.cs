@@ -27,7 +27,7 @@ public sealed class Werkopdracht
   public bool WeekendOverslaan { get; set; } = true;
   /// <summary>Werkbon achteraf (spoed): werk dat niet ingepland was en achteraf wordt vastgelegd; datum in het verleden mag.</summary>
   public bool Achteraf { get; set; }
-  public int? GeschatteUren { get; set; }
+  public decimal? GeschatteUren { get; set; }
   public DateOnly? UiterlijkKlaar { get; set; }
   public string Prioriteit { get; set; } = "normaal";
   public string? KorteWerkomschrijving { get; set; }
@@ -68,6 +68,8 @@ public sealed class Klus
   public int PauzeMinuten { get; set; } = 30;
   public bool Verwijderd { get; set; }
   public string? DienstNaam { get; set; }
+  /// <summary>Klus zonder vaste tijd: gepland op de dag. Start- en eindtijd zijn alleen een richtlijn (plek en geschatte duur op het bord).</summary>
+  public bool ZonderTijd { get; set; }
   public ICollection<KlusBehoefte> Behoeften { get; set; } = new List<KlusBehoefte>();
   public ICollection<Inzet> Inzetten { get; set; } = new List<Inzet>();
   public ICollection<MaterieelInzet> MaterieelInzetten { get; set; } = new List<MaterieelInzet>();
