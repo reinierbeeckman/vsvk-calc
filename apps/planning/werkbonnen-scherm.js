@@ -37,6 +37,7 @@
     const w1 = new Date(d.getFullYear(), 0, 4);
     return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7);
   }
+  const datumJaar = s => datumKort(s) + ' ' + parseD(s).getFullYear(); // op facturen en proforma's
   const datumKort = s => { const x = parseD(s); return DAG[x.getDay()].slice(0, 2) + ' ' + x.getDate() + ' ' + MAAND[x.getMonth()].slice(0, 3); };
   const dagVol = s => DAG[parseD(s).getDay()] + ' ' + parseD(s).getDate() + ' ' + MAAND[parseD(s).getMonth()];
   const langeDatum = s => { const d = parseD(s); return DAG[d.getDay()] + ' ' + d.getDate() + ' ' + MAAND[d.getMonth()] + ' ' + d.getFullYear(); };
@@ -1585,7 +1586,7 @@
   async function pfPdf(id) {
     if (!await laadJsPdf()) { toast('De PDF-bibliotheek kon niet laden. Controleer je verbinding en probeer opnieuw.', true); return; }
     const p = await pfDetail(id), kl = p.klant, D = fbPdfBasis('PROFORMA', p.nummer, 'Ter goedkeuring · dit is geen factuur', 'VSVK · Proforma ' + p.nummer + ' · ter goedkeuring, dit is geen factuur'); await D.kop();
-    D.blokken([['Klant', [kl.naam, kl.adres || '', kl.debiteurnummer ? 'Debiteur ' + kl.debiteurnummer : '', kl.btwNummer ? 'Btw ' + kl.btwNummer : '']], ['Periode', [p.van === p.tot ? langeDatum(p.van) : `Week ${weeknr(p.van)}: ${datumKort(p.van)} t/m ${datumKort(p.tot)}`, 'Datum proforma ' + datumKort(String(p.aangemaaktOp).slice(0, 10)), 'Opgesteld door ' + (p.aangemaaktDoor || 'VSVK')]]]);
+    D.blokken([['Klant', [kl.naam, kl.adres || '', kl.debiteurnummer ? 'Debiteur ' + kl.debiteurnummer : '', kl.btwNummer ? 'Btw ' + kl.btwNummer : '']], ['Periode', [p.van === p.tot ? langeDatum(p.van) : `Week ${weeknr(p.van)}: ${datumKort(p.van)} t/m ${datumKort(p.tot)}`, 'Datum proforma ' + datumJaar(String(p.aangemaaktOp).slice(0, 10)), 'Opgesteld door ' + (p.aangemaaktDoor || 'VSVK')]]]);
     const per = new Map(); (p.dagen || []).forEach(d => { const k = d.werkopdrachtNummer || d.werkopdrachtId; if (!per.has(k)) per.set(k, { d, ds: [] }); per.get(k).ds.push(d); });
     const fn = new Map();
     per.forEach(({ d, ds }) => { D.need(18); D.pdf.setFillColor(...D.OR); D.pdf.rect(D.L, D.st.y + .4, 1.4, 4.6, 'F'); D.txt([d.werkopdrachtNummer || 'Losse klus', d.ordernummer ? 'Ordernummer ' + d.ordernummer : '', d.kop].filter(Boolean).join(' · ').toUpperCase(), D.L + 3.5, D.st.y + 4, { s: 8.8, b: true }); D.st.y += 7;
@@ -1655,7 +1656,7 @@
     if (!await laadJsPdf()) { toast('De PDF-bibliotheek kon niet laden. Controleer je verbinding en probeer opnieuw.', true); return; }
     const s = sbVan(id); if (!s) return; const b = sbBedragen(s);
     const D = fbPdfBasis('FACTUUR', s.nummer, 'Factuur uitgereikt door afnemer', 'Factuur uitgereikt door afnemer (VSVK) namens ' + s.naam + ' · ' + s.nummer); await D.kop();
-    D.blokken([['Leverancier (ZZP\'er)', [s.naam, 'KvK ' + (s.kvk || '—'), s.btwNummer ? 'Btw ' + s.btwNummer : '']], ['Afnemer', ['VSVK', 'Factuurdatum ' + datumKort(String(s.aangemaaktOp).slice(0, 10)), `Periode week ${weeknr(s.van)}: ${datumKort(s.van)} t/m ${datumKort(s.tot)}`]]]);
+    D.blokken([['Leverancier (ZZP\'er)', [s.naam, 'KvK ' + (s.kvk || '—'), s.btwNummer ? 'Btw ' + s.btwNummer : '']], ['Afnemer', ['VSVK', 'Factuurdatum ' + datumJaar(String(s.aangemaaktOp).slice(0, 10)), `Periode week ${weeknr(s.van)}: ${datumKort(s.van)} t/m ${datumKort(s.tot)}`]]]);
     D.kopRij(['Datum', 'Opdracht', 'Uren', 'Betaald', 'Tarief', 'Bedrag']);
     s.regels.forEach(l => l.km != null ? D.rij([datumKort(l.datum), [l.werkopdrachtNummer, l.klant, 'Kilometervergoeding'].filter(Boolean).join(' · '), l.km + ' km', l.km + ' km', euro(l.prijs), euro(l.bedrag)]) : D.rij([datumKort(l.datum), [l.werkopdrachtNummer, l.klant, l.functie].filter(Boolean).join(' · '), dTxt(l.minuten), dTxt(l.betaalMin), euro(l.prijs) + (+l.toeslag ? ' +' + euro(l.toeslag) : ''), euro(l.bedrag)]));
     D.st.y += 2; D.rij(['', 'Subtotaal', '', '', '', euro(b.sub)], { b: true });
